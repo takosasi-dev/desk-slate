@@ -1,35 +1,39 @@
 # DeskSlate
 
+![DeskSlate banner: a tablet on a stand showing a 3x3 grid of glowing buttons, cabled to a PC](docs/hero.png)
+
 Turns an Android tablet on your desk into a side panel for a Windows PC.
 
 [日本語](README.md) | English
 
-> **Work in progress. Only the measurement tools (probes) are usable now.**
-> This repository contains tools that inspect the real PC and the real tablet to settle the design (a PC side and an Android side). The side-panel app itself does not exist yet, on either side.
+> **Work in progress.** The tablet app and the PC tray app are both in place, but the parts that actually act on the PC (key and mouse injection, volume, scripts, temperature readings, live earthquake data and so on) have not been checked on real hardware yet. See [Status](#status) for what has and has not been checked.
 
 ## Contents
 
-- [What it will be](#what-it-will-be)
+- [What it does](#what-it-does)
 - [Status](#status)
-- [Screenshot](#screenshot)
 - [Getting started](#getting-started)
-- [Using the probes](#using-the-probes)
+- [Safety](#safety)
 - [Building from source](#building-from-source)
-- [Safety and privacy](#safety-and-privacy)
-- [Manual (PDF)](#manual-pdf)
+- [Repository layout](#repository-layout)
+- [Documents](#documents)
 - [License](#license)
 
-## What it will be
+## What it does
 
-One Android app (Kotlin) and one Windows tray app (C# / .NET 10 / WPF), with five tabs:
+DeskSlate is a pair of apps: one Android app (Kotlin, Jetpack Compose) and one Windows tray app (C# / .NET 10 / WPF). The tablet connects to the PC over USB (adb) or the LAN and has five tabs. Tabs for features turned off on the PC are not shown on the tablet.
 
-| Tab | What it does |
-|---|---|
-| Panel | Buttons that open apps, send key combinations, control media, or run scripts you registered and approved on the PC |
-| Mixer | Per-app volume and mute on faders |
-| Dashboard | PC status, service up/down checks, recent earthquake information |
-| Scan | Read a barcode and type it into the PC, or take a photo and send it to the PC |
-| Pad | Touchpad and numeric keypad |
+| Tab | What it does | PC page |
+|---|---|---|
+| Panel | Buttons that open apps, files, folders or URLs on the PC, send key combinations, type registered text, send media keys (play/pause, next, previous, volume, mute), change the master volume, an app's volume or the microphone mute, run scripts you registered and approved on the PC, or lock the PC or put it to sleep. You can also make toggles (two actions in turn), multi-actions (up to 8 actions in order), buttons that move to another page or tab on the tablet, and a button that turns on emergency stop. Buttons can show the time, CPU, memory, a monitor's state, a mute state or the song now playing, and light up while muted, while a monitor fails, while music plays or while an app is running (a toggle shows its B look while lit). Buttons with an app's icon can be made from a running app (bringing its window to the front if it is already running). A now-playing band (cover, title, artist, previous/play/next) sits above the panel. Pages switch to match the app in front | Panel |
+| Mixer | Per-app volume and mute on vertical faders, plus the master volume and system sounds | Mixer |
+| Dashboard | Keeps showing the clock, CPU, memory, disk, network, battery, GPU, temperatures and fans (optional), up/down state of things you monitor, and recent earthquakes with an Earthquake Early Warning banner (optional) | Dashboard, Monitors |
+| Scan | Reads barcodes with the camera (EAN-13, EAN-8, UPC-A, UPC-E, Code 128, Code 39, ITF, QR) and types them into the focused field on the PC or puts them on the clipboard. Takes photos and saves them to a folder on the PC | Scan and pad |
+| Pad | Touchpad (move, tap to left-click, two fingers to scroll and right-click, left/right buttons) and a numeric keypad. "Text" types text written on the tablet into the PC, puts it on the PC clipboard, or shows the PC clipboard (showing it and Enter are off by default) | Scan and pad, Safety |
+
+The panel also has buttons that hold a key down only while pressed (for example, Discord push to talk) and a page template for Discord (see "Using it with Discord" in the [setup guide](docs/setup.en.md#using-it-with-discord)).
+
+Overview:
 
 ```mermaid
 flowchart LR
@@ -37,137 +41,74 @@ flowchart LR
         Tabs["DeskSlate app<br/>five tabs"]
     end
     subgraph PC["Windows PC"]
-        Gate["Input gate<br/>panic stop, blocked apps"]
+        Gate["Input gate<br/>emergency stop, blocked apps"]
         App["DeskSlate main app<br/>tray, not administrator"]
         Sensor["SensorHost<br/>administrator, read-only, optional"]
     end
     Tabs -- "button number, volume value<br/>scanned text, finger movement" --> Gate
     Gate --> App
-    App -- "values to show" --> Tabs
+    App -- "button looks and icons, values to show<br/>now playing, clipboard text on request" --> Tabs
     Sensor -- "temperatures and fans" --> App
 ```
 
 Design rules:
 
-- The tablet only sends things like "button N was pressed". What to open and which keys to send are looked up from the PC-side settings only.
-- The main app never runs as administrator. Temperatures and fan speeds are read by a separate read-only process (SensorHost).
-- The PC can stop all input from the tablet at any time (panic stop).
+- **The tablet only sends things like "button N was pressed".** What to open, which keys to send and which script to run are looked up from the PC-side settings only. Besides each button's label, color and symbol and the values shown on screen, the tablet receives app icon pictures, the song now playing (title, artist and cover art; on by default, can be turned off) and the PC clipboard text when it asks for it (off by default). Actions, exe locations and scripts are never sent.
+- **Scripts run only while their content matches what you approved on the PC.** If the file changes by even one byte after approval, it does not run and asks to be approved again. Scripts never run as administrator.
+- **Key, type-text, script and power actions are off by default.** Those buttons do nothing until you turn them on in the PC's Safety page. Enter in text typed on the tablet and viewing the PC clipboard on the tablet are off by default too.
+- **The main app never runs as administrator.** Only temperatures and fans are read, by a separate read-only process (SensorHost). This is also off by default.
+- **The PC can stop everything at any time.** Emergency stop (default hotkey Ctrl+Alt+P) and "apps that never receive input" (while a listed exe is in front, no keys, text or mouse input is sent). Both can only be released on the PC.
+- **Only two things talk to the outside.** The earthquake feed (P2P Quake) when you turn it on, and the monitors you register yourself. There is no update check and no usage reporting.
+
+Details are in [docs/security.en.md](docs/security.en.md).
 
 ## Status
 
-The project is in Phase 0: building the probes and inspecting the real PC and tablet.
+There are three levels of checking. "Unit tests" are the PC and tablet unit tests. "Tablet + test PC side" means the real tablet connected to a test receiver that never acts on the PC (`DeskSlate.Probe serve`; its runners are fakes that only print what they received). "Real PC" means the real PC app actually acting on the PC.
 
-| Phase 0 item | Built | Checked on real hardware |
-|---|---|---|
-| PC probes (`audio` / `metrics` / `foreground` / `keys` / `pipe`) | Done | Not yet |
-| PC `DeskSlate.SensorHost --probe` (list of temperature and fan sensors) | Done | Not yet |
-| Android probe: device info, camera list, vibration | Done | Done (dtab d-01J) |
-| Android probe: connecting to the camera and receiving frames | Done | Done (dtab d-01J) |
-| Android probe: real reads of EAN-13 x10 and QR x3 | Done | Not yet |
+| Feature | Unit tests | Tablet + test PC side | Real PC |
+|---|---|---|---|
+| Connection, pairing, tabs, emergency stop banner | Done | Done | Pairing and USB connection done. Tray and the real hotkey not yet |
+| Panel (open, keys, media, scripts, page switching, blocked apps) | Done | Done | **Not yet** (real key sending, opening and script execution have never been run) |
+| Additional panel actions (type text, toggle, multi-action, go to page, volume and mic, power, emergency stop button, values on buttons) | Done | Done for text, toggle, multi, page, mic, volume, power lock, the emergency stop button and button values | **Not yet** (real typing, volume, mic, lock and sleep) |
+| Mixer | Done | Done | **Not yet** (real volume) |
+| Pad | Done | Done | **Not yet** (real cursor and clicks, scroll speed) |
+| Scan (type, clipboard, photos) | Done | Camera opens; a photo arrives and is saved | **Not yet** (real barcode reads, real typing and clipboard) |
+| Dashboard, monitors | Done | Done (values and monitor results from the test fakes) | **Not yet** (real values and monitors) |
+| The four headline features (lit buttons, now playing, app icon buttons, typing on the PC from the tablet) | Done (the PC edit and Safety pages only in the windowless checks) | **Not yet** | **Not yet** (real song reading, icons, bringing windows forward, typing, clipboard; not yet checked with the real PC app running either) |
+| Temperatures and fans (SensorHost) | Done (main-app side) | Done (values from a fake SensorHost) | **Not yet** (task registration, values on a PC with PawnIO) |
+| Earthquakes | Done (with made-up reports) | Recent quakes and the Early Warning banner done (made-up reports) | **Not yet** (connecting to the live P2P Quake service) |
 
-| Phase | Content | State |
-|---|---|---|
-| Phase 1 | Foundation (connection, pairing, panic stop, settings) | Part of `DeskSlate.Core` only (input gate, settings load/save, message types). Connection and UI not started |
-| Phase 2–8 | The five features and release work | Not started |
+Also not done yet:
 
-## Screenshot
-
-The Android probe after tapping 「情報」 (Info), on a dtab d-01J.
-
-<img src="docs/images/android-probe.png" width="360" alt="The Android probe screen. Buttons 情報, 振動, EAN-13 を 10 回 and QR を 3 回 at the top, device info and the camera list below">
-
-The probe's screens and output are in Japanese only.
+- Non-functional measurements (responsiveness, traffic, CPU and memory, long runs). Only the table is in [docs/measurements.md](docs/measurements.md); the results are empty.
+- The APK is a **temporary build signed with a debug key**. Builds signed with the real key later will not install over it; uninstall it first when that happens.
+- Supported: Windows 11 (x64) and Android 7.0 or later. Only one Android 7.0 tablet has been tried.
 
 ## Getting started
 
-The v0.0.1 pre-release on [Releases](https://github.com/takosasi-dev/desk-slate/releases) has two files:
+Step-by-step instructions are in [docs/setup.en.md](docs/setup.en.md). In short:
 
-| File | Content |
-|---|---|
-| `DeskSlate-Probe-v0.0.1-win-x64.zip` | PC-side Probe and SensorHost. The .NET 10 runtime is included, so you do not need to install .NET (Windows 11, x64) |
-| `DeskSlate-Probe-v0.0.1-android.apk` | Android-side probe (Android 7.0 or later) |
+1. PC: extract the zip and start `DeskSlate.App.exe` (nothing is installed; the .NET 10 runtime is in the zip).
+2. Tablet: install the APK (enable USB debugging and use `adb install`, or install it on the tablet directly).
+3. Connect the tablet by USB and pair with "Add device" on the PC and "Add PC" on the tablet. If the 6-digit numbers on both match, press "Allow" on the PC.
+4. Build the panel buttons and dashboard tiles on the PC. Nothing is edited on the tablet.
 
-### PC side
+0.1.0 has not been tagged or released yet. [Releases](https://github.com/takosasi-dev/desk-slate/releases) only has the measurement tools used for the design (the v0.0.1 probes). To use the current version, build it as described in [Building from source](#building-from-source).
 
-1. Download `DeskSlate-Probe-v0.0.1-win-x64.zip`, right-click it and choose "Extract All".
-2. Open the `DeskSlate-Probe-v0.0.1-win-x64` folder, right-click an empty area and choose "Open in Terminal" to get a PowerShell window there.
-3. Run this to see the list of commands:
+The app screens and messages are in Japanese and English on the PC. Some texts generated on the PC for the tablet (earthquake tiles, monitor alerts) are in Japanese only.
 
-```powershell
-.\DeskSlate.Probe.exe
-```
+## Safety
 
-Nothing is installed. Deleting the folder removes it.
+DeskSlate gives a tablet a way to act on the PC. Whoever holds a paired tablet can press every button action registered on the PC, and with the pad and typing can operate the PC much like a keyboard and mouse.
 
-### Android side
+- If you lose the tablet, unpair it on the PC's Status page.
+- Using it with games is not recommended. Anti-cheat software may object to input injection or to the sensor driver. Put game executables in "Apps that never receive input".
+- Turning on "Allow Enter in text typed on the device" is the same as being able to run commands on the PC from the tablet. Turning on "Let the device view the PC clipboard" means copied passwords and the like appear on the tablet when "Show the PC clipboard" is pressed there. Both are off by default; turn them on only when needed.
+- The song now playing (title, artist, cover art) is sent to the tablet by default. To stop that, turn off "Show now playing on the device" on the Status page.
+- The earthquake display is for reference only. Base safety decisions on announcements from the Japan Meteorological Agency.
 
-Either:
-
-- On the tablet: copy `DeskSlate-Probe-v0.0.1-android.apk` to the tablet, open it from a file manager, allow installing from unknown sources, and install. Where that setting lives depends on the Android version.
-- From the PC (with USB debugging enabled and `adb` available):
-
-```powershell
-adb install -r DeskSlate-Probe-v0.0.1-android.apk
-```
-
-Open "DeskSlate Probe" from the home screen; the device info appears.
-
-> The APK is a **temporary build signed with a debug key**. Builds signed with the real key later will not install over it; uninstall this one first when that happens.
-
-## Using the probes
-
-### PC side (in PowerShell, in the extracted folder)
-
-Marks: **[Admin]** needs an elevated PowerShell. **[Acts on PC]** really changes volume or types keys on your PC; these ask for `y` before doing anything.
-
-| Command | What it does | Duration |
-|---|---|---|
-| `.\DeskSlate.Probe.exe audio` | Lists the default playback device and per-app volume and mute | Instant |
-| `.\DeskSlate.Probe.exe audio --set <exe> <0-100>` **[Acts on PC]** | Changes that app's volume for 2 seconds, then restores it | About 2 s |
-| `.\DeskSlate.Probe.exe metrics` | Prints CPU, memory, disk, network, battery and GPU values together with the API used for each | 5 s |
-| `.\DeskSlate.Probe.exe foreground` | Prints the exe name each time the foreground window changes | 30 s |
-| `.\DeskSlate.Probe.exe keys` **[Acts on PC]** | After 5 seconds, types `0123456789ABC-123` into the foreground window | About 5 s |
-| `.\DeskSlate.Probe.exe pipe` | Creates a named pipe only you can read and passes one line through it | Instant |
-| `.\DeskSlate.SensorHost.exe --probe` **[Admin]** | Lists hardware and sensors such as temperatures and fans (read-only) | A few seconds |
-
-- `keys` really types. Open Notepad first, press `y`, then click Notepad within 5 seconds to bring it to the front.
-- `SensorHost` is built to run as administrator, so a UAC prompt appears. Run it from an elevated PowerShell so you can read the output.
-
-Example output of `audio` (names and numbers are made up):
-
-```text
-API: NAudio.Wasapi 3.3.0.0
-既定の再生デバイス(Render / Multimedia): スピーカー (Example Audio)
-全体(AudioEndpointVolume): MasterVolumeLevelScalar=0.40 Mute=False
-セッション(AudioSessionManager.Sessions): 1 個
-  [0] pid=1234 exe=example.exe system=False state=AudioSessionStateActive SimpleAudioVolume.Volume=1.00 Mute=False peak=0.12
-audio: 一覧を出しました
-```
-
-### Android side
-
-| Button | adb `action` | What it does |
-|---|---|---|
-| 情報 (Info) | `info` | Prints Android version, model, camera list, vibration support and permissions. Also runs at startup |
-| 振動 (Vibrate) | `vibrate` | Vibrates for 0.2 seconds |
-| EAN-13 を 10 回 (EAN-13 x10) | `ean` | Reads an EAN-13 (product barcode) 10 times with the back camera and prints each time, how many reads took 3 seconds or less, the median, and whether the target (8 or more within 3 seconds) is met |
-| QR を 3 回 (QR x3) | `qr` | Reads a QR code 3 times with the back camera and prints each time, how many took 3 seconds or less, and the median |
-
-Reading, from the buttons:
-
-1. Tap 「EAN-13 を 10 回」. The first time, allow the camera permission.
-2. The camera preview and a 「読む(1/10)」 (Read) button appear.
-3. Tapping 「読む(n/10)」 starts the timer. Bring the barcode into the preview (horizontal or vertical both work). On a successful read the tablet vibrates and the button moves to the next attempt. If nothing is read in 10 seconds, that attempt fails.
-4. After 10 attempts the result lines appear, ending with `--- 終わり ---`. Leaving the screen stops the run.
-
-It can also be driven from adb. For `ean` and `qr`, the first attempt starts by itself as soon as the camera is ready, so hold the barcode in front of the back camera before running the command. From the second attempt on, tap 「読む(n/10)」 on the screen. Every line is also written to logcat with the tag `DeskSlateProbe`.
-
-```powershell
-adb shell am start -n io.github.takosasidev.deskslate.probe/.MainActivity --es action info
-adb logcat -s DeskSlateProbe
-```
-
-Step-by-step instructions and how to read the results are in the [manual (PDF, Japanese)](#manual-pdf).
+What a paired tablet can do, how to stop it, why sensor readings need administrator rights and a driver, and where the earthquake data comes from are covered in [docs/security.en.md](docs/security.en.md).
 
 ## Building from source
 
@@ -180,7 +121,7 @@ dotnet build pc\DeskSlate.sln -c Release
 dotnet test pc\DeskSlate.sln -c Release
 ```
 
-The executables end up in `pc\src\DeskSlate.Probe\bin\Release\net10.0-windows\win-x64\` and `pc\src\DeskSlate.SensorHost\bin\Release\net10.0-windows\win-x64\`.
+The main app ends up at `pc\src\DeskSlate.App\bin\Release\net10.0-windows10.0.19041.0\win-x64\DeskSlate.App.exe`. To use temperatures and fans, copy the contents of `pc\src\DeskSlate.SensorHost\bin\Release\net10.0-windows10.0.19041.0\win-x64\` into a `sensorhost\` folder next to the main app, and put that folder somewhere only administrators can write to (such as under `C:\Program Files`). The main app registers `sensorhost\DeskSlate.SensorHost.exe` next to it, and SensorHost refuses to register its task from a place ordinary users can write to.
 
 ### Android side
 
@@ -192,23 +133,44 @@ sdk.dir=<Android SDK folder, using \\ or / as separators>
 
 ```powershell
 cd android
-.\gradlew.bat assembleDebug
+.\gradlew.bat :app:assembleDebug
 .\gradlew.bat test
 ```
 
-The APK ends up in `android\probe\build\outputs\apk\debug\`.
+The APK ends up in `android\app\build\outputs\apk\debug\`.
 
-## Safety and privacy
+### Release package
 
-- **Nothing is saved or sent.** The PC Probe and SensorHost only print to the console; they write no files and open no network connections. The Android probe has only the camera (`CAMERA`) and vibration (`VIBRATE`) permissions, no internet permission, and saves nothing.
-- **Do not paste the output in public places as is.** PC output contains names of running apps, the playback device name, drive sizes and hardware model names.
-- **SensorHost runs as administrator.** It only reads temperatures and fan speeds and does not change hardware settings.
-- **No driver is installed.** PawnIO, used to read some sensors, is something you install yourself if you want it. This software neither bundles nor installs it (SensorHost only reports whether it is installed).
-- `keys` and `audio --set` really act on the PC. Both ask for `y` first, and `audio --set` restores the original volume after 2 seconds.
+`tools\publish.ps1` builds the PC folder and zip with .NET bundled, and the tablet APK, into `dist\` (the version comes from `versionName` in `android\app\build.gradle.kts`).
 
-## Manual (PDF)
+## Repository layout
 
-A Japanese manual covering installation, usage, reading the results, troubleshooting and removal will be attached to [Releases](https://github.com/takosasi-dev/desk-slate/releases) as `DeskSlate-Probe-manual-ja.pdf`. Its source is in [`docs/manual/`](docs/manual/).
+| Path | Content |
+|---|---|
+| `pc\src\DeskSlate.App` | PC tray app (WPF, tray, editing and settings pages) |
+| `pc\src\DeskSlate.Core` | OS-independent parts (messages, input gate, panel, mixer, pad, scan, dashboard, monitor and earthquake logic) |
+| `pc\src\DeskSlate.Link` | Connection (TLS listener, pairing, LAN discovery, adb) |
+| `pc\src\DeskSlate.Platform` | Parts that call the OS (key and mouse injection, volume, foreground app, basic metrics, monitors, earthquake feed, sensor pipe) |
+| `pc\src\DeskSlate.SensorHost` | Administrator process that only reads temperatures and fans and writes them to a pipe |
+| `pc\src\DeskSlate.Probe` | Measurement console (`audio` `metrics` `foreground` `keys` `pipe`) and the test receiver `serve` |
+| `pc\tests` | Unit tests (xUnit) and windowless UI checks |
+| `android\app` | Tablet app |
+| `android\link` | Tablet-side connection |
+| `android\probe` | Tablet-side measurement app (v0.0.1) |
+| `docs` | Documents and test vectors shared by the PC and the tablet (`docs\test-vectors\`) |
+| `tools` | Packaging script and icon script |
+
+## Documents
+
+| Document | Content |
+|---|---|
+| [docs/setup.en.md](docs/setup.en.md) | Setup (zip and APK, adb, pairing, LAN, start with Windows, photos, sensors, earthquakes) and situations to watch for |
+| [docs/security.en.md](docs/security.en.md) | What a paired tablet can do, how to stop it, administrator rights and the driver, earthquake data source |
+| [docs/protocol.md](docs/protocol.md) | Messages between the tablet and the PC (Japanese) |
+| [docs/measurements.md](docs/measurements.md) | Non-functional measurement table (Japanese; results pending) |
+| [CHANGELOG.md](CHANGELOG.md) | Change log (Japanese) |
+
+How to use the measurement tools (probes) is in the v0.0.1 manual (`DeskSlate-Probe-manual-ja.pdf` on Releases, Japanese; source in [`docs/manual/`](docs/manual/)).
 
 ## License
 

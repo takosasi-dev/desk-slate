@@ -1,0 +1,210 @@
+// T1 パネルの決まり(時刻は引数でもらう純粋な部分): ページの決め方(新しい並び・ShowPage と force・左右)、ボタンに出す値(ButtonLive)、
+// 押下の追跡(pressId・2 秒の応答なし・1 秒の重ね表示・遅れて届いた結果)、押している間だけのボタンの送り直しと離す、送る関所、
+// 結果の理由から重ねる文(画面設計書 §4.2 の表)。
+// Compose を参照しない(JVM の単体テストで確かめる)。押下の追跡はメインスレッドだけで触る。
+package io.github.takosasidev.deskslate
+
+object Pages {
+    /** 新しい並びが届いた: 今のページが残っていればそのまま、無ければ先頭(ページが無ければ null)。 */
+    fun afterLayout(layout: PanelLayout, current: String?): String? = layout.page(current)?.id ?: layout.pages.firstOrNull()?.id
+
+    /**
+     * ShowPage(FR-11): 自動の切り替えがオンか、ボタン(ページへ移る)からの [force] のとき、そのページが並びにあれば移る。
+     * ほかは今のページのまま(force でも無いページへは移らない)。
+     */
+    fun onShowPage(layout: PanelLayout?, current: String?, target: String, auto: Boolean, force: Boolean = false): String? =
+        if ((auto || force) && layout?.page(target) != null) target else current
+
+    /** 「<」「>」となぞり: [delta] だけ動く。端で止める(回り込まない)。 */
+    fun step(layout: PanelLayout?, current: String?, delta: Int): String? {
+        val pages = layout?.pages.orEmpty()
+        if (pages.isEmpty()) return null
+        val i = pages.indexOfFirst { it.id == current }.coerceAtLeast(0)
+        return pages[(i + delta).coerceIn(0, pages.lastIndex)].id
+    }
+}
+
+/** ボタンに出す値(ButtonLive)の決まり。値はセッションの間だけ持ち、切れたら捨てる(Connector の clearPanel)。 */
+object Live {
+    /** 1 つの値の上限(PC の 20 文字に合わせ、コードポイントで数える)。 */
+    const val MAX = 20
+
+    /**
+     * 届いた分を足し込む(PC は変わった物だけ送るので置き換えない)。空の文字はその値を消す(仮決め: 契約に消し方が無いため)。
+     * 並びに無い ID も残す(並びより先に届いた物と、トグルで並びが送り直された時に消えないように。出すのは並びにあるボタンだけ)。
+     */
+    fun merge(current: Map<String, String>, incoming: Map<String, String>): Map<String, String> {
+        val out = LinkedHashMap(current)
+        for ((id, v) in incoming) if (v.isEmpty()) out.remove(id) else out[id] = v
+        return out
+    }
+
+    /** ボタンの下に出す文字: 無ければ null。制御文字(改行など)は空白にし、[MAX] 文字で切る(1 行で出すため)。 */
+    fun text(values: Map<String, String>, buttonId: String): String? {
+        val v = values[buttonId]?.map { if (it.isISOControl()) ' ' else it }?.joinToString("")?.trim()
+        if (v.isNullOrEmpty()) return null
+        return if (v.codePointCount(0, v.length) <= MAX) v else v.substring(0, v.offsetByCodePoints(0, MAX))
+    }
+}
+
+/** ボタンの上に重ねる結果。[reason] は成功なら null、2 秒返らなければ [PressTracker.NO_RESPONSE]。[until] まで出す。 */
+data class Overlay(val ok: Boolean, val reason: String?, val detail: String?, val until: Long)
+
+/**
+ * 押下の番号と結果の待ち(FR-10)。押すたびに pressId を 1 ずつ増やし(セッションをまたいでも戻さない)、
+ * [ACK_MS] 返らなければ「応答なし」を重ねる。その後に届いた結果(長いスクリプトなど)も、覚えている間は重ねて出す。
+ */
+class PressTracker {
+    private class Sent(val buttonId: String, val at: Long, val hold: Boolean) {
+        var timedOut = false
+    }
+
+    private var lastId = 0L
+    private val sent = LinkedHashMap<Long, Sent>()
+
+    /** ボタンの ID → 今重ねている結果。 */
+    var overlays: Map<String, Overlay> = emptyMap()
+        private set
+
+    /**
+     * そのボタンの結果を待っている最中か(「応答なし」になった後は偽)。真の間は同じボタンの押下を送らない:
+     * 1 回触れたつもりの押下が 0.2 秒の間に 3 回届いた事があった(本物の実行の確かめ 2026-11-27)。結果はふつう数十 ms で返るので、
+     * 音量のような続けて押すボタンは今までどおり押せる。長いスクリプトは 2 秒で「応答なし」になり、その後の押下は PC が busy で返す。
+     */
+    fun pending(buttonId: String): Boolean = sent.values.any { it.buttonId == buttonId && !it.timedOut }
+
+    /** 押した: 新しい pressId を返す。そのボタンの前の結果は消す。[hold] は押したままのボタンの最初の down=true(成功の結果を重ねない)。 */
+    fun press(buttonId: String, now: Long, hold: Boolean = false): Long {
+        val id = ++lastId
+        sent[id] = Sent(buttonId, now, hold)
+        // 遅れて届く結果のために覚えるのは直近の分だけ
+        while (sent.size > KEEP) sent.remove(sent.keys.first())
+        overlays = overlays - buttonId
+        return id
+    }
+
+    /**
+     * 結果が届いた: 覚えている押下なら、そのボタンに [SHOW_MS] 重ねて真。知らない pressId は捨てて偽。
+     * 押したままのボタンの成功は重ねない(沈んだ鍵が答え)。「応答なし」を出していれば消す。
+     */
+    fun result(r: ButtonResult, now: Long): Boolean {
+        val s = sent.remove(r.pressId) ?: return false
+        overlays = if (s.hold && r.ok) {
+            overlays - s.buttonId
+        } else {
+            overlays + (s.buttonId to Overlay(r.ok, if (r.ok) null else r.reason, r.detail, now + SHOW_MS))
+        }
+        return true
+    }
+
+    /** 時が進んだ: 返らないまま [ACK_MS] 過ぎた押下に「応答なし」を重ね、出し終えた重ねを消す。変わったら真。 */
+    fun tick(now: Long): Boolean {
+        var changed = false
+        for (s in sent.values) {
+            if (!s.timedOut && now - s.at >= ACK_MS) {
+                s.timedOut = true
+                overlays = overlays + (s.buttonId to Overlay(false, NO_RESPONSE, null, now + SHOW_MS))
+                changed = true
+            }
+        }
+        val kept = overlays.filterValues { it.until > now }
+        if (kept.size != overlays.size) {
+            overlays = kept
+            changed = true
+        }
+        return changed
+    }
+
+    /** 次に [tick] を呼ぶ時刻(待つ物が無ければ null)。 */
+    fun nextDue(): Long? = (sent.values.filter { !it.timedOut }.map { it.at + ACK_MS } + overlays.values.map { it.until }).minOrNull()
+
+    /** セッションが変わった: 待ちと重ねを全部捨てる(古い「応答なし」を新しいセッションに出さない)。pressId は戻さない。 */
+    fun clear() {
+        sent.clear()
+        overlays = emptyMap()
+    }
+
+    companion object {
+        const val ACK_MS = 2_000L
+        const val SHOW_MS = 1_000L
+        const val NO_RESPONSE = "no_response"
+        private const val KEEP = 32
+    }
+}
+
+/**
+ * パネルの押下を送る関所(ButtonPress と ButtonHold で同じ): 認証の後・機能「パネル」がオン・非常停止でない・並びにその ID がある。
+ * 押したままを続けるかもこれで見る(偽になったら離す)。
+ */
+fun panelOpen(authed: Boolean, features: Features?, panic: Boolean, layout: PanelLayout?, buttonId: String): Boolean =
+    authed && features?.panel == true && !panic && layout?.button(buttonId) != null
+
+/**
+ * 押している間だけのボタン(docs/protocol.md の ButtonHold)の端末の状態。押しているのは同時に 1 つで、押している間は [RESEND_MS] ごとに
+ * 同じ pressId で送り直す。離す([up])は押した物を 1 回だけ返す(どの終わり方でも down=false を 1 回にし、PC のキーを押したままにしない)。
+ * 時刻は引数でもらう。メインスレッドだけで触る。
+ */
+class HoldTracker {
+    data class Held(val buttonId: String, val pressId: Long)
+
+    var held: Held? = null
+        private set
+    private var nextAt = 0L
+
+    /** 触れた: 押していなければ覚えて真。もう別の指で押しているなら偽(送らない。PC は同時に 1 つしか押さない)。 */
+    fun down(buttonId: String, pressId: Long, now: Long): Boolean {
+        if (held != null) return false
+        held = Held(buttonId, pressId)
+        nextAt = now + RESEND_MS
+        return true
+    }
+
+    /** 送り直す時刻なら押している物を返し、次の時刻を決める(早ければ null)。 */
+    fun resend(now: Long): Held? {
+        val h = held ?: return null
+        if (now < nextAt) return null
+        nextAt = now + RESEND_MS
+        return h
+    }
+
+    /** 次に [resend] を呼ぶ時刻(押していなければ null)。 */
+    fun nextDue(): Long? = if (held == null) null else nextAt
+
+    /** 離す: [buttonId](null なら何でも)を押していれば忘れて返す。2 回目からは null。 */
+    fun up(buttonId: String? = null): Held? {
+        val h = held ?: return null
+        if (buttonId != null && h.buttonId != buttonId) return null
+        held = null
+        return h
+    }
+
+    companion object {
+        /** PC が押したままを離す 1 秒より短く(パッドの左右と同じ)。 */
+        const val RESEND_MS = 400L
+    }
+}
+
+/** 重ねる文(画面設計書 §4.2 の表。launch_failed と知らない理由は表に無いので仮決めの文)。 */
+fun overlayText(o: Overlay): UiText = when {
+    o.ok -> UiText(R.string.result_ok)
+    else -> when (o.reason) {
+        "not_approved" -> UiText(R.string.result_not_approved)
+        "not_found" -> UiText(R.string.result_not_found)
+        "busy" -> UiText(R.string.result_busy)
+        "timeout" -> UiText(R.string.result_timeout)
+        "exit_code" -> UiText(R.string.result_exit_code, o.detail ?: "?")
+        "blocked_app" -> UiText(R.string.result_blocked_app)
+        "panic", "disabled" -> UiText(R.string.result_stopped)
+        "unknown_button" -> UiText(R.string.result_unknown_button)
+        "launch_failed" -> UiText(R.string.result_launch_failed)
+        PressTracker.NO_RESPONSE -> UiText(R.string.result_no_response)
+        else -> UiText(R.string.result_failed)
+    }
+}
+
+/** 重ねの灯: 成功は OK、応答なしは待機(消えた灯)、断りと失敗は問題。 */
+fun overlayTone(o: Overlay): Tone = when {
+    o.ok -> Tone.OK
+    o.reason == PressTracker.NO_RESPONSE -> Tone.IDLE
+    else -> Tone.PROBLEM
+}

@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <RootNamespace>DeskSlate.Platform</RootNamespace>
+    <!-- ホットキー(ComponentDispatcher・KeyConverter)に WPF、トレイの絵(System.Drawing)に WinForms を使う -->
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- WPF と名前がぶつかるので、WinForms と System.Drawing は暗黙の using に入れない -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- 音量(CoreAudioDevice)。版は Directory.Packages.props の 3.3.0(MIT、§8.6・§8.7 で確認済み) -->
+    <PackageReference Include="NAudio.Wasapi" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- パネルの動作の口(IShellOpener・IKeySender など)を実装する -->
+    <ProjectReference Include="..\DeskSlate.Core\DeskSlate.Core.csproj" />
+    <InternalsVisibleTo Include="DeskSlate.Platform.Tests" />
+  </ItemGroup>
+</Project>

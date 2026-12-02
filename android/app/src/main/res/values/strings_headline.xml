@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Text of the four headline features (lit buttons, now playing, app picture buttons, typing on the PC from the device) (English).
+     The Japanese in values-ja/strings_headline.xml is the source; keep the same keys. -->
+<resources>
+    <string name="panel_lit_state">On</string>
+
+    <string name="now_playing_prev">Previous track</string>
+    <string name="now_playing_play">Play</string>
+    <string name="now_playing_pause">Pause</string>
+    <string name="now_playing_next">Next track</string>
+    <string name="now_playing_paused">Paused</string>
+    <string name="settings_now_playing">Show what is playing above the panel</string>
+
+    <string name="pad_text">Text</string>
+    <string name="text_label">Text to send to the PC</string>
+    <string name="text_type">Type on the PC</string>
+    <string name="text_enter">Press Enter after typing</string>
+    <string name="text_clipboard_set">Put on the PC clipboard</string>
+    <string name="text_clipboard_get">Show the PC clipboard</string>
+    <string name="text_type_off">Turn on key actions in the Safety settings of the PC to type on the PC.</string>
+    <string name="text_needs_enter">To type line breaks and tabs, allow Enter in the Safety settings of the PC.</string>
+    <string name="text_too_long">Too long (up to %1$d characters).</string>
+    <string name="text_too_many_breaks">Up to %1$d line breaks and tabs in total.</string>
+    <string name="text_sending">Sending…</string>
+    <string name="text_done_type">Typed on the PC.</string>
+    <string name="text_done_clipboard">Put on the PC clipboard.</string>
+    <string name="text_busy">Still typing the previous text.</string>
+    <string name="text_not_typable">The text is empty or has characters that cannot be typed.</string>
+    <string name="text_write_failed">Could not write to the clipboard.</string>
+    <string name="text_clip_none">The PC clipboard has no text.</string>
+    <string name="text_clip_title">PC clipboard</string>
+    <string name="text_clip_empty">(No text)</string>
+    <string name="text_copy_here">Copy to this device</string>
+    <string name="text_copied_here">Copied to this device.</string>
+</resources>

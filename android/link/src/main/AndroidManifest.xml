@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 接続の部品の宣言。権限を足さない(INTERNET などは app が宣言する)。 -->
+<manifest />

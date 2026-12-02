@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ダッシュボード(T3)と A5 のその設定の文言(日本語)。values/strings_dash.xml と同じキーをそろえる。 -->
+<resources>
+    <string name="dash_waiting">PC からダッシュボードを待っています…</string>
+    <string name="dash_no_pages">PC 側の「ダッシュボード」でページを作ってください</string>
+    <string name="dash_no_tiles">このページにはタイルがありません。PC 側の「ダッシュボード」で足してください</string>
+    <string name="dash_warn">注意</string>
+    <string name="dash_bad">異常</string>
+    <string name="dash_checking">確認中</string>
+    <string name="dash_unavailable">取得できません</string>
+    <string name="dash_stale">PC から値が届いていません</string>
+    <string name="dash_quake_source">情報: P2P地震情報(気象庁の発表を元にした情報。無保証)</string>
+    <string name="dash_since">%1$s から</string>
+    <string name="dash_elapsed_days">%1$d 日 %2$d 時間</string>
+    <string name="dash_elapsed_hours">%1$d 時間 %2$d 分</string>
+    <string name="dash_elapsed_minutes">%1$d 分</string>
+    <string name="dash_mark">知らせがあります</string>
+    <string name="settings_section_dash">ダッシュボード</string>
+    <string name="settings_auto_dash">知らせでダッシュボードに切り替える</string>
+</resources>

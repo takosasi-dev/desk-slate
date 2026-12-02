@@ -1,0 +1,1245 @@
+// 接続の流れ(Activity の外に 1 つだけ持つ。TabSpan の Connector から映像とタッチを除いて写した): ペアリング、Hello から
+// Features を受けてタブを出すまで、Ping への Pong、Notice(panic)、5 秒の無通信で切って 2 秒おきに USB → 前回 → 手入力 → 探索の
+// 順でつなぎ直す(5 分で諦める)。機能のメッセージの送受信(パネル・ミキサー・ダッシュボード・読み取りと写真・パッド、状態とボタンの絵・再生中の曲・端末で打った文)と、送る関所(認証・機能・非常停止)、
+// blocked_app の帯・振動も受け持つ。画面の状態は [ui]。
+package io.github.takosasidev.deskslate
+
+import android.content.Context
+import android.graphics.BitmapFactory
+import android.hardware.display.DisplayManager
+import android.net.ConnectivityManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.util.DisplayMetrics
+import android.view.Display
+import androidx.annotation.StringRes
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import io.github.takosasidev.deskslate.link.Attempt
+import io.github.takosasidev.deskslate.link.Base64Codec
+import io.github.takosasidev.deskslate.link.ConnectOrder
+import io.github.takosasidev.deskslate.link.Discovery
+import io.github.takosasidev.deskslate.link.FingerprintMismatchException
+import io.github.takosasidev.deskslate.link.HelloMsg
+import io.github.takosasidev.deskslate.link.Ipv4
+import io.github.takosasidev.deskslate.link.LinkSocket
+import io.github.takosasidev.deskslate.link.MessageType
+import io.github.takosasidev.deskslate.link.Messages
+import io.github.takosasidev.deskslate.link.PROTOCOL_VERSION
+import io.github.takosasidev.deskslate.link.PairChallengeMsg
+import io.github.takosasidev.deskslate.link.PairRequestMsg
+import io.github.takosasidev.deskslate.link.PairStore
+import io.github.takosasidev.deskslate.link.PairingCode
+import io.github.takosasidev.deskslate.link.PcEntry
+import io.github.takosasidev.deskslate.link.ReasonMsg
+import io.github.takosasidev.deskslate.link.Route
+import io.github.takosasidev.deskslate.link.ScreenInfo
+import java.io.EOFException
+import java.net.InetAddress
+import java.net.ProtocolException
+import java.net.SocketTimeoutException
+import java.security.SecureRandom
+import java.util.Locale
+import java.util.concurrent.Executors
+import kotlin.concurrent.thread
+
+enum class Screen { HOME, PAIRING, TABS }
+
+/** 文言はリソースの番号と引数で持ち、画面で文字にする。 */
+class UiText(@StringRes val id: Int, vararg val args: Any)
+
+data class UiState(
+    val screen: Screen = Screen.HOME,
+    /** 設定(A5)は画面の上に重ねる(ホームからもタブからも開き、接続を止めない)。 */
+    val settingsOpen: Boolean = false,
+    val pcs: List<PcEntry> = emptyList(),
+    /** つないでいる途中(ホームのボタンを「やめる」にする)。 */
+    val busy: Boolean = false,
+    val message: UiText? = null,
+    val pairCode: String? = null,
+    /** 起動した時と表に戻った時に自動でつなぐ(A5。保存する)。 */
+    val autoConnect: Boolean = true,
+    /** 今つながっている PC(認証の後だけ)。 */
+    val connectedPc: PcEntry? = null,
+    /** PC から受けた機能の一覧。セッションごとに null から始める(届くまでタブを出さない)。 */
+    val features: Features? = null,
+    val tab: Tab? = null,
+    /** 非常停止(Features.panic と Notice の kind "panic" の両方で変わる)。 */
+    val panic: Boolean = false,
+    /** PC から届いたパネル(セッションごとに null から)。 */
+    val layout: PanelLayout? = null,
+    /** 出しているページの ID(つなぎ直しても残し、新しい並びにあればそこへ戻る)。 */
+    val pageId: String? = null,
+    /** ボタンの ID → 重ねている結果(PressTracker の写し)。 */
+    val overlays: Map<String, Overlay> = emptyMap(),
+    /** 押したままの(hold の)ボタンの ID。沈んだ見た目はこれで決める(断られた・止めた時に指が触れたままでも戻す)。 */
+    val holding: String? = null,
+    /** ボタンの ID → ボタンに出す値(ButtonLive を足し込んだ物。セッションごとに空から)。 */
+    val live: Map<String, String> = emptyMap(),
+    /** 「このアプリにはキーとマウスを送りません」の帯(blocked_app を受けてから 3 秒)。 */
+    val blockedBanner: Boolean = false,
+    /** A5「前面のアプリに合わせてパネルを切り替える」(保存する)。 */
+    val autoPage: Boolean = true,
+    /** A5「ボタンを押したときに震える」(保存する)。 */
+    val vibrate: Boolean = true,
+    /** 見せるミキサー(PC の値に、手元で動かしている行の音量を重ねた物)。セッションごとに null から。 */
+    val mixer: MixerState? = null,
+    /** 読み取りの履歴(新しい順に 20 件。セッションをまたいで残す)。 */
+    val scanHistory: List<ScanHistoryItem> = emptyList(),
+    /** 最後に撮った写真の送信の状態。 */
+    val photo: PhotoUiState? = null,
+    /** PC から届いたダッシュボードの並びと値(セッションごとに null から)。 */
+    val dashLayout: DashLayout? = null,
+    val dashData: DashData? = null,
+    /** 最後に値か並びを受けた時刻(uptime の ms。0 = まだ)。5 秒届かなければ薄くする。 */
+    val dashAt: Long = 0,
+    /** 出しているダッシュボードのページ(つなぎ直しても残す)。 */
+    val dashPageId: String? = null,
+    /** ダッシュボードのタブの見出しの印(FR-21。タブを開いたら消す)。 */
+    val dashMark: Boolean = false,
+    /** 「閉じる」を押した地震の帯の鍵(文が変われば、また出す)。 */
+    val bannerDismissed: String? = null,
+    /** A5「知らせでダッシュボードに切り替える」(保存する)。 */
+    val autoDash: Boolean = true,
+    /** 点いている(ButtonLive の states が真の)ボタンの ID。セッションごとに空から。 */
+    val lit: Set<String> = emptySet(),
+    /** ボタンの絵の印 → 絵(ButtonArt。64 枚まで、セッションごとに空から)。 */
+    val buttonArt: Map<String, ImageBitmap> = emptyMap(),
+    /** 再生中の曲と、それを受けた時刻(uptime の ms。位置を進める元)。セッションごとに null から。 */
+    val nowPlaying: NowPlaying? = null,
+    val nowPlayingAt: Long = 0,
+    /** 最後に届いたジャケットの絵(NowPlaying の artId が同じ時だけ出す)。 */
+    val nowPlayingArt: ArtImage? = null,
+    /** 設定「パネルの上に再生中の曲を出す」(保存する)。 */
+    val nowPlayingBand: Boolean = true,
+    /** 再生の操作を PC が断った理由(3 秒だけ帯に出す)。 */
+    val mediaRefused: String? = null,
+    /** 最後に送った文の状態(パッドの「文字」)。 */
+    val textSend: TextSendState? = null,
+    /** 求めた PC のクリップボードの文(セッションごとに null から。ログに出さない)。 */
+    val clip: ClipState? = null,
+)
+
+/** ジャケットの絵と、その番号(NowPlayingArt の artId)。 */
+class ArtImage(val id: Long, val image: ImageBitmap)
+
+class Connector private constructor(context: Context) {
+    private val store = PairStore(context)
+    private val prefs = context.getSharedPreferences("deskslate_app", Context.MODE_PRIVATE)
+    private val connectivity = context.getSystemService(ConnectivityManager::class.java)
+    private val screenInfo = landscapeScreen(context)
+    private val main = Handler(Looper.getMainLooper())
+    /** Bye の送りと閉じ(メインスレッドでネットワークに触れないため)。 */
+    private val worker = Executors.newSingleThreadExecutor()
+    private val vibrator: Vibrator? = context.getSystemService(Vibrator::class.java)
+    /** 押下の番号と結果の待ち(メインスレッドだけで触る)。 */
+    private val presses = PressTracker()
+    private val tick = Runnable { onTick() }
+    /** 押したままのボタンと送り直しの時刻(メインスレッドだけで触る)。 */
+    private val holds = HoldTracker()
+    private val holdTick = Runnable { onHoldTick() }
+    private val hideBlocked = Runnable { ui = ui.copy(blockedBanner = false) }
+
+    // ミキサー・パッド・読み取り(どれもメインスレッドだけで触る。写真の送りの流れだけは photoSending を読む)
+    /** PC から届いた最後のミキサー(手元で送った値を先に書く)。 */
+    private var mixerPc: MixerState? = null
+    /** 行の key → 間引き(動かしている間と、離してからしばらく)。 */
+    private val faders = HashMap<String, FaderThrottle>()
+    private val mixerTick = Runnable { onMixerTick() }
+    /** 押したままのパッドのボタン(1 = 左、2 = 右)。 */
+    private val padHeld = HashSet<Int>()
+    private val padKeepAlive = Runnable { onPadKeepAlive() }
+    private var scanSeq = 0L
+    private var photoSeq = 0L
+    /** 送っている写真の photoId(0 = 無し)。変わったら送りの流れが止まる。 */
+    @Volatile private var photoSending = 0L
+    private val hideMediaRefused = Runnable { ui = ui.copy(mediaRefused = null) }
+    // 端末で打った文(メインスレッドだけで触る。中身はログに書かない)
+    private var textSeq = 0L
+    private var clipSeq = 0L
+    /** 結果を待っている文(届いた時に入力欄がまだこの文なら空にする)。 */
+    private var sentText: String? = null
+
+    var ui by mutableStateOf(
+        UiState(
+            pcs = store.list(), autoConnect = prefs.getBoolean(KEY_AUTO_CONNECT, true),
+            autoPage = prefs.getBoolean(KEY_AUTO_PAGE, true), vibrate = prefs.getBoolean(KEY_VIBRATE, true),
+            autoDash = prefs.getBoolean(KEY_AUTO_DASH, true), nowPlayingBand = prefs.getBoolean(KEY_NOW_PLAYING, true),
+        ),
+    )
+        private set
+
+    /** パッドの「文字」の入力欄(UiState の外に置き、打つたびにタブ全体を描き直さない。つなぎ直しても残す)。 */
+    var draft by mutableStateOf("")
+        private set
+
+    /** 増やすと、走っている接続・ペアリングの流れは画面を触らずに抜ける。 */
+    @Volatile private var gen = 0
+    @Volatile private var socket: LinkSocket? = null
+    /** HelloAck(ok) を受けた後だけ真(切るときに Bye を送るか)。 */
+    @Volatile private var authed = false
+
+    // ---- 画面から呼ぶ(メインスレッド) ----
+
+    /** 起動した時と表に戻った時。登録済みの PC があれば自動でつなぎ始める。 */
+    fun onForeground() {
+        if (ui.screen == Screen.HOME && !ui.busy && ui.autoConnect && store.list().isNotEmpty()) connect()
+    }
+
+    /** 裏に回った: Bye(user) を送って閉じる。 */
+    fun onBackground() {
+        if (ui.screen != Screen.HOME || ui.busy) cancel()
+    }
+
+    fun connect() {
+        val my = stopCurrent()
+        ui = ui.copy(screen = Screen.HOME, busy = true, message = UiText(R.string.status_connecting), pcs = store.list())
+        thread(name = "DeskSlateLink") { sessionLoop(my) }
+    }
+
+    /** 利用者が切った(つなぎ直さない)。ペアリングをやめるときも同じ。 */
+    fun cancel() {
+        stopCurrent()
+        ui = ui.copy(screen = Screen.HOME, busy = false, message = null, pairCode = null, pcs = store.list())
+    }
+
+    fun startPairing() {
+        val my = stopCurrent()
+        ui = ui.copy(screen = Screen.PAIRING, busy = true, pairCode = null, message = UiText(R.string.pair_searching))
+        thread(name = "DeskSlatePair") { pairLoop(my) }
+    }
+
+    fun selectTab(tab: Tab) {
+        prefs.edit().putString(KEY_LAST_TAB, tab.name).apply()
+        ui = ui.copy(tab = tab, dashMark = ui.dashMark && tab != Tab.DASHBOARD)
+        checkHold()
+    }
+
+    // ---- 設定の画面(A5) ----
+
+    fun openSettings() {
+        ui = ui.copy(settingsOpen = true, pcs = store.list())
+    }
+
+    fun closeSettings() {
+        ui = ui.copy(settingsOpen = false, pcs = store.list())
+    }
+
+    fun setAutoConnect(on: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_CONNECT, on).apply()
+        ui = ui.copy(autoConnect = on)
+    }
+
+    fun setAutoPage(on: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_PAGE, on).apply()
+        ui = ui.copy(autoPage = on)
+    }
+
+    fun setVibrate(on: Boolean) {
+        prefs.edit().putBoolean(KEY_VIBRATE, on).apply()
+        ui = ui.copy(vibrate = on)
+    }
+
+    fun setAutoDash(on: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_DASH, on).apply()
+        ui = ui.copy(autoDash = on)
+    }
+
+    fun setNowPlayingBand(on: Boolean) {
+        prefs.edit().putBoolean(KEY_NOW_PLAYING, on).apply()
+        ui = ui.copy(nowPlayingBand = on)
+    }
+
+    // ---- 再生中の曲 ----
+
+    /** 帯の「前」「再生と一時停止」「次」。関所はパネルのボタンと同じ機能「パネル」(帯はパネルのタブに出す)。結果は返らない(NowPlaying が変わる)。 */
+    fun mediaCommand(command: String) {
+        val s = gate { it.panel } ?: return
+        if (ui.vibrate) buzz()
+        AppLog.i("media $command")
+        sendLater(s, DsType.MEDIA_COMMAND, MediaCommand(command).toJson())
+    }
+
+    /** 再生の操作を PC が断った(Reject forType 0x5A): 帯に理由を 3 秒出す。blocked_app はボタンと同じく帯も出す。 */
+    private fun onMediaRefused(reason: String) {
+        main.removeCallbacks(hideMediaRefused)
+        main.postDelayed(hideMediaRefused, BLOCKED_BANNER_MS)
+        ui = ui.copy(mediaRefused = reason)
+        if (reason == REASON_BLOCKED) showBlocked()
+    }
+
+    // ---- 端末で打った文(パッドの「文字」) ----
+
+    fun editDraft(text: String) {
+        draft = text
+    }
+
+    /**
+     * 入力欄の文を送る([clipboard] が真なら PC のクリップボードへ、偽なら前面の入力欄に打つ)。送る前に PC の上限を確かめ(送れない物は送らない)、
+     * 打つのは Features.typeText、Enter は typeEnter の時だけ。結果を待っている間は次を送らない。文と長さはログに書かない。
+     */
+    fun sendText(clipboard: Boolean, enter: Boolean) {
+        val st = ui
+        val f = st.features ?: return
+        if (st.textSend?.state == ScanState.SENDING) return
+        val mode = if (clipboard) TextSend.CLIPBOARD else TextSend.TYPE
+        val text = draft
+        if (TextRules.problem(text, mode, f.typeEnter) != null) return
+        val s = gate { it.pad && (clipboard || it.typeText) } ?: return
+        val id = ++textSeq
+        sentText = text
+        AppLog.i("text send #$id $mode")
+        ui = st.copy(textSend = TextSendState(id, mode, ScanState.SENDING))
+        sendLater(s, DsType.TEXT_SEND, TextSend(id, text, mode, enter && !clipboard && f.typeEnter).toJson()) { textFailed(id, ScanLog.SEND_FAILED) }
+    }
+
+    private fun textFailed(sendId: Long, reason: String) {
+        val t = ui.textSend ?: return
+        if (t.sendId != sendId || t.state != ScanState.SENDING) return
+        sentText = null
+        ui = ui.copy(textSend = t.copy(state = ScanState.FAILED, reason = reason))
+    }
+
+    /** 結果: ok なら、入力欄がまだ送った文のままなら空にする(送った後に打ち足した物は消さない)。 */
+    private fun onTextResult(r: TextResult) {
+        val t = ui.textSend ?: return
+        if (t.sendId != r.sendId) return
+        if (r.ok && draft == sentText) draft = ""
+        sentText = null
+        ui = ui.copy(textSend = t.copy(state = if (r.ok) ScanState.OK else ScanState.FAILED, reason = if (r.ok) null else r.reason))
+        if (!r.ok && r.reason == REASON_BLOCKED) showBlocked()
+    }
+
+    /** 「PC のクリップボードを見る」(押した時だけ求める。Features.clipRead の時だけ)。 */
+    fun requestClipboard() {
+        if (ui.clip?.state == ScanState.SENDING) return
+        val s = gate { it.pad && it.clipRead } ?: return
+        val id = ++clipSeq
+        AppLog.i("clipboard get #$id")
+        ui = ui.copy(clip = ClipState(id, ScanState.SENDING))
+        sendLater(s, DsType.CLIPBOARD_GET, ClipboardGet(id).toJson()) {
+            ui.clip?.takeIf { it.requestId == id && it.state == ScanState.SENDING }?.let { ui = ui.copy(clip = it.copy(state = ScanState.FAILED, reason = ScanLog.SEND_FAILED)) }
+        }
+    }
+
+    private fun onClipboardText(c: ClipboardText) {
+        val cur = ui.clip ?: return
+        if (cur.requestId != c.requestId) return
+        ui = ui.copy(clip = ClipState.of(c))
+    }
+
+    /** 届いた PC のクリップボードの文を閉じる。 */
+    fun closeClipboard() {
+        ui = ui.copy(clip = null)
+    }
+
+    /** Reject(forType 0x86・0x88): 待っている物を断られた扱いにする(Reject は番号を持たないので、待っている物に当てる)。 */
+    private fun onTextRejected(forType: Int, reason: String) {
+        if (forType == DsType.TEXT_SEND) ui.textSend?.let { textFailed(it.sendId, reason) }
+        if (forType == DsType.CLIPBOARD_GET) {
+            ui.clip?.takeIf { it.state == ScanState.SENDING }?.let { ui = ui.copy(clip = it.copy(state = ScanState.FAILED, reason = reason)) }
+        }
+        if (reason == REASON_BLOCKED) showBlocked()
+    }
+
+    // ---- ダッシュボード(T3) ----
+
+    fun stepDashPage(delta: Int) {
+        ui = ui.copy(dashPageId = DashPages.step(ui.dashLayout, ui.dashPageId, delta))
+    }
+
+    /** 地震の帯の「閉じる」。 */
+    fun dismissBanner(key: String) {
+        ui = ui.copy(bannerDismissed = key)
+    }
+
+    /** DashAlert(FR-21)。知らせでの切り替えは前回のタブ(lastTab)として覚えない(利用者が選んだ物ではないため)。 */
+    private fun onDashAlert(st: UiState, a: DashAlert): UiState {
+        val o = DashAlerts.decide(st.dashLayout, a, st.autoDash, Tabs.visible(st.features), st.tab, st.dashPageId, st.dashMark)
+        return st.copy(tab = o.tab, dashPageId = o.pageId, dashMark = o.mark)
+    }
+
+    // ---- パネル(T1) ----
+
+    /**
+     * ShowTab(ボタンの「タブを開く」): 出ているタブなら移る(出ていない・知らない名前なら何もしない)。ダッシュボードの印は selectTab と同じく消す。
+     * 前回のタブ(lastTab)には覚えない(PC からの切り替えなので。DashAlert と同じ扱い。仮決め)。
+     */
+    private fun onShowTab(st: UiState, t: ShowTab): UiState {
+        val tab = Tabs.fromShowTab(t.tab, st.features) ?: return st
+        return st.copy(tab = tab, dashMark = st.dashMark && tab != Tab.DASHBOARD)
+    }
+
+    /** 「<」「>」となぞり。 */
+    fun stepPage(delta: Int) {
+        ui = ui.copy(pageId = Pages.step(ui.layout, ui.pageId, delta))
+        checkHold()
+    }
+
+    /**
+     * ボタンを押した(離した時に 1 回)。送る関所は [panelOpen](hold のボタンと同じ)に、そのボタンの結果待ちでないことを足した物。
+     * 通れば震えて ButtonPress を送り、2 秒の待ちを始める。送りはメインスレッドの外で行う。
+     */
+    fun press(buttonId: String) {
+        val s = socket
+        val st = ui
+        if (s == null || !panelOpen(authed, st.features, st.panic, st.layout, buttonId)) return
+        if (presses.pending(buttonId)) {
+            // 結果待ちの間の同じボタンは送らない(重なった押下への歯止め)。間隔は logcat の時刻で追える(ラベルや ID は書かない)
+            AppLog.i("button press dropped (waiting for a result)")
+            return
+        }
+        if (st.vibrate) buzz()
+        val pressId = presses.press(buttonId, SystemClock.uptimeMillis())
+        AppLog.i("button press #$pressId")
+        val payload = ButtonPress(buttonId, pressId).toJson()
+        ui = st.copy(overlays = presses.overlays)
+        schedule()
+        worker.execute {
+            try {
+                s.send(DsType.BUTTON_PRESS, payload)
+            } catch (e: Exception) {
+                // 切れた: 2 秒後に「応答なし」になり、接続の流れがつなぎ直す
+            }
+        }
+    }
+
+    /**
+     * hold のボタンに指が触れた。関所は press と同じ(結果待ちの歯止めは見ない)。通れば震えて ButtonHold(down=true) を送り、
+     * 2 秒の待ち(最初の down=true の分)と 400 ms ごとの送り直しを始める。別の hold のボタンを押している間は何もしない。
+     */
+    fun holdDown(buttonId: String) {
+        val s = socket
+        val st = ui
+        if (s == null || !panelOpen(authed, st.features, st.panic, st.layout, buttonId) || holds.held != null) return
+        if (st.vibrate) buzz()
+        val now = SystemClock.uptimeMillis()
+        val pressId = presses.press(buttonId, now, hold = true)
+        holds.down(buttonId, pressId, now)
+        AppLog.i("button hold #$pressId down")
+        sendLater(s, DsType.BUTTON_HOLD, ButtonHold(buttonId, pressId, true).toJson())
+        ui = st.copy(overlays = presses.overlays, holding = buttonId)
+        schedule()
+        scheduleHold()
+    }
+
+    /** hold のボタンから指が離れた・外へ出た・取り消された(押していなければ何もしない)。 */
+    fun holdUp(buttonId: String) {
+        releaseHold(buttonId)
+    }
+
+    /**
+     * 押すのをやめる(どの終わり方もここを通る): 送り直しを止め、送れるなら ButtonHold(down=false) を 1 回送り、沈んだ見た目を戻す。
+     * 非常停止の間も離すは送る(関所は通さない。パッドの離すと同じ)。[buttonId] が null なら押している物を何でも。押していれば真。
+     */
+    private fun releaseHold(buttonId: String? = null): Boolean {
+        val h = holds.up(buttonId) ?: return false
+        main.removeCallbacks(holdTick)
+        AppLog.i("button hold #${h.pressId} up")
+        socket?.takeIf { authed }?.let { sendLater(it, DsType.BUTTON_HOLD, ButtonHold(h.buttonId, h.pressId, false).toJson()) }
+        if (ui.holding != null) ui = ui.copy(holding = null)
+        return true
+    }
+
+    /** 押したままを続けてよいか: 関所・パネルのタブ・今のページにある hold のボタン。 */
+    private fun holdOpen(buttonId: String): Boolean {
+        val st = ui
+        val layout = st.layout ?: return false
+        val page = layout.page(st.pageId) ?: layout.pages.firstOrNull()
+        return socket != null && panelOpen(authed, st.features, st.panic, layout, buttonId) && st.tab == Tab.PANEL &&
+            page?.buttons?.any { it.id == buttonId && it.hold } == true
+    }
+
+    /** 状態が変わった(非常停止・機能・並び・タブ・ページ): 押したままを続けられなければ離す。 */
+    private fun checkHold() {
+        val h = holds.held ?: return
+        if (!holdOpen(h.buttonId)) releaseHold()
+    }
+
+    /** 送り直しの時刻: 続けられるなら同じ pressId で down=true を送り、続けられなければ離す。 */
+    private fun onHoldTick() {
+        val h = holds.held ?: return
+        val s = socket
+        if (s == null || !holdOpen(h.buttonId)) {
+            releaseHold()
+            return
+        }
+        holds.resend(SystemClock.uptimeMillis())?.let { sendLater(s, DsType.BUTTON_HOLD, ButtonHold(it.buttonId, it.pressId, true).toJson()) }
+        scheduleHold()
+    }
+
+    private fun scheduleHold() {
+        main.removeCallbacks(holdTick)
+        holds.nextDue()?.let { main.postAtTime(holdTick, it) }
+    }
+
+    /** 結果を受けた(メインスレッド)。blocked_app なら帯を 3 秒出す。押したままの押下が断られたら、送り直しを止めて見た目を戻す。 */
+    private fun onResult(st: UiState, r: ButtonResult): UiState {
+        presses.result(r, SystemClock.uptimeMillis())
+        schedule()
+        val blocked = !r.ok && r.reason == REASON_BLOCKED
+        if (blocked) armBlocked()
+        // 断られた押下はキーを押していないが、down=false も 1 回送る(どの終わり方でも 1 回にそろえる。PC は何も返さない)
+        val refused = !r.ok && holds.held?.pressId == r.pressId && releaseHold()
+        return st.copy(overlays = presses.overlays, blockedBanner = st.blockedBanner || blocked, holding = if (refused) null else st.holding)
+    }
+
+    /** 入力を送らないアプリの帯を(出し直して)3 秒後に消す。ButtonResult・PadResult・ScanResult の blocked_app で呼ぶ。 */
+    private fun armBlocked() {
+        main.removeCallbacks(hideBlocked)
+        main.postDelayed(hideBlocked, BLOCKED_BANNER_MS)
+    }
+
+    private fun showBlocked() {
+        armBlocked()
+        ui = ui.copy(blockedBanner = true)
+    }
+
+    // ---- 送る関所 ----
+
+    /** 認証の後・その機能がオン・非常停止でないときだけ、今のソケットを返す(送らないときは null)。 */
+    private fun gate(on: (Features) -> Boolean): LinkSocket? {
+        val s = socket
+        val st = ui
+        return if (authed && s != null && st.features?.let(on) == true && !st.panic) s else null
+    }
+
+    /** 送りはメインスレッドの外で、受け付けた順に。 */
+    private fun sendLater(s: LinkSocket, type: Int, payload: ByteArray, onFail: (() -> Unit)? = null) {
+        worker.execute {
+            try {
+                s.send(type, payload)
+            } catch (e: Exception) {
+                // 切れた: 接続の流れがつなぎ直す
+                onFail?.let { main.post(it) }
+            }
+        }
+    }
+
+    // ---- ミキサー(T2) ----
+
+    /** フェーダーを動かした(50 ms に 1 回までに間引いて送る)。 */
+    fun mixerMove(key: String, volume: Int) {
+        val s = gate { it.mixer } ?: return
+        val now = SystemClock.uptimeMillis()
+        faders.getOrPut(key) { FaderThrottle() }.move(volume, now)?.let { sendLater(s, DsType.MIXER_SET, MixerSet(key, volume = it).toJson()) }
+        refreshMixer(now)
+    }
+
+    /** フェーダーから指を離した: 最後の値を必ず送り、手元の値を先に書く。 */
+    fun mixerRelease(key: String) {
+        val now = SystemClock.uptimeMillis()
+        val v = faders[key]?.release(now) ?: return
+        mixerPc = mixerPc?.let { MixerView.withVolume(it, key, v) }
+        gate { it.mixer }?.let { sendLater(it, DsType.MIXER_SET, MixerSet(key, volume = v).toJson()) }
+        refreshMixer(now)
+    }
+
+    /** 消音を切り替える(見た目は先に変える)。 */
+    fun mixerToggleMute(key: String) {
+        val s = gate { it.mixer } ?: return
+        val pc = mixerPc ?: return
+        val muted = MixerView.muted(pc, key) ?: return
+        mixerPc = MixerView.withMuted(pc, key, !muted)
+        sendLater(s, DsType.MIXER_SET, MixerSet(key, muted = !muted).toJson())
+        refreshMixer(SystemClock.uptimeMillis())
+    }
+
+    private fun onMixerState(m: MixerState) {
+        mixerPc = m
+        refreshMixer(SystemClock.uptimeMillis())
+    }
+
+    private fun onMixerTick() {
+        val now = SystemClock.uptimeMillis()
+        val s = gate { it.mixer }
+        for ((key, f) in faders) f.flush(now)?.let { v -> s?.let { sendLater(it, DsType.MIXER_SET, MixerSet(key, volume = v).toJson()) } }
+        refreshMixer(now)
+    }
+
+    /** 見せるミキサーを作り直し、次の間引きの送りか手元の値の終わりに tick を置く。役目を終えた間引きは捨てる。 */
+    private fun refreshMixer(now: Long) {
+        val iter = faders.entries.iterator()
+        while (iter.hasNext()) {
+            val f = iter.next().value
+            if (!f.holding(now) && f.flushAt() == null) iter.remove()
+        }
+        val held = HashMap<String, Int>()
+        for ((key, f) in faders) if (f.holding(now)) f.value?.let { held[key] = it }
+        ui = ui.copy(mixer = mixerPc?.let { MixerView.merge(it, held) })
+        main.removeCallbacks(mixerTick)
+        faders.values.mapNotNull { f -> listOfNotNull(f.flushAt(), f.holdEndsAt()).minOrNull() }.minOrNull()?.let { main.postAtTime(mixerTick, it) }
+    }
+
+    // ---- パッド(T5) ----
+
+    /** なぞる面から(移動・スクロール・クリック)。 */
+    fun padOut(o: PadOut) {
+        val s = gate { it.pad } ?: return
+        val payload = when (o) {
+            is PadOut.Move -> PadInput.move(o.dx, o.dy)
+            is PadOut.Scroll -> PadInput.scroll(o.dx, o.dy)
+            is PadOut.Click -> PadInput.click(o.button)
+        }
+        sendLater(s, DsType.PAD_INPUT, payload)
+    }
+
+    /**
+     * 「左」「右」を押した・離した。押している間は [PAD_KEEP_ALIVE_MS] ごとに移動 (0, 0) を送る(PC は 1 秒 PadInput が来ないと離すため。
+     * 押すの再送だと二重に押される恐れがある)。離すは、押すを送った物なら関所を通さずに送る。
+     */
+    fun padButton(which: Int, down: Boolean) {
+        if (down) {
+            val s = gate { it.pad } ?: return
+            if (!padHeld.add(which)) return
+            sendLater(s, DsType.PAD_INPUT, PadInput.button(which, true))
+            main.removeCallbacks(padKeepAlive)
+            main.postDelayed(padKeepAlive, PAD_KEEP_ALIVE_MS)
+        } else {
+            if (!padHeld.remove(which)) return
+            socket?.takeIf { authed }?.let { sendLater(it, DsType.PAD_INPUT, PadInput.button(which, false)) }
+            if (padHeld.isEmpty()) main.removeCallbacks(padKeepAlive)
+        }
+    }
+
+    /** 押したままの物を全部離す(タブを離れた時など)。 */
+    fun releasePadButtons() {
+        padHeld.toList().forEach { padButton(it, false) }
+    }
+
+    private fun onPadKeepAlive() {
+        val s = gate { it.pad } ?: return
+        if (padHeld.isEmpty()) return
+        sendLater(s, DsType.PAD_INPUT, PadInput.move(0, 0))
+        main.postDelayed(padKeepAlive, PAD_KEEP_ALIVE_MS)
+    }
+
+    /** テンキー(押すと短く震える)。 */
+    fun padKey(name: String) {
+        val s = gate { it.pad } ?: return
+        if (ui.vibrate) buzz()
+        sendLater(s, DsType.PAD_INPUT, PadInput.key(name))
+    }
+
+    private fun onPadResult(r: PadResult) {
+        if (!r.ok && r.reason == REASON_BLOCKED) showBlocked()
+    }
+
+    // ---- 読み取り(T4) ----
+
+    /** 読めた: 履歴に足し、送れるなら送る。つながっていない・送れない時は未送信のまま(つなぎ直しても送らない。§10)。 */
+    fun scanned(format: String, text: String) {
+        val id = ++scanSeq
+        val s = gate { it.scan }
+        ui = ui.copy(scanHistory = ScanLog.add(ui.scanHistory, ScanHistoryItem(id, format, text, if (s == null) ScanState.UNSENT else ScanState.SENDING)))
+        if (s == null) return
+        sendLater(s, DsType.SCAN_TEXT, ScanText(id, format, text).toJson()) { ui = ui.copy(scanHistory = ScanLog.failed(ui.scanHistory, id)) }
+    }
+
+    private fun onScanResult(r: ScanResult) {
+        ui = ui.copy(scanHistory = ScanLog.result(ui.scanHistory, r))
+        if (!r.ok && r.reason == REASON_BLOCKED) showBlocked()
+    }
+
+    /** 撮った写真を送る(1 枚ずつ。送っている間の次の 1 枚は捨てる)。送りは別のスレッドで、パッドやフェーダーの送りを待たせない。 */
+    fun photo(jpeg: ByteArray) {
+        if (ui.photo?.state == ScanState.SENDING) return
+        val id = PhotoChunks.nextId(photoSeq).also { photoSeq = it }
+        val s = gate { it.scan }
+        if (s == null) {
+            ui = ui.copy(photo = PhotoUiState(id, ScanState.UNSENT))
+            return
+        }
+        if (jpeg.size > PhotoChunks.MAX_BYTES) {
+            ui = ui.copy(photo = PhotoUiState(id, ScanState.FAILED, reason = "too_large"))
+            return
+        }
+        ui = ui.copy(photo = PhotoUiState(id, ScanState.SENDING))
+        photoSending = id
+        thread(name = "DeskSlatePhoto") { sendPhoto(s, id, jpeg) }
+    }
+
+    /** PhotoBegin → 256 KiB ごとの PhotoChunk → PhotoEnd。かたまりごとに、止められていないか・接続が変わっていないかを見る。 */
+    private fun sendPhoto(s: LinkSocket, id: Long, jpeg: ByteArray) {
+        fun stopped() = photoSending != id || socket !== s
+        try {
+            s.send(DsType.PHOTO_BEGIN, PhotoBegin(id, jpeg.size.toLong(), PhotoChunks.sha256Hex(jpeg)).toJson())
+            for (off in PhotoChunks.offsets(jpeg.size)) {
+                if (stopped()) return
+                s.send(DsType.PHOTO_CHUNK, PhotoChunks.frame(id, jpeg, off))
+                val p = minOf(off + PhotoChunks.CHUNK, jpeg.size).toFloat() / jpeg.size
+                main.post { ui.photo?.takeIf { it.photoId == id && it.state == ScanState.SENDING }?.let { ui = ui.copy(photo = it.copy(progress = p)) } }
+            }
+            if (stopped()) return
+            s.send(DsType.PHOTO_END, PhotoEnd(id).toJson())
+            AppLog.i("photo sent bytes=${jpeg.size}")
+        } catch (e: Exception) {
+            AppLog.i("photo send failed: ${e.javaClass.simpleName}")
+            main.post {
+                if (photoSending == id) photoSending = 0
+                ui.photo?.takeIf { it.photoId == id && it.state == ScanState.SENDING }?.let { ui = ui.copy(photo = it.copy(state = ScanState.FAILED, reason = ScanLog.SEND_FAILED)) }
+            }
+        }
+    }
+
+    private fun onPhotoResult(r: PhotoResult) {
+        val p = ui.photo ?: return
+        if (p.photoId != r.photoId) return
+        if (photoSending == r.photoId) photoSending = 0 // 断られたら残りを送らない
+        ui = ui.copy(
+            photo = p.copy(
+                state = if (r.ok) ScanState.OK else ScanState.FAILED, reason = if (r.ok) null else r.reason,
+                fileName = r.fileName, progress = if (r.ok) 1f else p.progress,
+            ),
+        )
+    }
+
+    private fun onTick() {
+        if (presses.tick(SystemClock.uptimeMillis())) ui = ui.copy(overlays = presses.overlays)
+        schedule()
+    }
+
+    /** 次の「応答なし」か重ねの消える時刻に tick を呼ぶ。 */
+    private fun schedule() {
+        main.removeCallbacks(tick)
+        presses.nextDue()?.let { main.postAtTime(tick, it) }
+    }
+
+    /**
+     * セッションが変わった(メインスレッド): パネル・待ち・帯・ミキサー・押したままのボタン・状態・絵・再生中の曲・クリップボードの文を捨てる。
+     * ページの ID と読み取りの履歴と入力欄の文は残し、結果の届いていない履歴・写真・送った文は「送れなかった」にする。
+     */
+    private fun clearPanel(st: UiState): UiState {
+        presses.clear()
+        main.removeCallbacks(tick)
+        // 押したままは忘れる(離すを送れるのは stopCurrent だけ。切れた時は PC がすぐ離す)
+        holds.up()?.let { AppLog.i("button hold #${it.pressId} up") }
+        main.removeCallbacks(holdTick)
+        main.removeCallbacks(hideBlocked)
+        mixerPc = null
+        faders.clear()
+        main.removeCallbacks(mixerTick)
+        padHeld.clear()
+        main.removeCallbacks(padKeepAlive)
+        photoSending = 0
+        main.removeCallbacks(hideMediaRefused)
+        sentText = null
+        val photo = st.photo?.let { if (it.state == ScanState.SENDING) it.copy(state = ScanState.FAILED, reason = ScanLog.SEND_FAILED) else it }
+        val textSend = st.textSend?.let { if (it.state == ScanState.SENDING) it.copy(state = ScanState.FAILED, reason = ScanLog.SEND_FAILED) else it }
+        return st.copy(
+            layout = null, overlays = emptyMap(), holding = null, live = emptyMap(), blockedBanner = false, mixer = null,
+            scanHistory = ScanLog.dropped(st.scanHistory), photo = photo,
+            dashLayout = null, dashData = null, dashAt = 0, dashMark = false,
+            // 状態・絵・曲・クリップボードの文はセッションの間だけ
+            lit = emptySet(), buttonArt = emptyMap(), nowPlaying = null, nowPlayingAt = 0, nowPlayingArt = null, mediaRefused = null,
+            textSend = textSend, clip = null,
+        )
+    }
+
+    /**
+     * 小さな絵(ボタンの PNG・ジャケットの JPEG)を [off] バイト目から読む。64 KiB・一辺 256 を超える物と読めない物は null(使わない)。
+     * 受けの流れのスレッドで呼ぶ(小さいので待たせない)。
+     */
+    private fun decodeSmall(p: ByteArray, off: Int): ImageBitmap? {
+        val len = p.size - off
+        if (len <= 0 || len > ArtMemo.MAX_BYTES) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(p, off, len, bounds)
+        if (!ArtMemo.usable(len, bounds.outWidth, bounds.outHeight)) return null
+        return BitmapFactory.decodeByteArray(p, off, len)?.asImageBitmap()
+    }
+
+    private fun buzz() {
+        val v = vibrator ?: return
+        if (!v.hasVibrator()) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            v.vibrate(VibrationEffect.createOneShot(BUZZ_MS, VibrationEffect.DEFAULT_AMPLITUDE))
+        } else {
+            @Suppress("DEPRECATION")
+            v.vibrate(BUZZ_MS)
+        }
+    }
+
+    /** 手で入れたアドレス。空なら消す。IPv4 の形でなければ偽を返し、保存しない。 */
+    fun setManualHost(pcInstanceId: String, text: String): Boolean {
+        val host = if (text.isBlank()) null else Ipv4.normalize(text) ?: return false
+        store.update(pcInstanceId) { it.copy(manualHost = host) }
+        ui = ui.copy(pcs = store.list())
+        return true
+    }
+
+    /** 端末側の行(指紋とトークン)を消す。今つながっている・つなぐ途中なら先に切る(古い一覧と token でつながらないように)。 */
+    fun unpair(pcInstanceId: String) {
+        if (ui.busy || ui.connectedPc?.pcInstanceId == pcInstanceId) cancel()
+        store.remove(pcInstanceId)
+        AppLog.i("unpaired a PC")
+        ui = ui.copy(pcs = store.list())
+    }
+
+    // ---- 接続 ----
+
+    private fun sessionLoop(my: Int) {
+        var since = SystemClock.elapsedRealtime()
+        var lost = false
+        while (alive(my)) {
+            val waited = SystemClock.elapsedRealtime() - since
+            if (waited > GIVE_UP_MS) {
+                toHome(my, UiText(R.string.status_not_found))
+                return
+            }
+            val pcs = store.list()
+            if (pcs.isEmpty()) {
+                toHome(my, null)
+                return
+            }
+            if (lost) update(my) { it.copy(screen = Screen.HOME, busy = true, message = UiText(R.string.status_reconnecting, (waited / 1000).toInt())) }
+            val result = runRound(my, pcs, lost)
+            if (result.stop) {
+                toHome(my, result.message)
+                return
+            }
+            if (result.authed) {
+                lost = true
+                since = SystemClock.elapsedRealtime()
+            }
+            // 切れたらすぐホームへ戻す(一時的な断りなら、その理由を出す)
+            val shown = result.message ?: if (result.authed) UiText(R.string.status_reconnecting, 0) else null
+            shown?.let { m -> update(my) { it.copy(screen = Screen.HOME, busy = true, message = m) } }
+            sleep(RETRY_MS)
+        }
+    }
+
+    private class Outcome(val stop: Boolean, val message: UiText?, val authed: Boolean)
+
+    /** つなぎ方の順に 1 巡試す。どれかでつながったら、そのセッションの終わりまで戻らない。 */
+    private fun runRound(my: Int, pcs: List<PcEntry>, lost: Boolean): Outcome {
+        var mismatch = false
+        for (a in ConnectOrder.plan(pcs, lanAvailable())) {
+            if (!alive(my)) break
+            if (!lost) update(my) { it.copy(message = UiText(routeText(a.route))) }
+            val opened = try {
+                open(my, a, pcs)
+            } catch (e: FingerprintMismatchException) {
+                // USB は相手が adb の先の PC と決まっているので、鍵が変わった(止める)。LAN は古いアドレスや認証の無い
+                // UDP の返事の先かもしれないので、文だけ出してつなぎ直しは続ける
+                AppLog.w("server certificate does not match the paired PC (${a.route})")
+                if (a.route == Route.USB) return Outcome(true, UiText(R.string.reason_key_changed), false)
+                mismatch = true
+                null
+            } ?: continue
+            return runSession(my, opened, pcs)
+        }
+        return Outcome(false, if (mismatch) UiText(R.string.reason_key_changed) else null, false)
+    }
+
+    /** [lanHost] は LAN でつないだ時の相手の IPv4(USB は null)。 */
+    private class Opened(val sock: LinkSocket, val lanHost: String?, val port: Int)
+
+    private fun open(my: Int, a: Attempt, pcs: List<PcEntry>): Opened? = try {
+        when (a.route) {
+            Route.USB -> Opened(LinkSocket.connect(a.port, pcs.map { it.fingerprint }.toSet(), SILENCE_MS), null, a.port)
+            Route.LAST, Route.MANUAL -> {
+                val pc = pcs.first { it.pcInstanceId == a.pcInstanceId }
+                val host = InetAddress.getByAddress(Ipv4.parse(a.host!!))
+                Opened(LinkSocket.connect(a.port, setOf(pc.fingerprint), SILENCE_MS, host), a.host, a.port)
+            }
+            Route.DISCOVER -> Discovery.search(a.port, store.deviceId, pcs.map { it.pcInstanceId }.toSet()) { alive(my) }?.let { f ->
+                val pc = pcs.first { it.pcInstanceId == f.pcInstanceId }
+                AppLog.i("found PC at ${f.host.hostAddress}:${f.tcpPort}")
+                Opened(LinkSocket.connect(f.tcpPort, setOf(pc.fingerprint), SILENCE_MS, f.host), f.host.hostAddress, f.tcpPort)
+            }
+        }
+    } catch (e: FingerprintMismatchException) {
+        throw e
+    } catch (e: Exception) {
+        AppLog.i("connect failed (${a.route}): ${e.javaClass.simpleName}")
+        null
+    }
+
+    private fun runSession(my: Int, opened: Opened, pcs: List<PcEntry>): Outcome {
+        val sock = opened.sock
+        if (!alive(my)) {
+            sock.close()
+            return Outcome(false, null, false)
+        }
+        socket = sock
+        val pc = pcs.first { it.fingerprint == sock.fingerprint }
+        var ok = false
+        try {
+            sock.send(MessageType.HELLO, Messages.toJson(hello(pc.token)))
+            while (true) {
+                val frame = sock.read() ?: return Outcome(false, null, ok)
+                when (frame.type) {
+                    MessageType.HELLO_ACK -> {
+                        val ack = Messages.parseHelloAck(frame.payload)
+                        if (!ack.ok) return refused(ack.reason, ack.appVersion, pc, ok)
+                        ok = true
+                        authed = true
+                        // 名前と、LAN でつながったアドレス(前回のアドレスとして PC ごとに覚える)とポート
+                        if (ack.pcName != pc.pcName || opened.port != pc.port || (opened.lanHost != null && opened.lanHost != pc.lastHost)) {
+                            store.update(pc.pcInstanceId) { it.copy(pcName = ack.pcName, port = opened.port, lastHost = opened.lanHost ?: it.lastHost) }
+                        }
+                        AppLog.i("session started (${if (opened.lanHost == null) "USB" else "LAN ${opened.lanHost}"})")
+                        val connected = pc.copy(pcName = ack.pcName)
+                        update(my) {
+                            clearPanel(it).copy(
+                                screen = Screen.TABS, busy = false, message = null, connectedPc = connected,
+                                features = null, tab = null, panic = false,
+                            )
+                        }
+                    }
+                    // 機能のメッセージは認証の後だけ読む(前に来たら読み飛ばす)
+                    DsType.FEATURES -> if (ok) {
+                        val f = Features.parse(frame.payload)
+                        AppLog.i("features $f")
+                        val last = lastTab()
+                        update(my) { it.copy(features = f, panic = f.panic, tab = Tabs.pick(Tabs.visible(f), it.tab ?: last)) }
+                        onMain(my) { checkHold() }
+                    }
+                    DsType.PANEL_LAYOUT -> if (ok) {
+                        val l = PanelLayout.parse(frame.payload)
+                        AppLog.i("panel layout pages=${l.pages.size} buttons=${l.pages.sumOf { it.buttons.size }}")
+                        update(my) { it.copy(layout = l, pageId = Pages.afterLayout(l, it.pageId)) }
+                        onMain(my) { checkHold() }
+                    }
+                    DsType.BUTTON_RESULT -> if (ok) {
+                        val r = ButtonResult.parse(frame.payload)
+                        AppLog.i("button result ${if (r.ok) "ok" else r.reason}")
+                        update(my) { onResult(it, r) }
+                    }
+                    DsType.SHOW_PAGE -> if (ok) {
+                        val s = ShowPage.parse(frame.payload)
+                        update(my) { it.copy(pageId = Pages.onShowPage(it.layout, it.pageId, s.pageId, it.autoPage, s.force)) }
+                        onMain(my) { checkHold() }
+                    }
+                    // 毎秒届くのでログに書かない
+                    DsType.BUTTON_LIVE -> if (ok) {
+                        val l = ButtonLive.parse(frame.payload)
+                        update(my) { it.copy(live = Live.merge(it.live, l.values), lit = LiveStates.merge(it.lit, l.states)) }
+                    }
+                    // 曲の題・歌手と絵はログに書かない(§0)
+                    DsType.NOW_PLAYING -> if (ok) {
+                        val np = NowPlaying.parse(frame.payload)
+                        val now = SystemClock.uptimeMillis()
+                        update(my) { it.copy(nowPlaying = np, nowPlayingAt = now) }
+                    }
+                    DsType.NOW_PLAYING_ART -> if (ok) {
+                        val id = NowPlayingArt.parse(frame.payload)
+                        if (id != null) {
+                            val img = decodeSmall(frame.payload, NowPlayingArt.HEADER)
+                            update(my) { it.copy(nowPlayingArt = img?.let { b -> ArtImage(id, b) }) }
+                        }
+                    }
+                    DsType.BUTTON_ART -> if (ok) {
+                        val mark = ButtonArt.parse(frame.payload)
+                        val img = mark?.let { decodeSmall(frame.payload, ButtonArt.HEADER) }
+                        if (mark != null && img != null) {
+                            update(my) { it.copy(buttonArt = ArtMemo.put(it.buttonArt, mark, img)) }
+                        } else {
+                            AppLog.i("button art dropped (${frame.payload.size} bytes)")
+                        }
+                    }
+                    // 打った文とクリップボードの文はログに書かない。結果の種類だけ
+                    DsType.TEXT_RESULT -> if (ok) {
+                        val r = TextResult.parse(frame.payload)
+                        AppLog.i("text result #${r.sendId} ${if (r.ok) "ok" else r.reason}")
+                        onMain(my) { onTextResult(r) }
+                    }
+                    DsType.CLIPBOARD_TEXT -> if (ok) {
+                        val c = ClipboardText.parse(frame.payload)
+                        AppLog.i("clipboard text #${c.requestId} ${if (c.ok) "ok" else c.reason}")
+                        onMain(my) { onClipboardText(c) }
+                    }
+                    DsType.SHOW_TAB -> if (ok) {
+                        val t = ShowTab.parse(frame.payload)
+                        AppLog.i("show tab ${t.tab}")
+                        update(my) { onShowTab(it, t) }
+                        onMain(my) { checkHold() }
+                    }
+                    DsType.REJECT -> if (ok) {
+                        val r = RejectMsg.parse(frame.payload)
+                        AppLog.i(String.format(Locale.US, "rejected type 0x%02X: %s", r.forType, r.reason))
+                        when (r.forType) {
+                            DsType.MEDIA_COMMAND -> onMain(my) { onMediaRefused(r.reason) }
+                            DsType.TEXT_SEND, DsType.CLIPBOARD_GET -> onMain(my) { onTextRejected(r.forType, r.reason) }
+                        }
+                    }
+                    DsType.MIXER_STATE -> if (ok) {
+                        val m = MixerState.parse(frame.payload)
+                        onMain(my) { onMixerState(m) }
+                    }
+                    DsType.DASH_LAYOUT -> if (ok) {
+                        val l = DashLayout.parse(frame.payload)
+                        AppLog.i("dash layout pages=${l.pages.size} tiles=${l.pages.sumOf { it.tiles.size }}")
+                        val now = SystemClock.uptimeMillis()
+                        update(my) { it.copy(dashLayout = l, dashPageId = DashPages.afterLayout(l, it.dashPageId), dashAt = if (it.dashAt == 0L) now else it.dashAt) }
+                    }
+                    // 毎秒届くのでログに書かない
+                    DsType.DASH_DATA -> if (ok) {
+                        val d = DashData.parse(frame.payload)
+                        val now = SystemClock.uptimeMillis()
+                        update(my) { it.copy(dashData = d, dashAt = now) }
+                    }
+                    DsType.DASH_ALERT -> if (ok) {
+                        val a = DashAlert.parse(frame.payload)
+                        AppLog.i("dash alert ${a.kind}")
+                        update(my) { onDashAlert(it, a) }
+                    }
+                    // 読んだ文字と写真の中身はログに書かない(INV-11)。結果の種類だけ
+                    DsType.SCAN_RESULT -> if (ok) {
+                        val r = ScanResult.parse(frame.payload)
+                        AppLog.i("scan result ${if (r.ok) "ok" else r.reason}")
+                        onMain(my) { onScanResult(r) }
+                    }
+                    DsType.PHOTO_RESULT -> if (ok) {
+                        val r = PhotoResult.parse(frame.payload)
+                        AppLog.i("photo result ${if (r.ok) "ok" else r.reason}")
+                        onMain(my) { onPhotoResult(r) }
+                    }
+                    DsType.PAD_RESULT -> if (ok) {
+                        val r = PadResult.parse(frame.payload)
+                        AppLog.i("pad result ${if (r.ok) "ok" else r.reason}")
+                        onMain(my) { onPadResult(r) }
+                    }
+                    MessageType.PING -> sock.send(MessageType.PONG, Messages.pong(Messages.parsePing(frame.payload), nowUs()))
+                    MessageType.BYE -> return refused(Messages.parseReason(frame.payload).reason, null, pc, ok)
+                    MessageType.NOTICE -> {
+                        val n = Messages.parseNotice(frame.payload)
+                        if (n.kind == "panic" && ok) {
+                            val on = n.value == true
+                            AppLog.i("panic $on")
+                            update(my) { it.copy(panic = on) }
+                            onMain(my) { checkHold() }
+                        }
+                    }
+                    else -> AppLog.i("skipped frame type ${frame.type}")
+                }
+            }
+        } catch (e: SocketTimeoutException) {
+            AppLog.i("no frame for ${SILENCE_MS / 1000} s")
+            return Outcome(false, null, ok)
+        } catch (e: Exception) {
+            // 枠が大きすぎる・JSON が壊れている・切れた: どれも閉じてつなぎ直す
+            if (alive(my)) AppLog.i("session ended: ${e.javaClass.simpleName}")
+            return Outcome(false, null, ok)
+        } finally {
+            sock.close()
+            if (socket === sock) socket = null
+            // 止められた古い流れは、次の流れの物に触らない
+            if (alive(my)) {
+                authed = false
+                update(my) { clearPanel(it).copy(connectedPc = null, features = null, tab = null, panic = false) }
+            }
+        }
+    }
+
+    private fun refused(reason: String?, pcVersion: String?, pc: PcEntry, authed: Boolean): Outcome {
+        AppLog.i("refused: $reason")
+        val text = when (reason) {
+            // 一時的な断り: 理由を出したまま、つなぎ直しを続ける
+            "busy" -> return Outcome(false, UiText(R.string.reason_busy), authed)
+            "shutdown" -> return Outcome(false, null, authed)
+            "unpaired" -> {
+                store.remove(pc.pcInstanceId)
+                UiText(R.string.reason_auth)
+            }
+            "auth" -> UiText(R.string.reason_auth)
+            "version" -> UiText(R.string.reason_version, pcVersion ?: "?", BuildConfig.VERSION_NAME)
+            "blocked" -> UiText(R.string.reason_blocked)
+            "user" -> null
+            else -> UiText(R.string.reason_other, reason ?: "?")
+        }
+        return Outcome(true, text, authed)
+    }
+
+    private fun hello(token: String) = HelloMsg(PROTOCOL_VERSION, store.deviceId, token, Build.MODEL, BuildConfig.VERSION_NAME, screenInfo)
+
+    private fun lastTab(): Tab? = prefs.getString(KEY_LAST_TAB, null)?.let { name -> Tab.entries.firstOrNull { it.name == name } }
+
+    // ---- ペアリング ----
+
+    private fun pairLoop(my: Int) {
+        val start = SystemClock.elapsedRealtime()
+        var sock: LinkSocket? = null
+        while (alive(my) && sock == null) {
+            try {
+                sock = LinkSocket.connect(LinkSocket.PORT, null, PAIR_TIMEOUT_MS)
+            } catch (e: Exception) {
+                if (SystemClock.elapsedRealtime() - start > PAIR_CONNECT_MS) {
+                    update(my) { it.copy(busy = false, message = UiText(R.string.pair_no_connection)) }
+                    return
+                }
+                sleep(1000)
+            }
+        }
+        if (sock == null) return
+        if (!alive(my)) {
+            sock.close()
+            return
+        }
+        socket = sock
+        try {
+            val deviceId = store.deviceId
+            val nonce = ByteArray(16).also { SecureRandom().nextBytes(it) }
+            sock.send(MessageType.PAIR_REQUEST, Messages.toJson(PairRequestMsg(PROTOCOL_VERSION, deviceId, Build.MODEL, Base64Codec.encode(nonce))))
+            var challenge: PairChallengeMsg? = null
+            while (alive(my)) {
+                val frame = sock.read() ?: throw EOFException()
+                when (frame.type) {
+                    MessageType.PAIR_CHALLENGE -> {
+                        val ch = Messages.parsePairChallenge(frame.payload)
+                        challenge = ch
+                        val code = PairingCode.compute(sock.certDer, deviceId, nonce, Base64Codec.decode(ch.serverNonce))
+                        update(my) { it.copy(pairCode = code, message = null) }
+                    }
+                    MessageType.PAIR_ACCEPT -> {
+                        val ch = challenge ?: throw ProtocolException("PairAccept before PairChallenge")
+                        val token = Messages.parsePairAccept(frame.payload).token
+                        store.save(PcEntry(ch.pcInstanceId, ch.pcName, sock.fingerprint, token, pairedAt = System.currentTimeMillis()))
+                        AppLog.i("paired")
+                        val pcs = store.list()
+                        update(my) { it.copy(busy = false, pairCode = null, message = UiText(R.string.pair_done, ch.pcName), pcs = pcs) }
+                        sock.close()
+                        sleep(1000)
+                        main.post { if (alive(my)) connect() }
+                        return
+                    }
+                    MessageType.PAIR_REJECT, MessageType.BYE -> {
+                        val reason = Messages.parseReason(frame.payload).reason
+                        AppLog.i("pairing refused: $reason")
+                        update(my) { it.copy(busy = false, pairCode = null, message = pairReasonText(reason)) }
+                        return
+                    }
+                    else -> AppLog.i("skipped frame type ${frame.type}")
+                }
+            }
+        } catch (e: Exception) {
+            if (alive(my)) {
+                AppLog.i("pairing failed: ${e.javaClass.simpleName}")
+                update(my) { it.copy(busy = false, pairCode = null, message = UiText(R.string.pair_failed)) }
+            }
+        } finally {
+            sock.close()
+            if (socket === sock) socket = null
+        }
+    }
+
+    private fun pairReasonText(reason: String) = UiText(
+        when (reason) {
+            "usb_only" -> R.string.pair_usb_only
+            "not_accepting" -> R.string.pair_not_accepting
+            "full" -> R.string.pair_full
+            "busy" -> R.string.pair_busy
+            else -> R.string.pair_denied
+        },
+    )
+
+    // ---- 下回り ----
+
+    /**
+     * 今の流れを止め、新しい世代の番号を返す。認証の後なら、押したままのパッドのボタンとパネルの hold のボタンを離す送りと
+     * Bye(user) を送ってから閉じる(§10)。
+     */
+    private fun stopCurrent(): Int {
+        val my = ++gen
+        val s = socket
+        val wasAuthed = authed
+        val held = padHeld.toList()
+        val hold = holds.held
+        socket = null
+        authed = false
+        ui = clearPanel(ui).copy(connectedPc = null, features = null, tab = null, panic = false)
+        if (s != null) {
+            worker.execute {
+                if (wasAuthed) {
+                    try {
+                        held.forEach { s.send(DsType.PAD_INPUT, PadInput.button(it, false)) }
+                        hold?.let { s.send(DsType.BUTTON_HOLD, ButtonHold(it.buttonId, it.pressId, false).toJson()) }
+                        s.send(MessageType.BYE, Messages.toJson(ReasonMsg("user")))
+                    } catch (e: Exception) {
+                        // もう切れている
+                    }
+                }
+                s.close()
+            }
+        }
+        return my
+    }
+
+    private fun alive(my: Int) = my == gen
+
+    private fun update(my: Int, change: (UiState) -> UiState) {
+        main.post { if (alive(my)) ui = change(ui) }
+    }
+
+    private fun onMain(my: Int, block: () -> Unit) {
+        main.post { if (alive(my)) block() }
+    }
+
+    private fun toHome(my: Int, message: UiText?) {
+        val pcs = store.list()
+        update(my) { it.copy(screen = Screen.HOME, busy = false, message = message, pcs = pcs) }
+    }
+
+    private fun routeText(route: Route) = when (route) {
+        Route.USB -> R.string.status_route_usb
+        Route.LAST -> R.string.status_route_last
+        Route.MANUAL -> R.string.status_route_manual
+        Route.DISCOVER -> R.string.status_route_search
+    }
+
+    /** つながっているネットワークがあるか(無ければ LAN の候補を飛ばす。USB だけのときに 3 秒の待ちを重ねない)。 */
+    @Suppress("DEPRECATION")
+    private fun lanAvailable(): Boolean = connectivity?.activeNetworkInfo?.isConnected == true
+
+    private fun sleep(ms: Long) {
+        try {
+            Thread.sleep(ms)
+        } catch (_: InterruptedException) {
+        }
+    }
+
+    companion object {
+        private const val KEY_AUTO_CONNECT = "autoConnect"
+        private const val KEY_LAST_TAB = "lastTab"
+        private const val KEY_AUTO_PAGE = "autoPage"
+        private const val KEY_VIBRATE = "vibrateOnPress"
+        private const val KEY_AUTO_DASH = "autoDashboard"
+        private const val KEY_NOW_PLAYING = "nowPlayingBand"
+        private const val BLOCKED_BANNER_MS = 3_000L
+        private const val REASON_BLOCKED = "blocked_app"
+        /** PC が押したままを離す 1 秒(FR-26)より短く。 */
+        private const val PAD_KEEP_ALIVE_MS = 400L
+        private const val BUZZ_MS = 20L
+        private const val SILENCE_MS = 5_000
+        private const val RETRY_MS = 2_000L
+        private const val GIVE_UP_MS = 5 * 60_000L
+        private const val PAIR_TIMEOUT_MS = 130_000 // PC の受け付け 120 秒より少し長く待つ
+        private const val PAIR_CONNECT_MS = 10_000L
+
+        @Volatile private var instance: Connector? = null
+
+        fun get(context: Context): Connector = instance ?: synchronized(this) {
+            instance ?: Connector(context.applicationContext).also { instance = it }
+        }
+
+        /** PC へ返す Pong の t2(端末の単調な時計)。 */
+        fun nowUs() = System.nanoTime() / 1000
+
+        /** Hello の screen: 長い辺を幅にする(横向きが基本)。 */
+        private fun landscapeScreen(context: Context): ScreenInfo {
+            val metrics = DisplayMetrics()
+            context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY).getRealMetrics(metrics)
+            return ScreenInfo(
+                maxOf(metrics.widthPixels, metrics.heightPixels), minOf(metrics.widthPixels, metrics.heightPixels), metrics.densityDpi,
+            )
+        }
+    }
+}

@@ -364,7 +364,7 @@ public sealed class LinkServer : IAsyncDisposable
         if (token is null || !_registry.Verify(hello.DeviceId, token, _clock.UtcNow))
         {
             _throttle.Fail(key);
-            _log($"認証に失敗した(端末 {hello.DeviceName})");
+            _log($"認証に失敗した(端末 {LogName(hello.DeviceName)})");
             await writer.TrySendAsync(MessageType.HelloAck, Ack(false, "auth"), ct).ConfigureAwait(false);
             return;
         }
@@ -376,7 +376,7 @@ public sealed class LinkServer : IAsyncDisposable
         var session = new LinkSession(stream, writer, remote, hello, machine, _options, _clock, _log);
         if (Interlocked.CompareExchange(ref _active, session, null) is not null)
         {
-            _log($"別の端末がつないでいるので断った(端末 {hello.DeviceName})");
+            _log($"別の端末がつないでいるので断った(端末 {LogName(hello.DeviceName)})");
             await writer.TrySendAsync(MessageType.HelloAck, Ack(false, "busy"), ct).ConfigureAwait(false);
             return;
         }
@@ -385,14 +385,14 @@ public sealed class LinkServer : IAsyncDisposable
         {
             machine.Authenticate();
             await writer.SendAsync(MessageType.HelloAck, Ack(true, null), ct).ConfigureAwait(false);
-            _log($"{hello.DeviceName} がつながった({(session.IsUsb ? "USB" : "LAN")})");
+            _log($"{LogName(hello.DeviceName)} がつながった({(session.IsUsb ? "USB" : "LAN")})");
             Changed?.Invoke();
             await session.RunAsync(_onSession, ct).ConfigureAwait(false);
         }
         finally
         {
             Volatile.Write(ref _active, null);
-            _log($"{hello.DeviceName} が切れた");
+            _log($"{LogName(hello.DeviceName)} が切れた");
             Changed?.Invoke();
         }
     }
@@ -445,7 +445,7 @@ public sealed class LinkServer : IAsyncDisposable
             await writer.SendAsync(MessageType.PairChallenge,
                 Messages.ToJson(new PairChallengeMsg(identity.PcInstanceId, _options.PcName, Convert.ToBase64String(serverNonce))), ct).ConfigureAwait(false);
             var prompt = new PairingPrompt(request.DeviceId, request.DeviceName, PairingCode.Compute(identity.CertDer, request.DeviceId, clientNonce, serverNonce));
-            _log($"ペアリングの要求: {request.DeviceName}");
+            _log($"ペアリングの要求: {LogName(request.DeviceName)}");
 
             // 決めるのを待つ間に端末が切れたら(Bye や切断)、決めるのを取り消す
             using var decision = CancellationTokenSource.CreateLinkedTokenSource(ct, window.Token);
@@ -477,7 +477,7 @@ public sealed class LinkServer : IAsyncDisposable
                 _registry.Upsert(request.DeviceId, request.DeviceName, token, _clock.UtcNow);
                 _saveRegistry();
                 await writer.SendAsync(MessageType.PairAccept, Messages.ToJson(new PairAcceptMsg(Convert.ToBase64String(token))), ct).ConfigureAwait(false);
-                _log($"ペアリングした: {request.DeviceName}");
+                _log($"ペアリングした: {LogName(request.DeviceName)}");
             }
             finally
             {
@@ -590,5 +590,11 @@ public sealed class LinkServer : IAsyncDisposable
 
         // CTS は Dispose しない(処理中の要求が Token を持っている)。取り消すだけ
         public void Dispose() => _open.Cancel();
+    }
+    /// <summary>ログに書く端末の名前・理由: 相手が決められる文字なので、制御文字と書式の文字(U+202E など)を落として 64 文字までにする。</summary>
+    internal static string LogName(string? name)
+    {
+        var clean = new string((name ?? "").Where(c => !char.IsControl(c) && char.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.Format).Take(64).ToArray());
+        return clean.Length == 0 ? "(名前なし)" : clean;
     }
 }

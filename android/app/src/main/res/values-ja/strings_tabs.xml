@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ミキサー(T2)とパッド(T5)の文言(日本語)。values/strings_tabs.xml と同じキーをそろえる。
+     読み取りのタブの scan_ の文言が strings.xml に足されるので、ぶつからないよう別のファイルに置く。 -->
+<resources>
+    <string name="mixer_waiting">PC から音量を待っています…</string>
+    <string name="mixer_no_device">再生デバイスがありません</string>
+    <string name="mixer_no_rows">音を出しているアプリがありません</string>
+    <string name="mixer_master">全体</string>
+    <string name="mixer_mute">消音</string>
+    <string name="mixer_muted">消音中</string>
+
+    <string name="pad_touchpad">タッチパッド</string>
+    <string name="pad_numpad">テンキー</string>
+    <string name="pad_left">左</string>
+    <string name="pad_right">右</string>
+    <string name="pad_hint">1 本の指でなぞるとカーソル、2 本の指でスクロール。タップで左クリック、2 本の指のタップで右クリック</string>
+</resources>

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 窓のテーマ。画面の中身は Compose が描くので、ここは窓の地とバーの色だけ(TabSpan の themes.xml から写した)。 -->
+<resources>
+    <!-- 普段のテーマ: 地は無地(起動用のテーマから切り替えたとき、ロゴを残さない)。 -->
+    <style name="Theme.DeskSlate" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/deskslate_bg</item>
+        <item name="android:colorBackground">@color/deskslate_bg</item>
+        <item name="android:colorAccent">@color/deskslate_accent</item>
+        <item name="android:statusBarColor">@color/deskslate_bg</item>
+        <item name="android:navigationBarColor">@color/deskslate_bg</item>
+    </style>
+
+    <!-- 起動用のテーマ: 地の色と中央のロゴ。MainActivity.onCreate で Theme.DeskSlate に戻す。 -->
+    <style name="Theme.DeskSlate.Launch">
+        <item name="android:windowBackground">@drawable/splash</item>
+    </style>
+</resources>

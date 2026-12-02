@@ -19,3 +19,4 @@ dist/
 
 # Probe の出力(PC の中身が入るので入れない)
 probe-output*
+.kotlin/

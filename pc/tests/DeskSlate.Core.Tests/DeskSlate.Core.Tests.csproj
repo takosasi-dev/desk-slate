@@ -12,6 +12,8 @@
     <ProjectReference Include="..\..\src\DeskSlate.Core\DeskSlate.Core.csproj" />
     <!-- PC 側と端末側で共有するテストベクタ。写しを作らず、リポジトリの docs から出力へ置く -->
     <Content Include="..\..\..\docs\test-vectors\*.json" Link="test-vectors\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- P2P地震情報の実物の報(ShindoAtlas のテストから写した。AC-25) -->
+    <None Update="Fixtures\**\*.json" CopyToOutputDirectory="PreserveNewest" />
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>

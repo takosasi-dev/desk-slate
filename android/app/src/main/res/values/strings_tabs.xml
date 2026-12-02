@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Text of the mixer (T2) and pad (T5) tabs (English). The Japanese in values-ja/strings_tabs.xml is the source; keep the same keys.
+     Kept apart from strings.xml so that the scan tab's scan_ strings can be added there without conflicts. -->
+<resources>
+    <string name="mixer_waiting">Waiting for volume levels from the PC…</string>
+    <string name="mixer_no_device">No playback device.</string>
+    <string name="mixer_no_rows">No apps are playing sound.</string>
+    <string name="mixer_master">Master</string>
+    <string name="mixer_mute">Mute</string>
+    <string name="mixer_muted">Muted</string>
+
+    <string name="pad_touchpad">Touchpad</string>
+    <string name="pad_numpad">Numpad</string>
+    <string name="pad_left">Left</string>
+    <string name="pad_right">Right</string>
+    <string name="pad_hint">One finger moves the pointer, two fingers scroll. Tap to left-click, tap with two fingers to right-click.</string>
+    <string name="pad_enter" translatable="false">Enter</string>
+    <string name="pad_backspace" translatable="false">Backspace</string>
+</resources>

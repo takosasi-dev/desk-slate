@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 目玉の 4 機能(状態で点くボタン・再生中の曲・アプリの絵のボタン・端末で打って PC に入れる)の文言(日本語)。values/strings_headline.xml と同じキーをそろえる。 -->
+<resources>
+    <string name="panel_lit_state">点いています</string>
+
+    <string name="now_playing_prev">前の曲</string>
+    <string name="now_playing_play">再生</string>
+    <string name="now_playing_pause">一時停止</string>
+    <string name="now_playing_next">次の曲</string>
+    <string name="now_playing_paused">一時停止中</string>
+    <string name="settings_now_playing">パネルの上に再生中の曲を出す</string>
+
+    <string name="pad_text">文字</string>
+    <string name="text_label">PC に送る文</string>
+    <string name="text_type">PC に打つ</string>
+    <string name="text_enter">打った後に Enter を押す</string>
+    <string name="text_clipboard_set">PC のクリップボードに入れる</string>
+    <string name="text_clipboard_get">PC のクリップボードを見る</string>
+    <string name="text_type_off">PC の『安全』でキーの動作をオンにすると、PC に打てます</string>
+    <string name="text_needs_enter">改行とタブは、PC の『安全』で Enter を許すと打てます</string>
+    <string name="text_too_long">長すぎます(%1$d 文字まで)</string>
+    <string name="text_too_many_breaks">改行とタブは合わせて %1$d 個までです</string>
+    <string name="text_sending">送っています…</string>
+    <string name="text_done_type">PC に打ちました</string>
+    <string name="text_done_clipboard">PC のクリップボードに入れました</string>
+    <string name="text_busy">前の文を打っています</string>
+    <string name="text_not_typable">打てない文字があるか、文が空です</string>
+    <string name="text_write_failed">クリップボードに入れられませんでした</string>
+    <string name="text_clip_none">PC のクリップボードに文がありません</string>
+    <string name="text_clip_title">PC のクリップボード</string>
+    <string name="text_clip_empty">(文がありません)</string>
+    <string name="text_copy_here">この端末のクリップボードに写す</string>
+    <string name="text_copied_here">この端末に写しました</string>
+</resources>

@@ -1,0 +1,62 @@
+{
+  "note": "監視の状態の移り変わり(仕様書 §9.6・FR-19・AC-22)。対象の名前はどの組も「サーバ」。steps は 1 回ずつの結果で、result は ok(成功)か失敗の理由(timeout・refused・dns・status 503・missing・stale)。各 step の後の state(unknown・ok・bad)、alert(DashAlert の文。出さなければ null)、tile(monitor のタイルの text。2 行目は理由)、changed(この step で状態が変わり since が更新される)。仮決め: 不明から正常では DashAlert を出さない(起動と復帰のたびに出るため)。",
+  "cases": [
+    {
+      "name": "不明から成功 1 回で正常、知らせは出さない",
+      "failThreshold": 2,
+      "steps": [
+        { "result": "ok", "state": "ok", "alert": null, "tile": "正常", "changed": true }
+      ]
+    },
+    {
+      "name": "正常から失敗 1 回では正常のまま、2 回で異常",
+      "failThreshold": 2,
+      "steps": [
+        { "result": "ok", "state": "ok", "alert": null, "tile": "正常", "changed": true },
+        { "result": "timeout", "state": "ok", "alert": null, "tile": "正常", "changed": false },
+        { "result": "timeout", "state": "bad", "alert": "サーバ が異常になりました(timeout)", "tile": "異常\ntimeout", "changed": true }
+      ]
+    },
+    {
+      "name": "異常から成功 1 回で正常に戻る",
+      "failThreshold": 2,
+      "steps": [
+        { "result": "refused", "state": "unknown", "alert": null, "tile": "不明", "changed": false },
+        { "result": "refused", "state": "bad", "alert": "サーバ が異常になりました(refused)", "tile": "異常\nrefused", "changed": true },
+        { "result": "ok", "state": "ok", "alert": "サーバ が正常に戻りました", "tile": "正常", "changed": true }
+      ]
+    },
+    {
+      "name": "異常の間の失敗は知らせず、理由は最後の失敗の物",
+      "failThreshold": 2,
+      "steps": [
+        { "result": "status 503", "state": "unknown", "alert": null, "tile": "不明", "changed": false },
+        { "result": "status 503", "state": "bad", "alert": "サーバ が異常になりました(status 503)", "tile": "異常\nstatus 503", "changed": true },
+        { "result": "stale", "state": "bad", "alert": null, "tile": "異常\nstale", "changed": false },
+        { "result": "dns", "state": "bad", "alert": null, "tile": "異常\ndns", "changed": false }
+      ]
+    },
+    {
+      "name": "failThreshold 1 は失敗 1 回で異常",
+      "failThreshold": 1,
+      "steps": [
+        { "result": "missing", "state": "bad", "alert": "サーバ が異常になりました(missing)", "tile": "異常\nmissing", "changed": true },
+        { "result": "ok", "state": "ok", "alert": "サーバ が正常に戻りました", "tile": "正常", "changed": true },
+        { "result": "ok", "state": "ok", "alert": null, "tile": "正常", "changed": false }
+      ]
+    },
+    {
+      "name": "成功で続けての失敗の数え直し",
+      "failThreshold": 3,
+      "steps": [
+        { "result": "ok", "state": "ok", "alert": null, "tile": "正常", "changed": true },
+        { "result": "timeout", "state": "ok", "alert": null, "tile": "正常", "changed": false },
+        { "result": "timeout", "state": "ok", "alert": null, "tile": "正常", "changed": false },
+        { "result": "ok", "state": "ok", "alert": null, "tile": "正常", "changed": false },
+        { "result": "timeout", "state": "ok", "alert": null, "tile": "正常", "changed": false },
+        { "result": "timeout", "state": "ok", "alert": null, "tile": "正常", "changed": false },
+        { "result": "timeout", "state": "bad", "alert": "サーバ が異常になりました(timeout)", "tile": "異常\ntimeout", "changed": true }
+      ]
+    }
+  ]
+}

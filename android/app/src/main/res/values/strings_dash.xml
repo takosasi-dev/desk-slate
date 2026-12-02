@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Text of the dashboard tab (T3) and its A5 setting (English). The Japanese in values-ja/strings_dash.xml is the source; keep the same keys. -->
+<resources>
+    <string name="dash_waiting">Waiting for the dashboard from the PC…</string>
+    <string name="dash_no_pages">Create a page in \"Dashboard\" on the PC.</string>
+    <string name="dash_no_tiles">This page has no tiles. Add some in \"Dashboard\" on the PC.</string>
+    <string name="dash_warn">Caution</string>
+    <string name="dash_bad">Problem</string>
+    <string name="dash_checking">Checking</string>
+    <string name="dash_unavailable">Not available</string>
+    <string name="dash_stale">No values are arriving from the PC.</string>
+    <string name="dash_quake_source">Source: P2PQuake (based on JMA announcements; no warranty)</string>
+    <string name="dash_since">since %1$s</string>
+    <string name="dash_elapsed_days">%1$dd %2$dh</string>
+    <string name="dash_elapsed_hours">%1$dh %2$dm</string>
+    <string name="dash_elapsed_minutes">%1$d min</string>
+    <string name="dash_mark">New alert</string>
+    <string name="settings_section_dash">Dashboard</string>
+    <string name="settings_auto_dash">Switch to the dashboard on alerts</string>
+</resources>

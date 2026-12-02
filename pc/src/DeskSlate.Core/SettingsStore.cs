@@ -8,10 +8,12 @@ namespace DeskSlate.Core;
 
 public sealed class SettingsStore(string path, IClock clock)
 {
-    private static readonly JsonSerializerOptions Options = new()
+    /// <summary>settings.json とパネルの書き出し(FR-12)で同じ決まりを使う。</summary>
+    public static readonly JsonSerializerOptions Options = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         WriteIndented = true,
+        AllowOutOfOrderMetadataProperties = true, // 手で直した JSON で "type" が先頭に無くても読む
         Encoder = JavaScriptEncoder.Create(UnicodeRanges.All), // ラベルの日本語を \u にしない
     };
 
@@ -28,7 +30,7 @@ public sealed class SettingsStore(string path, IClock clock)
             var loaded = JsonSerializer.Deserialize<Settings>(File.ReadAllText(path), Options) ?? throw new JsonException("設定が null です");
             return (loaded.Normalize(), null);
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or NotSupportedException) // "type" の無い動作は NotSupportedException で来る
         {
             var broken = Path.Combine(Path.GetDirectoryName(path)!, $"settings.broken-{clock.UtcNow.ToLocalTime():yyyyMMdd-HHmmss}.json");
             File.Move(path, broken, overwrite: true);

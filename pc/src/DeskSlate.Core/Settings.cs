@@ -1,5 +1,5 @@
 // PC 側の設定(仕様書 §9.2)。既定値と、範囲の外の値を既定に直す決まりを持つ。
-// shortcut: panel・dashboard・monitors の中身は JSON のまま持ち回る。型にするのは Phase 2・6 で、それまでは読み書きで中身を保つだけ。
+// panel は PanelModel.cs、dashboard と monitors は DashboardModel.cs の型。
 using System.Text.Json;
 
 namespace DeskSlate.Core;
@@ -15,9 +15,6 @@ public sealed record Features
 
 public sealed record Settings
 {
-    private static readonly JsonElement EmptyPanel = JsonSerializer.SerializeToElement(new { pages = Array.Empty<object>(), pageRules = Array.Empty<object>() });
-    private static readonly JsonElement EmptyDashboard = JsonSerializer.SerializeToElement(new { pages = Array.Empty<object>() });
-    private static readonly JsonElement EmptyArray = JsonSerializer.SerializeToElement(Array.Empty<object>());
 
     public int SchemaVersion { get; init; } = 1;
     public int Port { get; init; } = 47816;
@@ -28,16 +25,28 @@ public sealed record Settings
     public Features Features { get; init; } = new();
     public bool AllowKeyActions { get; init; }
     public bool AllowScriptActions { get; init; }
+
+    /// <summary>電源の動作(ロック・スリープ)を使うか(2026-11-26 に足した。既定 偽)。</summary>
+    public bool AllowPowerActions { get; init; }
+
+    /// <summary>端末で打った文に Enter(改行)を付けて打てるか(2026-11-29。既定 偽。allowKeyActions も要る)。</summary>
+    public bool AllowRemoteEnter { get; init; }
+
+    /// <summary>PC のクリップボードの文を、端末が求めた時に送るか(2026-11-29。既定 偽)。</summary>
+    public bool AllowClipboardRead { get; init; }
+
+    /// <summary>再生中の曲(題・歌手・ジャケットの絵)を端末へ送るか(2026-11-29。既定 真。ミキサーのアプリ名と同じ扱い)。</summary>
+    public bool NowPlayingEnabled { get; init; } = true;
     public bool Panic { get; init; }
     public string PanicHotkey { get; init; } = "Ctrl+Alt+P";
     public IReadOnlyList<string> BlockedApps { get; init; } = [];
-    public JsonElement Panel { get; init; } = EmptyPanel;
+    public Panel Panel { get; init; } = new();
     public int ScriptTimeoutSec { get; init; } = 60;
     public int MixerPollMs { get; init; } = 500;
     public IReadOnlyList<string> MixerPinned { get; init; } = [];
     public IReadOnlyList<string> MixerHidden { get; init; } = [];
-    public JsonElement Dashboard { get; init; } = EmptyDashboard;
-    public JsonElement Monitors { get; init; } = EmptyArray;
+    public Dashboard Dashboard { get; init; } = new();
+    public IReadOnlyList<MonitorDef> Monitors { get; init; } = [];
     public bool SensorHostEnabled { get; init; }
     public bool QuakeEnabled { get; init; }
     public int QuakeBannerSec { get; init; } = 180;
@@ -71,9 +80,9 @@ public sealed record Settings
             BlockedApps = BlockedApps ?? d.BlockedApps,
             MixerPinned = MixerPinned ?? d.MixerPinned,
             MixerHidden = MixerHidden ?? d.MixerHidden,
-            Panel = Panel.ValueKind == JsonValueKind.Object ? Panel : d.Panel,
-            Dashboard = Dashboard.ValueKind == JsonValueKind.Object ? Dashboard : d.Dashboard,
-            Monitors = Monitors.ValueKind == JsonValueKind.Array ? Monitors : d.Monitors,
+            Panel = (Panel ?? d.Panel).Normalize(),
+            Dashboard = (Dashboard ?? d.Dashboard).Normalize(),
+            Monitors = (Monitors ?? d.Monitors).Where(m => m is not null).ToList(),
             PhotoDir = PhotoDir ?? d.PhotoDir,
             Language = Language ?? d.Language,
         };

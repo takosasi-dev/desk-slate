@@ -3,6 +3,8 @@
     <OutputType>Exe</OutputType>
     <RootNamespace>DeskSlate.SensorHost</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- 管理者で動くので、利用者の環境変数(DOTNET_STARTUP_HOOKS)から DLL を読ませない(点検 2026-11-26) -->
+    <StartupHookSupport>false</StartupHookSupport>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="LibreHardwareMonitorLib" />

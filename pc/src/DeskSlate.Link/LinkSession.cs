@@ -163,7 +163,7 @@ public sealed class LinkSession
                         Volatile.Write(ref _lastPongUs, now);
                         break;
                     case MessageType.Bye:
-                        _log($"端末から Bye を受けた: {ReasonOf(f)}");
+                        _log($"端末から Bye を受けた: {LinkServer.LogName(ReasonOf(f))}");
                         return;
                     default:
                         _incoming.Writer.TryWrite(f);

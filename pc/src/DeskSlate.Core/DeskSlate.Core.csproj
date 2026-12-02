@@ -4,4 +4,8 @@
     <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>DeskSlate.Core</RootNamespace>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- DashboardService の 1 回分の見回り(SampleMetrics・MonitorTick)をテストから直接呼ぶ -->
+    <InternalsVisibleTo Include="DeskSlate.Core.Tests" />
+  </ItemGroup>
 </Project>

@@ -1,5 +1,5 @@
 {
-  "note": "InputGate の判定の表(仕様書 FR-3・FR-4、AC-4)。操作の種類 9 × 状態 4 の全部。どの状態も、認証済み・全機能オン・キーとスクリプトの動作オン・blockedApps は [game.exe]。",
+  "note": "InputGate の判定の表(仕様書 FR-3・FR-4、AC-4)。操作の種類 19 × 状態 4 の全部。どの状態も、認証済み・全機能オン・キーとスクリプトと電源の動作オン・allowClipboardRead オン・blockedApps は [game.exe]。2026-11-29 に端末で打った文の 3 種を足した(どれも機能「パッド」。remoteType はキーと同じく入力を送らないアプリの対象、クリップボードの 2 つは対象外)。2026-11-26 に 7 種を足した: buttonApp は非常停止の間も ok(panic のボタンは止める側。openTab は実行器が panic で断る)、トグルとマルチは中の動作を実行器がその種類で見直す。",
   "states": {
     "normal": { "panic": false, "foregroundExe": "notepad.exe" },
     "panic": { "panic": true, "foregroundExe": "notepad.exe" },
@@ -45,6 +45,54 @@
     { "op": "scanType", "state": "unknownForeground", "expect": "blocked_app" },
     { "op": "scanClipboard", "state": "unknownForeground", "expect": "ok" },
     { "op": "photo", "state": "unknownForeground", "expect": "ok" },
-    { "op": "pad", "state": "unknownForeground", "expect": "blocked_app" }
+    { "op": "pad", "state": "unknownForeground", "expect": "blocked_app" },
+
+    { "op": "buttonText", "state": "normal", "expect": "ok" },
+    { "op": "buttonToggle", "state": "normal", "expect": "ok" },
+    { "op": "buttonMulti", "state": "normal", "expect": "ok" },
+    { "op": "buttonPage", "state": "normal", "expect": "ok" },
+    { "op": "buttonAudio", "state": "normal", "expect": "ok" },
+    { "op": "buttonApp", "state": "normal", "expect": "ok" },
+    { "op": "buttonPower", "state": "normal", "expect": "ok" },
+
+    { "op": "buttonText", "state": "panic", "expect": "panic" },
+    { "op": "buttonToggle", "state": "panic", "expect": "panic" },
+    { "op": "buttonMulti", "state": "panic", "expect": "panic" },
+    { "op": "buttonPage", "state": "panic", "expect": "panic" },
+    { "op": "buttonAudio", "state": "panic", "expect": "panic" },
+    { "op": "buttonApp", "state": "panic", "expect": "ok" },
+    { "op": "buttonPower", "state": "panic", "expect": "panic" },
+
+    { "op": "buttonText", "state": "blockedApp", "expect": "blocked_app" },
+    { "op": "buttonToggle", "state": "blockedApp", "expect": "ok" },
+    { "op": "buttonMulti", "state": "blockedApp", "expect": "ok" },
+    { "op": "buttonPage", "state": "blockedApp", "expect": "ok" },
+    { "op": "buttonAudio", "state": "blockedApp", "expect": "ok" },
+    { "op": "buttonApp", "state": "blockedApp", "expect": "ok" },
+    { "op": "buttonPower", "state": "blockedApp", "expect": "ok" },
+
+    { "op": "buttonText", "state": "unknownForeground", "expect": "blocked_app" },
+    { "op": "buttonToggle", "state": "unknownForeground", "expect": "ok" },
+    { "op": "buttonMulti", "state": "unknownForeground", "expect": "ok" },
+    { "op": "buttonPage", "state": "unknownForeground", "expect": "ok" },
+    { "op": "buttonAudio", "state": "unknownForeground", "expect": "ok" },
+    { "op": "buttonApp", "state": "unknownForeground", "expect": "ok" },
+    { "op": "buttonPower", "state": "unknownForeground", "expect": "ok" },
+
+    { "op": "remoteType", "state": "normal", "expect": "ok" },
+    { "op": "remoteClipboardSet", "state": "normal", "expect": "ok" },
+    { "op": "remoteClipboardGet", "state": "normal", "expect": "ok" },
+
+    { "op": "remoteType", "state": "panic", "expect": "panic" },
+    { "op": "remoteClipboardSet", "state": "panic", "expect": "panic" },
+    { "op": "remoteClipboardGet", "state": "panic", "expect": "panic" },
+
+    { "op": "remoteType", "state": "blockedApp", "expect": "blocked_app" },
+    { "op": "remoteClipboardSet", "state": "blockedApp", "expect": "ok" },
+    { "op": "remoteClipboardGet", "state": "blockedApp", "expect": "ok" },
+
+    { "op": "remoteType", "state": "unknownForeground", "expect": "blocked_app" },
+    { "op": "remoteClipboardSet", "state": "unknownForeground", "expect": "ok" },
+    { "op": "remoteClipboardGet", "state": "unknownForeground", "expect": "ok" }
   ]
 }

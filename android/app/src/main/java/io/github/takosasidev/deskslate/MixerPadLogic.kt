@@ -1,0 +1,219 @@
+// ミキサー・パッド・読み取りの決まり(時刻と座標は引数でもらう純粋な部分): フェーダーの間引き(50 ms に 1 回、離したら最後の値)と
+// 動かしている行の手元の値、パッドの指の動きの判定(FR-26 の時間と距離)、テンキーの並び(FR-27)、読み取りの履歴(直近 20 件)。
+// Compose を参照しない(JVM の単体テストで確かめる)。Connector がメインスレッドだけで触る。
+package io.github.takosasidev.deskslate
+
+import kotlin.math.hypot
+
+/**
+ * 1 本のフェーダーの送りの間引き(FR-14)。動かしている間は [intervalMs] に 1 回まで送り、間に来た値は [flushAt] に送る。
+ * 指を離したら最後の値を必ず送る。離した後 [graceMs] の間は、PC から来た古い値で戻らないよう手元の値を見せ続ける。
+ */
+class FaderThrottle(private val intervalMs: Long = INTERVAL_MS, private val graceMs: Long = GRACE_MS) {
+    private var lastSentAt: Long? = null
+    private var pending: Int? = null
+    private var dragging = false
+    private var holdUntil = 0L
+
+    /** 手元で見せている値(動かしたことが無ければ null)。 */
+    var value: Int? = null
+        private set
+
+    /** 指が動いた: 今送る値を返す(間引きの間なら null で、[flushAt] に送る)。 */
+    fun move(v: Int, now: Long): Int? {
+        dragging = true
+        value = v
+        val last = lastSentAt
+        return if (last == null || now - last >= intervalMs) {
+            lastSentAt = now
+            pending = null
+            v
+        } else {
+            pending = v
+            null
+        }
+    }
+
+    /** 間引いた値を送る時刻(無ければ null)。 */
+    fun flushAt(): Long? = if (pending != null) (lastSentAt ?: 0L) + intervalMs else null
+
+    /** 時が進んだ: 間引いた値を送る時なら返す。 */
+    fun flush(now: Long): Int? {
+        val v = pending ?: return null
+        if (now - (lastSentAt ?: 0L) < intervalMs) return null
+        pending = null
+        lastSentAt = now
+        return v
+    }
+
+    /** 指を離した: 最後の値を返す(動かしていなければ null)。 */
+    fun release(now: Long): Int? {
+        if (!dragging) return null
+        dragging = false
+        pending = null
+        lastSentAt = now
+        holdUntil = now + graceMs
+        return value
+    }
+
+    /** 手元の値を見せる間(動かしている間と、離してから [graceMs])。 */
+    fun holding(now: Long): Boolean = value != null && (dragging || now < holdUntil)
+
+    /** 手元の値を見せ終える時刻(動かしている間・見せていない間は null)。 */
+    fun holdEndsAt(): Long? = if (!dragging && value != null) holdUntil else null
+
+    companion object {
+        const val INTERVAL_MS = 50L
+        /** PC の mixerPollMs(既定 500、上限 2000)の 1 回分より長く。 */
+        const val GRACE_MS = 1_000L
+    }
+}
+
+object MixerView {
+    /** PC の値に、手元で動かしている行の音量を重ねる(ミュート・名前・active は PC の値のまま)。 */
+    fun merge(pc: MixerState, held: Map<String, Int>): MixerState = pc.copy(
+        master = held[MixerState.MASTER]?.let { pc.master.copy(volume = it) } ?: pc.master,
+        rows = pc.rows.map { r -> held[r.key]?.let { r.copy(volume = it) } ?: r },
+    )
+
+    /** 送った値を先に書く(次の MixerState まで元の位置に戻らないように)。 */
+    fun withVolume(pc: MixerState, key: String, volume: Int): MixerState =
+        if (key == MixerState.MASTER) pc.copy(master = pc.master.copy(volume = volume)) else pc.copy(rows = pc.rows.map { if (it.key == key) it.copy(volume = volume) else it })
+
+    fun withMuted(pc: MixerState, key: String, muted: Boolean): MixerState =
+        if (key == MixerState.MASTER) pc.copy(master = pc.master.copy(muted = muted)) else pc.copy(rows = pc.rows.map { if (it.key == key) it.copy(muted = muted) else it })
+
+    /** 今のミュート(行が無ければ null)。 */
+    fun muted(pc: MixerState, key: String): Boolean? = if (key == MixerState.MASTER) pc.master.muted else pc.rows.firstOrNull { it.key == key }?.muted
+}
+
+/** パッドの面から送る物。 */
+sealed interface PadOut {
+    data class Move(val dx: Int, val dy: Int) : PadOut
+    data class Scroll(val dx: Int, val dy: Int) : PadOut
+    data class Click(val button: Int) : PadOut
+}
+
+/** 1 つの指の今の位置([down] が偽なら、この知らせで離れた)。座標は端末の画素。 */
+data class PadPointer(val id: Long, val x: Float, val y: Float, val down: Boolean)
+
+/**
+ * なぞる面の指の判定(FR-26)。1 本の指の移動 = 移動、2 本の指の移動 = スクロール(一度スクロールになったら、指が全部離れるまでスクロール)、
+ * 動きが [slopPx] 以内で [tapMs] 以内に全部離れたら、指の数の最大が 1 なら左クリック、2 以上なら右クリック。
+ * 小数の余りは次に持ち越す(ゆっくりの動きを捨てない)。動き始めるまでの分も、動き出した時にまとめて送る。
+ */
+class PadGesture(private val slopPx: Float, private val tapMs: Long = TAP_MS) {
+    private val start = HashMap<Long, Pair<Float, Float>>()
+    private val last = HashMap<Long, Pair<Float, Float>>()
+    private var t0 = 0L
+    private var maxFingers = 0
+    private var moved = false
+    private var scrolling = false
+    private var restX = 0f
+    private var restY = 0f
+
+    /** ポインタの知らせ 1 回分(Compose の PointerEvent の changes)。 */
+    fun event(t: Long, pointers: List<PadPointer>): List<PadOut> {
+        val down = pointers.filter { it.down }
+        if (last.isEmpty()) {
+            if (down.isEmpty()) return emptyList()
+            t0 = t
+            maxFingers = 0
+            moved = false
+            scrolling = false
+            restX = 0f
+            restY = 0f
+            start.clear()
+        }
+        val out = ArrayList<PadOut>(1)
+        var sx = 0f
+        var sy = 0f
+        var n = 0
+        for (p in down) {
+            last[p.id]?.let { (lx, ly) ->
+                sx += p.x - lx
+                sy += p.y - ly
+                n++
+            }
+            val (x0, y0) = start.getOrPut(p.id) { p.x to p.y }
+            if (hypot(p.x - x0, p.y - y0) > slopPx) moved = true
+        }
+        maxFingers = maxOf(maxFingers, down.size)
+        if (n > 0) {
+            restX += sx / n
+            restY += sy / n
+            if (moved) {
+                if (down.size >= 2) scrolling = true
+                val dx = restX.toInt()
+                val dy = restY.toInt()
+                if (dx != 0 || dy != 0) {
+                    restX -= dx
+                    restY -= dy
+                    out += if (scrolling) PadOut.Scroll(dx, dy) else PadOut.Move(dx, dy)
+                }
+            }
+        }
+        last.clear()
+        down.forEach { last[it.id] = it.x to it.y }
+        if (down.isEmpty()) {
+            // 全部離れた
+            if (!moved && t - t0 <= tapMs) out += PadOut.Click(if (maxFingers >= 2) PadInput.RIGHT else PadInput.LEFT)
+            start.clear()
+        }
+        return out
+    }
+
+    companion object {
+        /** 短いタップの時間(FR-26)。動きの上限は 10 dp(画素への直しは呼ぶ側)。 */
+        const val TAP_MS = 200L
+        const val SLOP_DP = 10f
+    }
+}
+
+/** テンキーの 17 個(画面設計書 §4.6 の並び)。名前は PC の KeyTable の名前(§9.4)。 */
+object Numpad {
+    val ROWS: List<List<String>> = listOf(
+        listOf("Num7", "Num8", "Num9", "NumDivide"),
+        listOf("Num4", "Num5", "Num6", "NumMultiply"),
+        listOf("Num1", "Num2", "Num3", "NumSubtract"),
+        listOf("Num0", "NumDecimal", "NumEnter", "NumAdd"),
+        listOf("Backspace"),
+    )
+
+    /** 鍵に書く字(Enter と Backspace は画面の文言で書く)。 */
+    fun label(name: String): String = when (name) {
+        "NumDivide" -> "/"
+        "NumMultiply" -> "*"
+        "NumSubtract" -> "-"
+        "NumAdd" -> "+"
+        "NumDecimal" -> "."
+        else -> name.removePrefix("Num")
+    }
+}
+
+/** 読み取りの履歴(端末のメモリの中。新しい順に直近 20 件。FR-23)。 */
+object ScanLog {
+    const val MAX = 20
+
+    /** 届かないまま切れた・送れなかった(画面の文は「送信に失敗しました」の扱い)。 */
+    const val SEND_FAILED = "send_failed"
+
+    fun add(list: List<ScanHistoryItem>, item: ScanHistoryItem): List<ScanHistoryItem> = (listOf(item) + list).take(MAX)
+
+    /** ScanResult が届いた: 送っている途中の行に結果を書く。 */
+    fun result(list: List<ScanHistoryItem>, r: ScanResult): List<ScanHistoryItem> = list.map {
+        if (it.scanId == r.scanId && it.state == ScanState.SENDING) {
+            it.copy(state = if (r.ok) ScanState.OK else ScanState.FAILED, reason = if (r.ok) null else r.reason)
+        } else {
+            it
+        }
+    }
+
+    /** 1 行を送れなかったにする。 */
+    fun failed(list: List<ScanHistoryItem>, scanId: Long): List<ScanHistoryItem> =
+        list.map { if (it.scanId == scanId && it.state == ScanState.SENDING) it.copy(state = ScanState.FAILED, reason = SEND_FAILED) else it }
+
+    /** 切れた: 結果が届いていない行を「送れなかった」にする(届いたかが分からないので、未送信とは分ける)。 */
+    fun dropped(list: List<ScanHistoryItem>): List<ScanHistoryItem> =
+        list.map { if (it.state == ScanState.SENDING) it.copy(state = ScanState.FAILED, reason = SEND_FAILED) else it }
+}

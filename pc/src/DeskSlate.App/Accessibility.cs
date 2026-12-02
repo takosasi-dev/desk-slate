@@ -1,0 +1,125 @@
+// 読み上げソフト・UI オートメーションのための部品(本物の実行の確かめ 2026-11-27 で見つけた分)。
+// 1. スイッチ: UI オートメーションの「切り替え」は OnToggle だけを呼び、Click を出さない。この本体はスイッチを Click で受けて
+//    設定の値で描き直すので、そのままだと見た目だけ変わって設定に入らない。OnToggle から Click を出す部品に替える。
+// 2. 名前: 記号と字を並べたボタンやスイッチは、中身が文字列でないので名前が空になる。最初の字(記号でない TextBlock)か ToolTip を名前にする。
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+
+namespace DeskSlate.App;
+
+/// <summary>Click で受けるスイッチ。UI オートメーションの切り替えでも Click が 1 回出る。</summary>
+public class ClickCheckBox : CheckBox
+{
+    private bool _clicking;
+
+    protected override void OnClick()
+    {
+        _clicking = true;
+        try
+        {
+            base.OnClick(); // 中で OnToggle → Click
+        }
+        finally
+        {
+            _clicking = false;
+        }
+    }
+
+    protected override void OnToggle()
+    {
+        base.OnToggle();
+        if (!_clicking)
+        {
+            RaiseEvent(new RoutedEventArgs(ClickEvent, this));
+        }
+    }
+}
+
+/// <summary>Click で受ける切り替えボタン(非常停止)。<see cref="ClickCheckBox"/> と同じ。</summary>
+public class ClickToggle : ToggleButton
+{
+    private bool _clicking;
+
+    protected override void OnClick()
+    {
+        _clicking = true;
+        try
+        {
+            base.OnClick();
+        }
+        finally
+        {
+            _clicking = false;
+        }
+    }
+
+    protected override void OnToggle()
+    {
+        base.OnToggle();
+        if (!_clicking)
+        {
+            RaiseEvent(new RoutedEventArgs(ClickEvent, this));
+        }
+    }
+}
+
+internal static class Accessibility
+{
+    // 自分で付けた名前の覚え(中の字が変わったら付け直す。XAML で付けた名前には触らない)
+    private static readonly DependencyProperty AutoNameProperty =
+        DependencyProperty.RegisterAttached("AutoName", typeof(string), typeof(Accessibility), new PropertyMetadata(""));
+
+    private static bool _registered;
+
+    /// <summary>押す部品(ボタン・スイッチ)が並べられるたびに、名前が空なら中の字から付ける。App の始めに 1 回。</summary>
+    public static void Register()
+    {
+        if (_registered)
+        {
+            return;
+        }
+
+        _registered = true;
+        // Loaded は窓に載った時しか来ない(窓なしの確かめで見られない)。SizeChanged は並べた時に来る
+        EventManager.RegisterClassHandler(typeof(ButtonBase), FrameworkElement.SizeChangedEvent, new SizeChangedEventHandler((s, _) => NameFromContent((ButtonBase)s)));
+    }
+
+    internal static void NameFromContent(ButtonBase b)
+    {
+        var current = AutomationProperties.GetName(b);
+        if (b.Content is string || (current.Length > 0 && current != (string)b.GetValue(AutoNameProperty)))
+        {
+            return; // 文字列の中身は WPF が名前にする。XAML で付けた名前はそのまま
+        }
+
+        var name = FirstText(b) ?? b.ToolTip as string ?? "";
+        if (name != current)
+        {
+            b.SetValue(AutoNameProperty, name);
+            AutomationProperties.SetName(b, name);
+        }
+    }
+
+    // 記号の字体(私用領域 U+E000〜U+F8FF)だけの TextBlock は飛ばす
+    private static string? FirstText(DependencyObject root)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is TextBlock { Text: { Length: > 0 } text, Visibility: Visibility.Visible } && !text.All(c => c is >= '' and <= '' || char.IsWhiteSpace(c)))
+            {
+                return text;
+            }
+
+            if (FirstText(child) is { } found)
+            {
+                return found;
+            }
+        }
+
+        return null;
+    }
+}

@@ -1,0 +1,571 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="App_Title" xml:space="preserve"><value>DeskSlate</value></data>
+  <data name="Main_State" xml:space="preserve"><value>状態:</value></data>
+  <data name="State_Waiting" xml:space="preserve"><value>待機中</value></data>
+  <data name="State_Connected" xml:space="preserve"><value>接続中</value></data>
+  <data name="State_Stopped" xml:space="preserve"><value>操作を止めています</value></data>
+  <data name="State_Problem" xml:space="preserve"><value>問題があります</value></data>
+  <data name="Main_Device" xml:space="preserve"><value>端末:</value></data>
+  <data name="Main_NoDevice" xml:space="preserve"><value>つないでいません</value></data>
+  <data name="Main_Disconnect" xml:space="preserve"><value>切断</value></data>
+  <data name="Problem_Port" xml:space="preserve"><value>ポート {0} を使えません。設定でポートを変えてください</value></data>
+  <data name="Problem_Reverse" xml:space="preserve"><value>USB の転送(adb reverse)が続けて失敗しています。ケーブルを挿し直してください</value></data>
+  <data name="Note_AdbMissing" xml:space="preserve"><value>adb が見つかりません。USB でつなぐには adb(Android SDK Platform-Tools)が要ります</value></data>
+  <data name="Note_Unauthorized" xml:space="preserve"><value>端末の画面で「USB デバッグを許可しますか」に「許可」を押してください</value></data>
+  <data name="Note_PairingLost" xml:space="preserve"><value>ペアリングの情報を読めませんでした。端末を追加し直してください</value></data>
+  <data name="Panic_Header" xml:space="preserve"><value>非常停止</value></data>
+  <data name="Panic_Off" xml:space="preserve"><value>端末からの操作を受け付けています</value></data>
+  <data name="Panic_On" xml:space="preserve"><value>端末からの操作をすべて止めています。PC を起動し直しても止まったままです</value></data>
+  <data name="Panic_Stop" xml:space="preserve"><value>操作を止める</value></data>
+  <data name="Panic_Resume" xml:space="preserve"><value>操作を再開する</value></data>
+  <data name="Panic_HotKey" xml:space="preserve"><value>ホットキー {0} でも切り替えられます</value></data>
+  <data name="Panic_HotKeyFailed" xml:space="preserve"><value>ホットキー {0} を登録できませんでした(ほかのアプリが使っているかもしれません)。トレイのメニューから切り替えてください</value></data>
+  <data name="Features_Header" xml:space="preserve"><value>機能</value></data>
+  <data name="Features_Note" xml:space="preserve"><value>オフにした機能のタブは端末に出ません</value></data>
+  <data name="Feature_panel" xml:space="preserve"><value>操作パネル</value></data>
+  <data name="Feature_mixer" xml:space="preserve"><value>音量ミキサー</value></data>
+  <data name="Feature_dashboard" xml:space="preserve"><value>ダッシュボード</value></data>
+  <data name="Feature_scan" xml:space="preserve"><value>読み取り</value></data>
+  <data name="Feature_pad" xml:space="preserve"><value>パッド</value></data>
+  <data name="Devices_Header" xml:space="preserve"><value>端末</value></data>
+  <data name="Devices_None" xml:space="preserve"><value>ペアリングした端末はありません</value></data>
+  <data name="Devices_Unpair" xml:space="preserve"><value>解除</value></data>
+  <data name="Devices_Add" xml:space="preserve"><value>端末を追加</value></data>
+  <data name="Pair_Waiting" xml:space="preserve"><value>端末を USB でつなぎ、端末の DeskSlate で「PC を追加」を押してください(残り {0})</value></data>
+  <data name="Pair_Request" xml:space="preserve"><value>{0} から要求が来ました。端末に出ている番号と同じか確かめてください</value></data>
+  <data name="Pair_Approve" xml:space="preserve"><value>許可</value></data>
+  <data name="Pair_Deny" xml:space="preserve"><value>拒否</value></data>
+  <data name="Pair_Cancel" xml:space="preserve"><value>やめる</value></data>
+  <data name="Pair_Done" xml:space="preserve"><value>ペアリングしました</value></data>
+  <data name="Pair_Denied" xml:space="preserve"><value>ペアリングしませんでした</value></data>
+  <data name="Pair_TimedOut" xml:space="preserve"><value>時間切れです。もう一度「端末を追加」を押してください</value></data>
+  <data name="Settings_Header" xml:space="preserve"><value>設定</value></data>
+  <data name="Set_Port" xml:space="preserve"><value>ポート</value></data>
+  <data name="Set_Usb" xml:space="preserve"><value>USB でつなぐ(adb)</value></data>
+  <data name="Set_Lan" xml:space="preserve"><value>LAN でもつなぐ</value></data>
+  <data name="Set_LanNote" xml:space="preserve"><value>最初のペアリングは USB だけでできます</value></data>
+  <data name="Set_Hotkey" xml:space="preserve"><value>非常停止のホットキー</value></data>
+  <data name="Set_StartWithWindows" xml:space="preserve"><value>Windows の起動時に開始する</value></data>
+  <data name="Set_Language" xml:space="preserve"><value>言語(次の起動から)</value></data>
+  <data name="Lang_Auto" xml:space="preserve"><value>自動</value></data>
+  <data name="Lang_Ja" xml:space="preserve"><value>日本語</value></data>
+  <data name="Lang_En" xml:space="preserve"><value>English</value></data>
+  <data name="Set_Save" xml:space="preserve"><value>保存</value></data>
+  <data name="Set_Invalid" xml:space="preserve"><value>ポートは 1024〜65535 の数字を入れてください</value></data>
+  <data name="Set_Saved" xml:space="preserve"><value>保存しました</value></data>
+  <data name="Footer" xml:space="preserve"><value>待ち受け: {0} ・ USB {1} ・ LAN {2}</value></data>
+  <data name="On" xml:space="preserve"><value>オン</value></data>
+  <data name="Off" xml:space="preserve"><value>オフ</value></data>
+  <data name="Tray_Open" xml:space="preserve"><value>開く</value></data>
+  <data name="Tray_Panic" xml:space="preserve"><value>操作を止める</value></data>
+  <data name="Tray_Exit" xml:space="preserve"><value>終了</value></data>
+  <data name="Tray_Waiting" xml:space="preserve"><value>DeskSlate: 待機中</value></data>
+  <data name="Tray_Connected" xml:space="preserve"><value>DeskSlate: {0} と接続中</value></data>
+  <data name="Tray_Stopped" xml:space="preserve"><value>DeskSlate: 操作を止めています</value></data>
+  <data name="Tray_Problem" xml:space="preserve"><value>DeskSlate: 問題があります</value></data>
+  <data name="Main_Route" xml:space="preserve"><value>経路:</value></data>
+  <data name="Route_Usb" xml:space="preserve"><value>USB</value></data>
+  <data name="Route_Lan" xml:space="preserve"><value>LAN</value></data>
+  <data name="Devices_EmptyHint" xml:space="preserve"><value>「端末を追加」を押して、USB でつないだ端末とペアリングします</value></data>
+  <data name="Devices_PairedAt" xml:space="preserve"><value>ペアリング {0}</value></data>
+  <data name="Set_GroupConnection" xml:space="preserve"><value>接続</value></data>
+  <data name="Set_GroupGeneral" xml:space="preserve"><value>全般</value></data>
+  <data name="Nav_Status" xml:space="preserve"><value>状態</value></data>
+  <data name="Nav_Panel" xml:space="preserve"><value>パネル</value></data>
+  <data name="Nav_Safety" xml:space="preserve"><value>安全</value></data>
+  <data name="Nav_Settings" xml:space="preserve"><value>設定</value></data>
+  <data name="Status_Sub" xml:space="preserve"><value>接続・非常停止・端末に出す機能・ペアリングした端末</value></data>
+  <data name="Settings_Sub" xml:space="preserve"><value>つなぎ方・常駐・言語</value></data>
+  <data name="Set_HotkeyMoved" xml:space="preserve"><value>非常停止のホットキーは「安全」で変えます</value></data>
+  <data name="Panel_Sub" xml:space="preserve"><value>端末に出すボタンを作ります。端末に送るのはラベル・色・記号(アプリのアイコンの絵)だけで、動作の中身と exe の場所は送りません</value></data>
+  <data name="Safety_Sub" xml:space="preserve"><value>端末からこの PC に何をさせてよいかを決めます</value></data>
+  <data name="Banner_Panic" xml:space="preserve"><value>端末からの操作を止めています</value></data>
+  <data name="Banner_Resume" xml:space="preserve"><value>再開する</value></data>
+  <data name="Banner_OpenSettings" xml:space="preserve"><value>設定を開く</value></data>
+  <data name="Banner_Unapproved" xml:space="preserve"><value>承認の要るスクリプトが {0} 個あります</value></data>
+  <data name="Banner_OpenPanel" xml:space="preserve"><value>パネルを開く</value></data>
+  <data name="Banner_Blocked" xml:space="preserve"><value>{0} が前面にあるため、キーとマウスを送っていません</value></data>
+  <data name="Confirm_Cancel" xml:space="preserve"><value>やめる</value></data>
+  <data name="Confirm_Delete" xml:space="preserve"><value>{0} を消しますか</value></data>
+  <data name="Confirm_DeleteOk" xml:space="preserve"><value>消す</value></data>
+  <data name="Confirm_DeletePageBody" xml:space="preserve"><value>このページのボタン {0} 個も消えます。このページへの切り替えの決まりも外します</value></data>
+  <data name="Panel_NoPages" xml:space="preserve"><value>ページがまだありません</value></data>
+  <data name="Panel_NoPagesHint" xml:space="preserve"><value>ページを作ると、端末のパネルにボタンの盤が出ます</value></data>
+  <data name="Panel_AddPage" xml:space="preserve"><value>ページを足す</value></data>
+  <data name="Panel_Rows" xml:space="preserve"><value>行</value></data>
+  <data name="Panel_Cols" xml:space="preserve"><value>列</value></data>
+  <data name="Panel_Page" xml:space="preserve"><value>ページ</value></data>
+  <data name="Panel_Rename" xml:space="preserve"><value>名前を変える</value></data>
+  <data name="Panel_DeletePage" xml:space="preserve"><value>消す</value></data>
+  <data name="Panel_GridHint" xml:space="preserve"><value>空のマスを押すとボタンを作れます。ボタンを引くと別のマスへ移せます(ボタンがあれば入れ替わります)。選んで Delete で消せます</value></data>
+  <data name="Panel_NoSelection" xml:space="preserve"><value>盤のボタンを選ぶと、ここでラベル・色・動作を変えられます</value></data>
+  <data name="Panel_Selected" xml:space="preserve"><value>選んだボタン</value></data>
+  <data name="Panel_EmptyTip" xml:space="preserve"><value>押してボタンを作る</value></data>
+  <data name="Panel_Overflow" xml:space="preserve"><value>{0} 個のボタンがはみ出ます。先に移すか消してください</value></data>
+  <data name="Panel_Export" xml:space="preserve"><value>書き出す</value></data>
+  <data name="Panel_Import" xml:space="preserve"><value>読み込む</value></data>
+  <data name="Panel_FileNote" xml:space="preserve"><value>ページ・ボタン・動作・切り替えの決まりを 1 つの JSON にします。読み込むと今のパネルを置き換え、スクリプトはすべて未承認になります</value></data>
+  <data name="File_Header" xml:space="preserve"><value>ファイル</value></data>
+  <data name="Field_Label" xml:space="preserve"><value>ラベル</value></data>
+  <data name="Field_Color" xml:space="preserve"><value>色</value></data>
+  <data name="Field_Icon" xml:space="preserve"><value>記号</value></data>
+  <data name="Field_Action" xml:space="preserve"><value>動作</value></data>
+  <data name="Field_OpenKind" xml:space="preserve"><value>種類</value></data>
+  <data name="Field_Target" xml:space="preserve"><value>対象</value></data>
+  <data name="Field_Browse" xml:space="preserve"><value>参照</value></data>
+  <data name="Field_Args" xml:space="preserve"><value>引数</value></data>
+  <data name="Field_ArgsNote" xml:space="preserve"><value>空白で区切ります。空白を含む物は "" で囲みます</value></data>
+  <data name="Field_Media" xml:space="preserve"><value>メディアのキー</value></data>
+  <data name="Field_Path" xml:space="preserve"><value>場所</value></data>
+  <data name="Kind_Off" xml:space="preserve"><value>この種類の動作は『安全』の画面で切られています</value></data>
+  <data name="Kind_open" xml:space="preserve"><value>開く</value></data>
+  <data name="Kind_keys" xml:space="preserve"><value>キー</value></data>
+  <data name="Kind_media" xml:space="preserve"><value>メディア</value></data>
+  <data name="Kind_script" xml:space="preserve"><value>スクリプト</value></data>
+  <data name="Open_app" xml:space="preserve"><value>アプリ</value></data>
+  <data name="Open_file" xml:space="preserve"><value>ファイル</value></data>
+  <data name="Open_folder" xml:space="preserve"><value>フォルダ</value></data>
+  <data name="Open_url" xml:space="preserve"><value>URL</value></data>
+  <data name="Media_playPause" xml:space="preserve"><value>再生/一時停止</value></data>
+  <data name="Media_next" xml:space="preserve"><value>次の曲</value></data>
+  <data name="Media_prev" xml:space="preserve"><value>前の曲</value></data>
+  <data name="Media_volumeUp" xml:space="preserve"><value>音量を上げる</value></data>
+  <data name="Media_volumeDown" xml:space="preserve"><value>音量を下げる</value></data>
+  <data name="Media_mute" xml:space="preserve"><value>ミュート</value></data>
+  <data name="Color_gray" xml:space="preserve"><value>灰</value></data>
+  <data name="Color_red" xml:space="preserve"><value>赤</value></data>
+  <data name="Color_orange" xml:space="preserve"><value>橙</value></data>
+  <data name="Color_yellow" xml:space="preserve"><value>黄</value></data>
+  <data name="Color_green" xml:space="preserve"><value>緑</value></data>
+  <data name="Color_teal" xml:space="preserve"><value>青緑</value></data>
+  <data name="Color_blue" xml:space="preserve"><value>青</value></data>
+  <data name="Color_purple" xml:space="preserve"><value>紫</value></data>
+  <data name="Icon_None" xml:space="preserve"><value>なし</value></data>
+  <data name="Icon_play" xml:space="preserve"><value>再生</value></data>
+  <data name="Icon_pause" xml:space="preserve"><value>一時停止</value></data>
+  <data name="Icon_next" xml:space="preserve"><value>次へ</value></data>
+  <data name="Icon_prev" xml:space="preserve"><value>前へ</value></data>
+  <data name="Icon_volumeUp" xml:space="preserve"><value>音量を上げる</value></data>
+  <data name="Icon_volumeDown" xml:space="preserve"><value>音量を下げる</value></data>
+  <data name="Icon_mute" xml:space="preserve"><value>ミュート</value></data>
+  <data name="Icon_mic" xml:space="preserve"><value>マイク</value></data>
+  <data name="Icon_folder" xml:space="preserve"><value>フォルダ</value></data>
+  <data name="Icon_file" xml:space="preserve"><value>ファイル</value></data>
+  <data name="Icon_web" xml:space="preserve"><value>Web</value></data>
+  <data name="Icon_terminal" xml:space="preserve"><value>ターミナル</value></data>
+  <data name="Icon_code" xml:space="preserve"><value>コード</value></data>
+  <data name="Icon_keyboard" xml:space="preserve"><value>キーボード</value></data>
+  <data name="Icon_camera" xml:space="preserve"><value>カメラ</value></data>
+  <data name="Icon_star" xml:space="preserve"><value>星</value></data>
+  <data name="Icon_home" xml:space="preserve"><value>ホーム</value></data>
+  <data name="Icon_power" xml:space="preserve"><value>電源</value></data>
+  <data name="Keys_Capture" xml:space="preserve"><value>キーを押して登録</value></data>
+  <data name="Keys_Armed" xml:space="preserve"><value>組み合わせを押してください</value></data>
+  <data name="Keys_RemoveLast" xml:space="preserve"><value>最後を消す</value></data>
+  <data name="Keys_Clear" xml:space="preserve"><value>全部消す</value></data>
+  <data name="Keys_Note" xml:space="preserve"><value>1 回押すと、上から順に送ります(4 つまで)</value></data>
+  <data name="Script_Approve" xml:space="preserve"><value>承認する</value></data>
+  <data name="Script_Approved" xml:space="preserve"><value>承認済み {0}</value></data>
+  <data name="Script_Changed" xml:space="preserve"><value>中身が変わっています(承認し直してください)</value></data>
+  <data name="Script_Missing" xml:space="preserve"><value>ファイルが見つかりません</value></data>
+  <data name="Script_Unapproved" xml:space="preserve"><value>未承認</value></data>
+  <data name="Btn_Delete" xml:space="preserve"><value>ボタンを消す</value></data>
+  <data name="Btn_Try" xml:space="preserve"><value>試す</value></data>
+  <data name="Btn_TryNote" xml:space="preserve"><value>「試す」はこの PC で 1 回動かします。非常停止と入力を送らないアプリの判定は端末と同じです</value></data>
+  <data name="Btn_NoLabel" xml:space="preserve"><value>(ラベルなし)</value></data>
+  <data name="Btn_NewLabel" xml:space="preserve"><value>新しいボタン</value></data>
+  <data name="Rules_Header" xml:space="preserve"><value>ページの切り替えの決まり</value></data>
+  <data name="Rules_Note" xml:space="preserve"><value>このアプリが前面に来たら、端末のパネルをこのページにします</value></data>
+  <data name="Rules_Remove" xml:space="preserve"><value>消す</value></data>
+  <data name="Rules_None" xml:space="preserve"><value>決まりはまだありません</value></data>
+  <data name="Rules_Add" xml:space="preserve"><value>追加</value></data>
+  <data name="Rules_Exe" xml:space="preserve"><value>exe の名前(例: code.exe)</value></data>
+  <data name="Rules_Pick" xml:space="preserve"><value>アプリから選ぶ</value></data>
+  <data name="Rules_PickTitle" xml:space="preserve"><value>今動いているゲームやソフト</value></data>
+  <data name="Rules_PickNone" xml:space="preserve"><value>窓を出しているアプリが見つかりません</value></data>
+  <data name="Rules_PickNote" xml:space="preserve"><value>押すと exe の名前が欄に入ります。窓を閉じてトレイにいるアプリは出ないので、名前を打ち込んでください</value></data>
+  <data name="Err_bad_kind" xml:space="preserve"><value>開く物の種類を選んでください</value></data>
+  <data name="Err_empty_target" xml:space="preserve"><value>開く物を入れてください</value></data>
+  <data name="Err_url_scheme" xml:space="preserve"><value>http:// か https:// で始まるアドレスを入れてください</value></data>
+  <data name="Err_no_steps" xml:space="preserve"><value>キーを押して登録してください</value></data>
+  <data name="Err_too_many_steps" xml:space="preserve"><value>4 つまでです</value></data>
+  <data name="Err_unknown_key" xml:space="preserve"><value>このキーは登録できません</value></data>
+  <data name="Err_unknown_mod" xml:space="preserve"><value>このキーは登録できません</value></data>
+  <data name="Err_forbidden_combo" xml:space="preserve"><value>この組み合わせは登録できません</value></data>
+  <data name="Err_bad_extension" xml:space="preserve"><value>この場所のスクリプトは登録できません(拡張子は .ps1 .bat .cmd .exe)</value></data>
+  <data name="Err_not_absolute" xml:space="preserve"><value>この場所のスクリプトは登録できません(ドライブから始まる場所)</value></data>
+  <data name="Err_network_path" xml:space="preserve"><value>この場所のスクリプトは登録できません(ネットワークの場所)</value></data>
+  <data name="Err_bat_chars" xml:space="preserve"><value>この場所のスクリプトは登録できません(使えない文字)</value></data>
+  <data name="Err_bat_args" xml:space="preserve"><value>.bat と .cmd には引数を付けられません</value></data>
+  <data name="Err_label_too_long" xml:space="preserve"><value>20 文字までです</value></data>
+  <data name="Err_too_many_pages" xml:space="preserve"><value>ページは 20 までです</value></data>
+  <data name="Err_Generic" xml:space="preserve"><value>この内容は登録できません</value></data>
+  <data name="Err_script_empty" xml:space="preserve"><value>スクリプトの場所を入れてください</value></data>
+  <data name="Result_ok" xml:space="preserve"><value>OK</value></data>
+  <data name="Result_not_approved" xml:space="preserve"><value>承認が要ります</value></data>
+  <data name="Result_not_found" xml:space="preserve"><value>見つかりません</value></data>
+  <data name="Result_busy" xml:space="preserve"><value>実行中です</value></data>
+  <data name="Result_timeout" xml:space="preserve"><value>時間切れ</value></data>
+  <data name="Result_exit_code" xml:space="preserve"><value>失敗({0})</value></data>
+  <data name="Result_blocked_app" xml:space="preserve"><value>入力を送らないアプリが前面にあります</value></data>
+  <data name="Result_panic" xml:space="preserve"><value>止まっています</value></data>
+  <data name="Result_disabled" xml:space="preserve"><value>この種類の動作は切られています</value></data>
+  <data name="Result_unknown_button" xml:space="preserve"><value>並びが変わりました</value></data>
+  <data name="Result_launch_failed" xml:space="preserve"><value>起動できませんでした</value></data>
+  <data name="Result_Other" xml:space="preserve"><value>失敗しました({0})</value></data>
+  <data name="Page_New" xml:space="preserve"><value>ページ {0}</value></data>
+  <data name="Rename_Title" xml:space="preserve"><value>ページの名前を変える</value></data>
+  <data name="Rename_Ok" xml:space="preserve"><value>変える</value></data>
+  <data name="Approve_Title" xml:space="preserve"><value>スクリプトを承認する</value></data>
+  <data name="Approve_Body" xml:space="preserve"><value>このスクリプトを、端末のボタンで動かせるようにします。</value></data>
+  <data name="Approve_Ok" xml:space="preserve"><value>承認する</value></data>
+  <data name="Approve_Path" xml:space="preserve"><value>場所</value></data>
+  <data name="Approve_Size" xml:space="preserve"><value>大きさ</value></data>
+  <data name="Approve_SizeValue" xml:space="preserve"><value>{0:N0} バイト</value></data>
+  <data name="Approve_Modified" xml:space="preserve"><value>更新</value></data>
+  <data name="Approve_Note" xml:space="preserve"><value>中身を自分で読みましたか。承認の後に中身が変わると、動かなくなります。</value></data>
+  <data name="Export_Done" xml:space="preserve"><value>書き出しました({0})</value></data>
+  <data name="Export_Failed" xml:space="preserve"><value>書き出せませんでした</value></data>
+  <data name="Import_Failed" xml:space="preserve"><value>このファイルは読み込めませんでした</value></data>
+  <data name="Import_Title" xml:space="preserve"><value>パネルを読み込む</value></data>
+  <data name="Import_Body" xml:space="preserve"><value>今のパネル(ページ {0} 個)を、読み込んだパネル(ページ {1} 個)で置き換えます。スクリプトの動作はすべて未承認になります。</value></data>
+  <data name="Import_Ok" xml:space="preserve"><value>置き換える</value></data>
+  <data name="Import_Done" xml:space="preserve"><value>読み込みました</value></data>
+  <data name="Safety_ActionsHeader" xml:space="preserve"><value>動作の種類</value></data>
+  <data name="Safety_AllowKeys" xml:space="preserve"><value>キーの動作を使う</value></data>
+  <data name="Safety_AllowKeysNote" xml:space="preserve"><value>オフの間、キーの動作のボタンを押しても何も送りません</value></data>
+  <data name="Safety_AllowScripts" xml:space="preserve"><value>スクリプトの動作を使う</value></data>
+  <data name="Safety_AllowScriptsNote" xml:space="preserve"><value>オフの間、スクリプトの動作のボタンを押しても何も動かしません</value></data>
+  <data name="Safety_BlockedHeader" xml:space="preserve"><value>入力を送らないアプリ</value></data>
+  <data name="Safety_BlockedNote" xml:space="preserve"><value>ここに入れたアプリが前面にある間、端末からのキー・文字・マウスを送りません。ゲームの exe を入れてください</value></data>
+  <data name="Safety_BlockedNone" xml:space="preserve"><value>まだありません</value></data>
+  <data name="Safety_Foreground" xml:space="preserve"><value>いま前面: {0}</value></data>
+  <data name="Safety_Unknown" xml:space="preserve"><value>不明</value></data>
+  <data name="Safety_Remove" xml:space="preserve"><value>外す</value></data>
+  <data name="Safety_AddRunning" xml:space="preserve"><value>今動いているアプリから足す</value></data>
+  <data name="Safety_Add" xml:space="preserve"><value>追加</value></data>
+  <data name="Safety_RunningTitle" xml:space="preserve"><value>今動いているアプリ</value></data>
+  <data name="Safety_Close" xml:space="preserve"><value>閉じる</value></data>
+  <data name="Safety_LogHeader" xml:space="preserve"><value>実行の記録</value></data>
+  <data name="Safety_LogNote" xml:space="preserve"><value>この記録はファイルに保存しません。DeskSlate を終了すると消えます</value></data>
+  <data name="Safety_LogClear" xml:space="preserve"><value>消す</value></data>
+  <data name="Safety_LogNone" xml:space="preserve"><value>まだスクリプトを動かしていません</value></data>
+  <data name="Hotkey_Invalid" xml:space="preserve"><value>ホットキーは Ctrl+Alt+P の形で入れてください</value></data>
+  <data name="Hotkey_Failed" xml:space="preserve"><value>保存しましたが、このホットキーは登録できませんでした(ほかのアプリが使っているかもしれません)</value></data>
+  <data name="Allow_KeysBody" xml:space="preserve"><value>端末のボタンから、この PC にキーを送れるようになります。ペアリングした端末を持つ人は、登録した動作を押せます。オンにしますか</value></data>
+  <data name="Allow_ScriptsBody" xml:space="preserve"><value>端末のボタンから、この PC でスクリプトを動かせるようになります。ペアリングした端末を持つ人は、登録した動作を押せます。オンにしますか</value></data>
+  <data name="Allow_Ok" xml:space="preserve"><value>オンにする</value></data>
+  <data name="Nav_Mixer" xml:space="preserve"><value>ミキサー</value></data>
+  <data name="Nav_ScanPad" xml:space="preserve"><value>読み取りとパッド</value></data>
+  <data name="Feature_OffNote" xml:space="preserve"><value>この機能は「状態」の画面で切られています。端末には出していません</value></data>
+  <data name="Mixer_Sub" xml:space="preserve"><value>端末のミキサーに出す行の並びを決めます。音量は端末で動かします</value></data>
+  <data name="Mixer_Header" xml:space="preserve"><value>今の音のセッション</value></data>
+  <data name="Mixer_Pin" xml:space="preserve"><value>先頭に固定</value></data>
+  <data name="Mixer_Hide" xml:space="preserve"><value>隠す</value></data>
+  <data name="Mixer_NoDevice" xml:space="preserve"><value>再生デバイスがありません</value></data>
+  <data name="Mixer_NoDeviceNote" xml:space="preserve"><value>Windows のサウンドの設定で出力のデバイスを選ぶと、ここに出ます</value></data>
+  <data name="Mixer_NoRows" xml:space="preserve"><value>音を出しているアプリがありません</value></data>
+  <data name="Mixer_NotRunning" xml:space="preserve"><value>動いていません</value></data>
+  <data name="Mixer_Muted" xml:space="preserve"><value>消音</value></data>
+  <data name="Mixer_Limit" xml:space="preserve"><value>端末には上から {0} 行を出します</value></data>
+  <data name="Mixer_HiddenHeader" xml:space="preserve"><value>隠しているアプリ</value></data>
+  <data name="Mixer_HiddenNone" xml:space="preserve"><value>隠しているアプリはありません</value></data>
+  <data name="Mixer_Unhide" xml:space="preserve"><value>戻す</value></data>
+  <data name="Mixer_SystemSounds" xml:space="preserve"><value>システム音</value></data>
+  <data name="Mixer_SystemSub" xml:space="preserve"><value>Windows の通知音など</value></data>
+  <data name="ScanPad_Sub" xml:space="preserve"><value>端末で読んだバーコードと写真の受け取り方と、パッドの動きを決めます</value></data>
+  <data name="Scan_Header" xml:space="preserve"><value>読み取り</value></data>
+  <data name="Scan_GroupBarcode" xml:space="preserve"><value>バーコード</value></data>
+  <data name="Scan_Mode" xml:space="preserve"><value>バーコードの渡し方</value></data>
+  <data name="Scan_ModeType" xml:space="preserve"><value>打つ</value></data>
+  <data name="Scan_ModeClipboard" xml:space="preserve"><value>クリップボード</value></data>
+  <data name="Scan_ModeTypeNote" xml:space="preserve"><value>打つ: USB のバーコードリーダーと同じように、前面の入力欄に打ち込みます。日本語入力はオフにしてください</value></data>
+  <data name="Scan_ModeClipboardNote" xml:space="preserve"><value>クリップボード: 読んだ文字をクリップボードに入れます。何も打ちません</value></data>
+  <data name="Scan_Suffix" xml:space="preserve"><value>末尾のキー</value></data>
+  <data name="Scan_SuffixNone" xml:space="preserve"><value>なし</value></data>
+  <data name="Scan_Interval" xml:space="preserve"><value>打つ間隔</value></data>
+  <data name="Scan_IntervalRange" xml:space="preserve"><value>0〜50</value></data>
+  <data name="Scan_IntervalInvalid" xml:space="preserve"><value>0〜50 の数字を入れてください</value></data>
+  <data name="Scan_GroupPhoto" xml:space="preserve"><value>写真</value></data>
+  <data name="Scan_PhotoDir" xml:space="preserve"><value>写真の保存先</value></data>
+  <data name="Scan_PhotoDirEmpty" xml:space="preserve"><value>空のときは「ピクチャ\DeskSlate」に保存します</value></data>
+  <data name="Scan_PhotoDirInvalid" xml:space="preserve"><value>ドライブから始まるフォルダの場所を入れてください(例: D:\写真)</value></data>
+  <data name="Scan_Browse" xml:space="preserve"><value>参照</value></data>
+  <data name="Scan_PhotoClipboard" xml:space="preserve"><value>写真をクリップボードにも入れる</value></data>
+  <data name="Pad_Header" xml:space="preserve"><value>パッド</value></data>
+  <data name="Pad_Speed" xml:space="preserve"><value>カーソルの速さ</value></data>
+  <data name="Pad_ScrollInvert" xml:space="preserve"><value>スクロールの向きを逆にする</value></data>
+  <data name="Notify_Panic" xml:space="preserve"><value>端末からの操作を止めました({0} で戻せます)</value></data>
+  <data name="Notify_NotApproved" xml:space="preserve"><value>「{0}」は承認が要ります</value></data>
+  <data name="Notify_PhotoSaved" xml:space="preserve"><value>写真を保存しました({0})</value></data>
+  <data name="Nav_Dashboard" xml:space="preserve"><value>ダッシュボード</value></data>
+  <data name="Nav_Monitor" xml:space="preserve"><value>監視</value></data>
+  <data name="Footer_Dash" xml:space="preserve"><value> ・ センサー: {0} ・ 地震: {1}</value></data>
+  <data name="Footer_Sensor_disabled" xml:space="preserve"><value>無効</value></data>
+  <data name="Footer_Sensor_ok" xml:space="preserve"><value>取得中</value></data>
+  <data name="Footer_Sensor_not_running" xml:space="preserve"><value>起動していません</value></data>
+  <data name="Footer_Sensor_driver_missing" xml:space="preserve"><value>ドライバがありません</value></data>
+  <data name="Quake_State_off" xml:space="preserve"><value>無効</value></data>
+  <data name="Quake_State_on" xml:space="preserve"><value>受信中</value></data>
+  <data name="Quake_State_lost" xml:space="preserve"><value>受信できていません</value></data>
+  <data name="Notify_MonitorBad" xml:space="preserve"><value>{0} が異常になりました({1})</value></data>
+  <data name="Notify_MonitorOk" xml:space="preserve"><value>{0} が正常に戻りました</value></data>
+  <data name="Dash_Sub" xml:space="preserve"><value>端末のダッシュボードに出すページとタイル、温度の取得、地震の表示</value></data>
+  <data name="Dash_NoPagesHint" xml:space="preserve"><value>ページを作ってタイルを足すと、端末のダッシュボードに出ます</value></data>
+  <data name="Dash_TilesHeader" xml:space="preserve"><value>タイル</value></data>
+  <data name="Dash_TilesNote" xml:space="preserve"><value>端末には上から順に、端末の幅に合わせて折り返して出ます。左のつまみを引いて順番を変えられます</value></data>
+  <data name="Dash_DragTip" xml:space="preserve"><value>引いて順番を変える</value></data>
+  <data name="Dash_MoveUp" xml:space="preserve"><value>上へ</value></data>
+  <data name="Dash_MoveDown" xml:space="preserve"><value>下へ</value></data>
+  <data name="Dash_Edit" xml:space="preserve"><value>変える</value></data>
+  <data name="Dash_Remove" xml:space="preserve"><value>外す</value></data>
+  <data name="Dash_NoTiles" xml:space="preserve"><value>このページにはタイルがありません。下の「タイルを足す」で足してください</value></data>
+  <data name="Dash_AddHeader" xml:space="preserve"><value>タイルを足す</value></data>
+  <data name="Dash_EditHeader" xml:space="preserve"><value>タイルを変える</value></data>
+  <data name="Dash_Kind" xml:space="preserve"><value>種類</value></data>
+  <data name="Dash_Title" xml:space="preserve"><value>見出し</value></data>
+  <data name="Dash_TitleNote" xml:space="preserve"><value>空なら種類の名前にします</value></data>
+  <data name="Dash_Drive" xml:space="preserve"><value>ドライブ</value></data>
+  <data name="Dash_DriveNote" xml:space="preserve"><value>例: C:</value></data>
+  <data name="Dash_DriveInvalid" xml:space="preserve"><value>ドライブの文字(C: など)を入れてください</value></data>
+  <data name="Dash_Fan" xml:space="preserve"><value>ファンの番号</value></data>
+  <data name="Dash_FanNote" xml:space="preserve"><value>マザーボードのファンを見つけた順に 1 から</value></data>
+  <data name="Dash_FanInvalid" xml:space="preserve"><value>1〜99 の数字を入れてください</value></data>
+  <data name="Dash_Monitor" xml:space="preserve"><value>監視の対象</value></data>
+  <data name="Dash_MonitorPick" xml:space="preserve"><value>監視の対象を選んでください</value></data>
+  <data name="Dash_MonitorNone" xml:space="preserve"><value>先に「監視」の画面で対象を足してください</value></data>
+  <data name="Dash_MonitorMissing" xml:space="preserve"><value>(監視の対象がありません)</value></data>
+  <data name="Dash_WarnAt" xml:space="preserve"><value>注意にする温度</value></data>
+  <data name="Dash_WarnRange" xml:space="preserve"><value>20〜120(既定 85)</value></data>
+  <data name="Dash_WarnInvalid" xml:space="preserve"><value>20〜120 の数字を入れてください</value></data>
+  <data name="Dash_WarnDetail" xml:space="preserve"><value>注意 {0} ℃</value></data>
+  <data name="Dash_QuakeSourceShort" xml:space="preserve"><value>情報: P2P地震情報</value></data>
+  <data name="Dash_DiskTitle" xml:space="preserve"><value>ディスク {0}</value></data>
+  <data name="Dash_FanTitle" xml:space="preserve"><value>ファン {0}</value></data>
+  <data name="Dash_AddTile" xml:space="preserve"><value>タイルを足す</value></data>
+  <data name="Dash_SaveTile" xml:space="preserve"><value>変える</value></data>
+  <data name="DashErr_too_many_pages" xml:space="preserve"><value>ページは {0} 個までです</value></data>
+  <data name="DashErr_too_many_tiles" xml:space="preserve"><value>1 ページに置けるタイルは {1} 個までです</value></data>
+  <data name="DashErr_unknown_kind" xml:space="preserve"><value>知らない種類のタイルは足せません</value></data>
+  <data name="Dash_DeletePageBody" xml:space="preserve"><value>このページのタイル {0} 個も消えます。端末のダッシュボードからも消えます</value></data>
+  <data name="Dash_SensorHeader" xml:space="preserve"><value>センサーの取得</value></data>
+  <data name="Dash_SensorSwitch" xml:space="preserve"><value>温度とファンを読む</value></data>
+  <data name="Dash_SensorNote" xml:space="preserve"><value>管理者で動く小さなプログラム(SensorHost)をログオン時に起動します。オンとオフの時に管理者の確認が出ます</value></data>
+  <data name="Dash_SensorConfirm" xml:space="preserve"><value>温度とファンを読むために、管理者で動く小さなプログラム(SensorHost)をログオン時に起動するよう登録します。
+
+・読むだけで、ハードウェアの設定は変えません
+・値を読むには、ドライバ(PawnIO)を自分で入れる必要があります
+・アンチチートのあるゲームが、このドライバを嫌うことがあります</value></data>
+  <data name="Dash_SensorOk" xml:space="preserve"><value>登録する</value></data>
+  <data name="Dash_SensorNeedsAdmin" xml:space="preserve"><value>管理者の確認が要ります</value></data>
+  <data name="Sensor_State_disabled" xml:space="preserve"><value>無効</value></data>
+  <data name="Sensor_State_not_running" xml:space="preserve"><value>起動していません(ログオンし直してください)</value></data>
+  <data name="Sensor_State_driver_missing" xml:space="preserve"><value>ドライバ(PawnIO)が入っていません</value></data>
+  <data name="Sensor_State_ok" xml:space="preserve"><value>取得中</value></data>
+  <data name="Dash_QuakeHeader" xml:space="preserve"><value>地震</value></data>
+  <data name="Dash_QuakeSwitch" xml:space="preserve"><value>地震を表示する</value></data>
+  <data name="Dash_QuakeNote" xml:space="preserve"><value>地震情報と緊急地震速報(警報)を受けて、端末のタイルに文字で出します。PC の通知は出しません</value></data>
+  <data name="Dash_QuakeConfirm" xml:space="preserve"><value>P2P地震情報のサーバーに接続します。受けた情報は保存しません。防災の判断は気象庁の発表で行ってください</value></data>
+  <data name="Dash_QuakeOk" xml:space="preserve"><value>表示する</value></data>
+  <data name="Dash_QuakeSandbox" xml:space="preserve"><value>サンドボックス</value></data>
+  <data name="Dash_QuakeSource" xml:space="preserve"><value>情報: P2P地震情報(気象庁の発表を元にした情報。無保証)</value></data>
+  <data name="Kind_clock" xml:space="preserve"><value>時計</value></data>
+  <data name="Kind_cpu" xml:space="preserve"><value>CPU</value></data>
+  <data name="Kind_memory" xml:space="preserve"><value>メモリ</value></data>
+  <data name="Kind_disk" xml:space="preserve"><value>ディスク</value></data>
+  <data name="Kind_net" xml:space="preserve"><value>ネットワーク</value></data>
+  <data name="Kind_battery" xml:space="preserve"><value>バッテリー</value></data>
+  <data name="Kind_gpu" xml:space="preserve"><value>GPU</value></data>
+  <data name="Kind_cpuTemp" xml:space="preserve"><value>CPU 温度</value></data>
+  <data name="Kind_gpuTemp" xml:space="preserve"><value>GPU 温度</value></data>
+  <data name="Kind_fan" xml:space="preserve"><value>ファン</value></data>
+  <data name="Kind_monitor" xml:space="preserve"><value>監視</value></data>
+  <data name="Kind_quakeList" xml:space="preserve"><value>直近の地震</value></data>
+  <data name="Kind_quakeBanner" xml:space="preserve"><value>緊急地震速報の帯</value></data>
+  <data name="KindNote_clock" xml:space="preserve"><value>端末の時計で時刻と日付を出します</value></data>
+  <data name="KindNote_cpu" xml:space="preserve"><value>90% 以上が 10 秒続くと「注意」</value></data>
+  <data name="KindNote_memory" xml:space="preserve"><value>90% 以上で「注意」</value></data>
+  <data name="KindNote_disk" xml:space="preserve"><value>空きが 10% 未満で「注意」、5% 未満で「異常」</value></data>
+  <data name="KindNote_gpu" xml:space="preserve"><value>取れない PC では「—」になります</value></data>
+  <data name="KindNote_cpuTemp" xml:space="preserve"><value>「センサーの取得」をオンにすると値が出ます</value></data>
+  <data name="KindNote_gpuTemp" xml:space="preserve"><value>「センサーの取得」をオンにすると値が出ます</value></data>
+  <data name="KindNote_fan" xml:space="preserve"><value>「センサーの取得」をオンにすると値が出ます</value></data>
+  <data name="KindNote_monitor" xml:space="preserve"><value>「監視」の画面で足した対象の状態を出します</value></data>
+  <data name="KindNote_quakeList" xml:space="preserve"><value>「地震を表示する」をオンにすると、直近 5 件を出します</value></data>
+  <data name="KindNote_quakeBanner" xml:space="preserve"><value>緊急地震速報(警報)を受けた時だけ帯が出ます。ふだんは高さがありません</value></data>
+  <data name="Mon_Sub" xml:space="preserve"><value>外から届くかを一定の間隔で見ます。状態が変わると端末と PC に知らせます</value></data>
+  <data name="Mon_Header" xml:space="preserve"><value>対象</value></data>
+  <data name="Mon_ColName" xml:space="preserve"><value>名前</value></data>
+  <data name="Mon_ColType" xml:space="preserve"><value>種類</value></data>
+  <data name="Mon_ColTarget" xml:space="preserve"><value>対象</value></data>
+  <data name="Mon_ColState" xml:space="preserve"><value>状態</value></data>
+  <data name="Mon_ColSince" xml:space="preserve"><value>最後に変わった</value></data>
+  <data name="Mon_None" xml:space="preserve"><value>監視の対象がありません</value></data>
+  <data name="Mon_NoneHint" xml:space="preserve"><value>TCP の接続・HTTP・ping・ファイルの更新時刻の 4 種で、20 件まで足せます</value></data>
+  <data name="Mon_Add" xml:space="preserve"><value>追加</value></data>
+  <data name="Mon_Edit" xml:space="preserve"><value>編集</value></data>
+  <data name="Mon_Delete" xml:space="preserve"><value>消す</value></data>
+  <data name="Mon_DeleteBody" xml:space="preserve"><value>この対象を出しているタイル {0} 個も消えます</value></data>
+  <data name="Mon_RecentHeader" xml:space="preserve"><value>選んだ対象の直近 60 回</value></data>
+  <data name="Mon_RecentPick" xml:space="preserve"><value>表で対象を選ぶと、ここに結果が並びます</value></data>
+  <data name="Mon_RecentNone" xml:space="preserve"><value>まだ結果がありません</value></data>
+  <data name="Mon_RecentSummary" xml:space="preserve"><value>成功 {0} / {1}</value></data>
+  <data name="Mon_LegendOk" xml:space="preserve"><value>成功</value></data>
+  <data name="Mon_LegendFail" xml:space="preserve"><value>失敗</value></data>
+  <data name="MonState_unknown" xml:space="preserve"><value>不明</value></data>
+  <data name="MonState_ok" xml:space="preserve"><value>正常</value></data>
+  <data name="MonState_bad" xml:space="preserve"><value>異常</value></data>
+  <data name="MonType_tcp" xml:space="preserve"><value>TCP</value></data>
+  <data name="MonType_http" xml:space="preserve"><value>HTTP</value></data>
+  <data name="MonType_ping" xml:space="preserve"><value>ping</value></data>
+  <data name="MonType_file" xml:space="preserve"><value>ファイル</value></data>
+  <data name="Mon_AddTitle" xml:space="preserve"><value>監視の対象を足す</value></data>
+  <data name="Mon_EditTitle" xml:space="preserve"><value>監視の対象を変える</value></data>
+  <data name="Mon_Name" xml:space="preserve"><value>名前</value></data>
+  <data name="Mon_NameNote" xml:space="preserve"><value>空なら対象の文字を名前にします</value></data>
+  <data name="Mon_Type" xml:space="preserve"><value>種類</value></data>
+  <data name="Mon_Host" xml:space="preserve"><value>ホスト(名前か IP アドレス)</value></data>
+  <data name="Mon_Port" xml:space="preserve"><value>ポート</value></data>
+  <data name="Mon_Url" xml:space="preserve"><value>アドレス</value></data>
+  <data name="Mon_UrlNote" xml:space="preserve"><value>GET だけを送り、本文は読みません。状態の番号が 200〜399 なら成功です</value></data>
+  <data name="Mon_Path" xml:space="preserve"><value>ファイルの場所</value></data>
+  <data name="Mon_MaxAge" xml:space="preserve"><value>最後の更新からの上限</value></data>
+  <data name="Mon_Sec" xml:space="preserve"><value>秒</value></data>
+  <data name="Mon_Interval" xml:space="preserve"><value>見る間隔</value></data>
+  <data name="Mon_Timeout" xml:space="preserve"><value>待つ時間</value></data>
+  <data name="Mon_Threshold" xml:space="preserve"><value>異常にする回数</value></data>
+  <data name="Mon_Times" xml:space="preserve"><value>回続けて失敗</value></data>
+  <data name="Mon_Save" xml:space="preserve"><value>保存</value></data>
+  <data name="MonErr_too_many" xml:space="preserve"><value>登録できるのは 20 件までです</value></data>
+  <data name="MonErr_bad_type" xml:space="preserve"><value>種類を選んでください</value></data>
+  <data name="MonErr_empty_host" xml:space="preserve"><value>ホストの名前か IP アドレスを入れてください</value></data>
+  <data name="MonErr_bad_port" xml:space="preserve"><value>1〜65535 の数字を入れてください</value></data>
+  <data name="MonErr_url_scheme" xml:space="preserve"><value>http:// か https:// で始まるアドレスを入れてください</value></data>
+  <data name="MonErr_url_userinfo" xml:space="preserve"><value>アドレスに利用者名やパスワードを入れないでください</value></data>
+  <data name="MonErr_empty_path" xml:space="preserve"><value>ファイルの場所を入れてください</value></data>
+  <data name="MonErr_bad_max_age" xml:space="preserve"><value>10〜604800 の数字を入れてください</value></data>
+  <data name="MonErr_bad_interval" xml:space="preserve"><value>10〜3600 の数字を入れてください</value></data>
+  <data name="MonErr_bad_timeout" xml:space="preserve"><value>500〜30000 の数字を入れてください</value></data>
+  <data name="MonErr_bad_threshold" xml:space="preserve"><value>1〜10 の数字を入れてください</value></data>
+  <data name="Kind_text" xml:space="preserve"><value>文字を打つ</value></data>
+  <data name="Kind_toggle" xml:space="preserve"><value>トグル</value></data>
+  <data name="Kind_multi" xml:space="preserve"><value>マルチアクション</value></data>
+  <data name="Kind_page" xml:space="preserve"><value>ページへ移る</value></data>
+  <data name="Kind_audio" xml:space="preserve"><value>音量とマイク</value></data>
+  <data name="Kind_app" xml:space="preserve"><value>DeskSlate の操作</value></data>
+  <data name="Kind_power" xml:space="preserve"><value>電源</value></data>
+  <data name="Icon_micOff" xml:space="preserve"><value>マイクを切る</value></data>
+  <data name="Icon_lock" xml:space="preserve"><value>ロック</value></data>
+  <data name="Icon_sleep" xml:space="preserve"><value>スリープ</value></data>
+  <data name="Icon_pages" xml:space="preserve"><value>ページ</value></data>
+  <data name="Icon_text" xml:space="preserve"><value>文字</value></data>
+  <data name="Icon_toggle" xml:space="preserve"><value>トグル</value></data>
+  <data name="Icon_layers" xml:space="preserve"><value>重ね</value></data>
+  <data name="Err_text_too_many_keys" xml:space="preserve"><value>改行とタブは合わせて 20 個までです</value></data>
+  <data name="Banner_PanicBroken" xml:space="preserve"><value>設定ファイルを読めなかったので、既定の設定で、端末からの操作を止めて始めました(元のファイルは settings.broken-日時.json)</value></data>
+  <data name="Err_text_too_long" xml:space="preserve"><value>1000 文字までです</value></data>
+  <data name="Err_text_empty" xml:space="preserve"><value>打つ文字を入れてください</value></data>
+  <data name="Err_toggle_nested" xml:space="preserve"><value>トグルの中に、トグルとマルチアクションは入れられません</value></data>
+  <data name="Err_multi_too_many" xml:space="preserve"><value>ステップは 8 つまでです</value></data>
+  <data name="Err_multi_empty" xml:space="preserve"><value>ステップを 1 つ以上足してください</value></data>
+  <data name="Err_multi_nested" xml:space="preserve"><value>マルチアクションの中に、トグルとマルチアクションは入れられません</value></data>
+  <data name="Err_multi_delay" xml:space="preserve"><value>待ちは 0〜5000 の数字(ms)を入れてください</value></data>
+  <data name="Err_page_missing" xml:space="preserve"><value>そのページはありません。移るページを選んでください</value></data>
+  <data name="Err_audio_target" xml:space="preserve"><value>対象を選ぶか、exe 名を入れてください</value></data>
+  <data name="Err_audio_command" xml:space="preserve"><value>この対象には使えない操作です(マイクはミュートの切り替えだけです)</value></data>
+  <data name="Err_audio_step" xml:space="preserve"><value>量は 1〜25 の数字を入れてください</value></data>
+  <data name="Err_app_command" xml:space="preserve"><value>操作を選んでください</value></data>
+  <data name="Err_app_tab" xml:space="preserve"><value>開くタブを選んでください</value></data>
+  <data name="Err_power_command" xml:space="preserve"><value>ロックかスリープを選んでください</value></data>
+  <data name="Err_live_source" xml:space="preserve"><value>ボタンに出す値を選び直してください</value></data>
+  <data name="Field_Command" xml:space="preserve"><value>操作</value></data>
+  <data name="Field_Text" xml:space="preserve"><value>打つ文字</value></data>
+  <data name="Text_Note" xml:space="preserve"><value>1 回押すと、前面のアプリにこの文字を打ちます。改行は Enter、タブは Tab で送ります。キーの動作と同じく、『安全』の「キーの動作を使う」がオンの間だけ打ち、入力を送らないアプリが前面の間は打ちません</value></data>
+  <data name="Toggle_Note" xml:space="preserve"><value>押すたびに A と B を交互に実行します。うまくいったときだけ次の側に移り、端末のボタンは今の側の見た目になります</value></data>
+  <data name="Toggle_Next" xml:space="preserve"><value>次に押すと {0}</value></data>
+  <data name="Toggle_LooksB" xml:space="preserve"><value>B の側の見た目(空なら A と同じ)</value></data>
+  <data name="Toggle_SameAsA" xml:space="preserve"><value>A と同じ</value></data>
+  <data name="Field_SideAction" xml:space="preserve"><value>{0} の動作</value></data>
+  <data name="Multi_Step" xml:space="preserve"><value>ステップ {0}</value></data>
+  <data name="Multi_Note" xml:space="preserve"><value>1 回押すと、上から順に 1 回ずつ実行します(8 つまで)。途中で断られたら、そこで止まります</value></data>
+  <data name="Multi_Add" xml:space="preserve"><value>ステップを足す</value></data>
+  <data name="Multi_Remove" xml:space="preserve"><value>消す</value></data>
+  <data name="Multi_Delay" xml:space="preserve"><value>このステップの後の待ち(0〜5000 ms)</value></data>
+  <data name="Field_Page" xml:space="preserve"><value>移るページ</value></data>
+  <data name="Page_Note" xml:space="preserve"><value>端末のパネルをこのページに切り替えます(「自動で切り替える」がオフでも移ります)。PC では何も実行しません</value></data>
+  <data name="Field_AudioTarget" xml:space="preserve"><value>対象</value></data>
+  <data name="Audio_master" xml:space="preserve"><value>全体の音量</value></data>
+  <data name="Audio_mic" xml:space="preserve"><value>マイク</value></data>
+  <data name="Audio_Manual" xml:space="preserve"><value>exe 名を入れる</value></data>
+  <data name="Field_AudioExe" xml:space="preserve"><value>exe 名</value></data>
+  <data name="Audio_toggleMute" xml:space="preserve"><value>ミュートの切り替え</value></data>
+  <data name="Audio_up" xml:space="preserve"><value>上げる</value></data>
+  <data name="Audio_down" xml:space="preserve"><value>下げる</value></data>
+  <data name="Field_AudioStep" xml:space="preserve"><value>量(1〜25)</value></data>
+  <data name="Audio_Note" xml:space="preserve"><value>キーを送らないので、入力を送らないアプリが前面でも動きます。非常停止の間は動きません</value></data>
+  <data name="App_openTab" xml:space="preserve"><value>端末のタブを開く</value></data>
+  <data name="App_panic" xml:space="preserve"><value>非常停止を入れる</value></data>
+  <data name="Field_Tab" xml:space="preserve"><value>タブ</value></data>
+  <data name="App_PanicNote" xml:space="preserve"><value>端末からの操作を止めます。解くのは PC 側だけです(端末のボタンでは解けません)。止めている間もこのボタンは押せます</value></data>
+  <data name="Power_lock" xml:space="preserve"><value>画面をロック</value></data>
+  <data name="Power_sleep" xml:space="preserve"><value>スリープ</value></data>
+  <data name="Power_Note" xml:space="preserve"><value>シャットダウン・再起動・サインアウトはありません。スリープは休止状態にしません</value></data>
+  <data name="Field_Live" xml:space="preserve"><value>ボタンに値を出す</value></data>
+  <data name="Live_none" xml:space="preserve"><value>なし</value></data>
+  <data name="Live_mute" xml:space="preserve"><value>消音の状態</value></data>
+  <data name="Live_Note" xml:space="preserve"><value>端末のボタンのラベルの下に、1 秒ごとに小さく出します</value></data>
+  <data name="Safety_AllowPower" xml:space="preserve"><value>電源の動作を使う</value></data>
+  <data name="Safety_AllowPowerNote" xml:space="preserve"><value>オフの間、ロックとスリープのボタンを押しても何もしません</value></data>
+  <data name="Allow_PowerBody" xml:space="preserve"><value>端末のボタンから、この PC をロック・スリープできるようになります。オンにしますか</value></data>
+  <data name="Keys_Hold" xml:space="preserve"><value>押している間だけ押す</value></data>
+  <data name="Keys_HoldNote" xml:space="preserve"><value>端末のボタンを押している間、このキーを押したままにします(Discord のプッシュトゥトークなど)。キーは 1 つだけ登録できます</value></data>
+  <data name="Err_hold_steps" xml:space="preserve"><value>押している間だけ押すときは、キーを 1 つだけ登録してください</value></data>
+  <data name="Err_hold_nested" xml:space="preserve"><value>押している間だけ押すキーは、トグルとマルチアクションの中に入れられません</value></data>
+  <data name="Panel_FromTemplate" xml:space="preserve"><value>ひな形から足す</value></data>
+  <data name="Template_discord" xml:space="preserve"><value>Discord</value></data>
+  <data name="Tpl_PushToTalk" xml:space="preserve"><value>押して話す</value></data>
+  <data name="Tpl_Mute" xml:space="preserve"><value>ミュート</value></data>
+  <data name="Tpl_Deafen" xml:space="preserve"><value>スピーカーミュート</value></data>
+  <data name="Tpl_Mic" xml:space="preserve"><value>マイク</value></data>
+  <data name="Tpl_DiscordUp" xml:space="preserve"><value>Discord 音量 +</value></data>
+  <data name="Tpl_DiscordDown" xml:space="preserve"><value>Discord 音量 -</value></data>
+  <data name="Tpl_DiscordMute" xml:space="preserve"><value>Discord 消音</value></data>
+  <data name="Live_running" xml:space="preserve"><value>アプリが動いている</value></data>
+  <data name="Live_media" xml:space="preserve"><value>再生中の曲</value></data>
+  <data name="Live_StateNote" xml:space="preserve"><value>点いている間は、端末のボタンの枠が光ります。トグルのボタンは B の見た目になります</value></data>
+  <data name="Live_RunningNote" xml:space="preserve"><value>その exe のプロセスがある間、ボタンが点きます(値の文字は出しません)</value></data>
+  <data name="Live_RunningExe" xml:space="preserve"><value>exe 名(例: discord.exe)</value></data>
+  <data name="Live_RunningEmpty" xml:space="preserve"><value>exe 名を入れるか、今ある窓のアプリから選んでください</value></data>
+  <data name="Live_RunningPickNote" xml:space="preserve"><value>押すと、そのアプリが動いている間に点くようにします</value></data>
+  <data name="Open_FromApp" xml:space="preserve"><value>アプリから作る</value></data>
+  <data name="Open_FromAppNote" xml:space="preserve"><value>押すと、場所・ラベル(空の時)・アプリのアイコン・「動いていれば前へ出す」を入れます。場所を読めないアプリ(管理者で動いている物など)は選べません</value></data>
+  <data name="Open_NoPath" xml:space="preserve"><value>場所を読めません</value></data>
+  <data name="Open_FocusIfRunning" xml:space="preserve"><value>動いていれば前へ出す</value></data>
+  <data name="Open_FocusNote" xml:space="preserve"><value>同じ exe の窓があれば、起動し直さずにその窓を前へ出します(キーは送りません)</value></data>
+  <data name="Icon_exe" xml:space="preserve"><value>アプリのアイコン</value></data>
+  <data name="Err_exe_icon" xml:space="preserve"><value>アプリのアイコンは、動作が「開く」のアプリの時だけ使えます。記号を選び直してください</value></data>
+  <data name="Safety_RemoteHeader" xml:space="preserve"><value>端末で打つ文字</value></data>
+  <data name="Safety_AllowRemoteEnter" xml:space="preserve"><value>端末で打った文に Enter を付ける</value></data>
+  <data name="Safety_AllowRemoteEnterNote" xml:space="preserve"><value>オフの間、改行・タブ・Enter を含む文は打ちません。「キーの動作を使う」がオフの間は効きません</value></data>
+  <data name="Safety_AllowClipboardRead" xml:space="preserve"><value>PC のクリップボードを端末で見る</value></data>
+  <data name="Safety_AllowClipboardReadNote" xml:space="preserve"><value>オフの間、端末の「PC のクリップボードを見る」は出ません</value></data>
+  <data name="Allow_EnterBody" xml:space="preserve"><value>端末で打った文の改行と Enter を、この PC で押せるようになります。前面のアプリによっては、端末から PC でコマンドを実行できるのと同じ力になります。オンにしますか</value></data>
+  <data name="Allow_ClipboardBody" xml:space="preserve"><value>端末で「PC のクリップボードを見る」を押すと、この PC でコピーした文(パスワードなども)が端末へ送られて出ます。オンにしますか</value></data>
+  <data name="Features_NowPlaying" xml:space="preserve"><value>再生中の曲を端末に出す</value></data>
+  <data name="Features_NowPlayingNote" xml:space="preserve"><value>曲の題・歌手・ジャケットの絵を端末へ送ります(パネルの帯・ボタンの値・ダッシュボードのタイル)。オフの間は何も送りません</value></data>
+  <data name="Tile_media" xml:space="preserve"><value>再生中の曲</value></data>
+  <data name="KindNote_media" xml:space="preserve"><value>題と歌手を文字で出します。「再生中の曲を端末に出す」がオフの間は出ません</value></data>
+</root>

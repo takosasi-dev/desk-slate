@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Screen text (English). The Japanese text in values-ja is the source; keep the same keys in both. -->
+<resources>
+    <string name="app_name" translatable="false">DeskSlate</string>
+
+    <string name="home_no_pc">No PC yet. Open \"Add device\" in DeskSlate on the PC, connect this tablet by USB, and press the button below.</string>
+    <string name="btn_connect">Connect</string>
+    <string name="btn_cancel">Cancel</string>
+    <string name="btn_add_pc">Add PC</string>
+    <string name="btn_settings">Settings</string>
+    <string name="btn_back">Back</string>
+    <string name="btn_save">Save</string>
+    <string name="btn_retry">Try again</string>
+    <string name="btn_close">Close</string>
+    <string name="state_idle">Idle</string>
+    <string name="state_connecting">Connecting</string>
+    <string name="state_problem">Needs attention</string>
+    <string name="home_ready">Press \"Connect\" to use this tablet as a control panel for the PC.</string>
+    <string name="home_last_address">Last address %1$s</string>
+    <string name="status_connecting">Connecting…</string>
+    <string name="status_route_usb">Connecting… (USB)</string>
+    <string name="status_route_last">Connecting… (last address)</string>
+    <string name="status_route_manual">Connecting… (address you entered)</string>
+    <string name="status_route_search">Searching for the PC… (LAN)</string>
+    <string name="status_reconnecting">Connection lost. Reconnecting… (%1$d s)</string>
+    <string name="status_not_found">PC not found. Check that DeskSlate is running on the PC, that USB is connected, and that LAN connection is on.</string>
+
+    <string name="reason_version">Versions do not match. Use the same version on the PC (%1$s) and this tablet (%2$s).</string>
+    <string name="reason_auth">This PC is no longer paired. Pair again with \"Add PC\".</string>
+    <string name="reason_busy">The PC is connected to another device.</string>
+    <string name="reason_blocked">Please wait a while and connect again.</string>
+    <string name="reason_key_changed">The PC\'s key has changed. Pair again.</string>
+    <string name="reason_other">The PC refused the connection (%1$s).</string>
+
+    <string name="pair_title">Add PC</string>
+    <string name="pair_searching">Looking for the PC… Check that it is connected by USB.</string>
+    <string name="pair_compare">Check that this number matches the one on the PC screen.</string>
+    <string name="pair_hint">If it matches, press \"Allow\" on the PC.</string>
+    <string name="pair_done">Added %1$s.</string>
+    <string name="pair_usb_only">Connect by USB and try again.</string>
+    <string name="pair_not_accepting">Open \"Add device\" in DeskSlate on the PC and try again.</string>
+    <string name="pair_full">The PC cannot register more devices.</string>
+    <string name="pair_denied">The PC did not allow this device.</string>
+    <string name="pair_busy">The PC is pairing with another device.</string>
+    <string name="pair_no_connection">Cannot reach the PC. Check that USB debugging is allowed and that DeskSlate is running on the PC.</string>
+    <string name="pair_failed">Pairing was interrupted. Please try again.</string>
+
+    <string name="tab_panel">Panel</string>
+    <string name="tab_mixer">Mixer</string>
+    <string name="tab_dashboard">Dashboard</string>
+    <string name="tab_scan">Scan</string>
+    <string name="tab_pad">Pad</string>
+    <string name="tabs_waiting">Waiting for the list of features from the PC…</string>
+    <string name="tabs_none">All features are turned off on the PC.</string>
+    <string name="banner_panic">Control from this tablet is stopped on the PC.</string>
+    <string name="banner_blocked_app">Keys and mouse are not sent to this app.</string>
+
+    <string name="panel_waiting">Waiting for the panel from the PC…</string>
+    <string name="panel_no_pages">Create a page in \"Panel\" on the PC.</string>
+    <string name="panel_no_buttons">This page has no buttons. Add them in \"Panel\" on the PC.</string>
+    <string name="panel_auto">Switch automatically</string>
+    <string name="panel_prev">Previous page</string>
+    <string name="panel_next">Next page</string>
+    <string name="panel_hold_state">Keeps the key pressed while you hold it</string>
+    <string name="panel_page_count" translatable="false">%1$d / %2$d</string>
+    <string name="result_ok" translatable="false">OK</string>
+    <string name="result_not_approved">Needs approval (on the PC)</string>
+    <string name="result_not_found">Not found</string>
+    <string name="result_busy">Already running</string>
+    <string name="result_timeout">Timed out</string>
+    <string name="result_exit_code">Failed (%1$s)</string>
+    <string name="result_blocked_app">Not sent to this app</string>
+    <string name="result_stopped">Stopped</string>
+    <string name="result_unknown_button">Layout changed</string>
+    <string name="result_no_response">No response</string>
+    <string name="result_launch_failed">Could not start</string>
+    <string name="result_failed">Failed</string>
+
+    <string name="scan_mode_barcode">Barcode</string>
+    <string name="scan_mode_photo">Photo</string>
+    <string name="scan_history">History</string>
+    <string name="scan_history_empty">Barcodes you read appear here</string>
+    <string name="scan_hint">Fit the barcode inside the frame</string>
+    <string name="scan_hint_stopped">Stopped. Barcodes are not sent</string>
+    <string name="scan_permission">To read barcodes, allow this app to use the camera</string>
+    <string name="scan_permission_allow">Allow</string>
+    <string name="scan_permission_settings">Allow the camera in the tablet\'s settings</string>
+    <string name="scan_open_settings">Open settings</string>
+    <string name="scan_camera_failed">Cannot open the camera</string>
+    <string name="scan_state_sending">Sending</string>
+    <string name="scan_state_sent">Sent</string>
+    <string name="scan_state_not_typable">Cannot be typed</string>
+    <string name="scan_state_too_long">Too long</string>
+    <string name="scan_state_unsent">Not sent</string>
+    <string name="scan_state_failed">Could not send</string>
+    <string name="scan_take">Take</string>
+    <string name="scan_send">Send</string>
+    <string name="scan_retake">Retake</string>
+    <string name="scan_capturing">Taking the photo…</string>
+    <string name="scan_capture_failed">Could not take the photo</string>
+    <string name="scan_photo_hint">Frame the subject and press Take</string>
+    <string name="scan_photo_sending">Sending… %1$d%%</string>
+    <string name="scan_photo_saved">Saved (%1$s)</string>
+    <string name="scan_photo_saved_plain">Saved</string>
+    <string name="scan_photo_too_large">Too large</string>
+    <string name="scan_photo_write_failed">Could not save</string>
+    <string name="scan_photo_send_failed">Sending failed</string>
+
+    <string name="settings_title">Settings</string>
+    <string name="settings_pcs">PCs</string>
+    <string name="settings_no_pc">No PC yet.</string>
+    <string name="settings_pc_edit">Edit</string>
+    <string name="settings_unpair_title">Unpair this PC</string>
+    <string name="settings_section_general">Connection</string>
+    <string name="settings_section_about">Version</string>
+    <string name="settings_paired_on">Paired on %1$s</string>
+    <string name="settings_manual_address">Enter the address manually</string>
+    <string name="settings_address_invalid">Enter it like 192.168.1.10.</string>
+    <string name="settings_unpair">Unpair</string>
+    <string name="settings_unpair_confirm">Unpair %1$s? To use it again, pair it again with \"Add PC\".</string>
+    <string name="settings_auto_connect">Connect automatically on start</string>
+    <string name="settings_connected_to">Connected to %1$s</string>
+    <string name="settings_disconnect">Disconnect</string>
+    <string name="settings_section_panel">Panel</string>
+    <string name="settings_auto_page">Switch panel pages to match the app in front</string>
+    <string name="settings_vibrate">Vibrate when a button is pressed</string>
+    <string name="settings_version_title">Version of this tablet</string>
+    <string name="settings_version">App %1$s / Protocol %2$d</string>
+</resources>

@@ -1,0 +1,499 @@
+// DeskSlate が足すメッセージ(仕様書 §9.3)の読み書き: Features・Reject、パネルの 6 つ(ButtonLive・ShowTab を含む)、ミキサー・ダッシュボード・読み取り・写真・パッドの分(JSON の項目の並びは
+// PC の Messages.cs の record と同じ。PhotoChunk と PadInput はビッグエンディアンのバイナリ)。タブの並びと選ぶタブを決める純粋な関数(FR-2・D-3)。
+// Compose と R を参照しない(JVM の単体テストで確かめる)。機能の型なので link ではなくここに置く(INV-14)。
+package io.github.takosasidev.deskslate
+
+import io.github.takosasidev.deskslate.link.Hex
+import io.github.takosasidev.deskslate.link.Messages
+import io.github.takosasidev.deskslate.link.sha256
+import org.json.JSONObject
+import java.nio.ByteBuffer
+import java.util.Locale
+
+/** DeskSlate の機能のメッセージの番号(使う分だけ)。 */
+object DsType {
+    const val REJECT = 0x41
+    const val FEATURES = 0x50
+    const val PANEL_LAYOUT = 0x51
+    const val BUTTON_PRESS = 0x52
+    const val BUTTON_RESULT = 0x53
+    const val SHOW_PAGE = 0x54
+    const val BUTTON_LIVE = 0x55
+    const val SHOW_TAB = 0x56
+    /** 端末 → PC。押している間だけ押すキーのボタン。 */
+    const val BUTTON_HOLD = 0x57
+    /** PC → 端末。再生中の曲(JSON)と、そのジャケットの絵(バイナリ)。 */
+    const val NOW_PLAYING = 0x58
+    const val NOW_PLAYING_ART = 0x59
+    /** 端末 → PC。再生の操作。断られたら Reject(forType 0x5A)。 */
+    const val MEDIA_COMMAND = 0x5A
+    /** PC → 端末。ボタンの絵(バイナリ)。 */
+    const val BUTTON_ART = 0x5B
+    const val MIXER_STATE = 0x60
+    const val MIXER_SET = 0x61
+    const val DASH_LAYOUT = 0x70
+    const val DASH_DATA = 0x71
+    const val DASH_ALERT = 0x72
+    const val SCAN_TEXT = 0x80
+    const val SCAN_RESULT = 0x81
+    const val PHOTO_BEGIN = 0x82
+    const val PHOTO_CHUNK = 0x83
+    const val PHOTO_END = 0x84
+    const val PHOTO_RESULT = 0x85
+    /** 端末で打った文(端末 → PC)と結果。 */
+    const val TEXT_SEND = 0x86
+    const val TEXT_RESULT = 0x87
+    /** PC のクリップボードの文を求める(端末 → PC)と、その文。 */
+    const val CLIPBOARD_GET = 0x88
+    const val CLIPBOARD_TEXT = 0x89
+    const val PAD_INPUT = 0x90
+    const val PAD_RESULT = 0x91
+}
+
+// ---- ミキサー(0x60・0x61) ----
+
+/** 全体の音量とミュート(音量は 0〜100)。 */
+data class MixerChannel(val volume: Int, val muted: Boolean)
+
+/** 1 行(exe でまとめた物)。[key] は exe 名の小文字か "system"、[active] は音を出しているか。 */
+data class MixerRow(val key: String, val name: String, val volume: Int, val muted: Boolean, val active: Boolean)
+
+/** PC から届いたミキサー。[noDevice] は既定の再生デバイスが無い(このとき rows は空)。 */
+data class MixerState(val master: MixerChannel, val rows: List<MixerRow>, val noDevice: Boolean = false) {
+    companion object {
+        const val MASTER = "master"
+
+        /** master・rows と行の 5 つは必須。noDevice は無ければ偽(Core が足す項目)。音量は 0〜100 に丸める。 */
+        fun parse(p: ByteArray): MixerState = Messages.json(p) { o ->
+            val m = o.getJSONObject("master")
+            val rs = o.getJSONArray("rows")
+            MixerState(
+                MixerChannel(m.getInt("volume").coerceIn(0, 100), m.getBoolean("muted")),
+                (0 until rs.length()).map { i ->
+                    val r = rs.getJSONObject(i)
+                    MixerRow(r.getString("key"), r.getString("name"), r.getInt("volume").coerceIn(0, 100), r.getBoolean("muted"), r.getBoolean("active"))
+                },
+                o.optBoolean("noDevice", false),
+            )
+        }
+    }
+}
+
+/** 端末が送る音量かミュート(どちらか片方。無い方は書かない)。key は行の key か "master"。 */
+data class MixerSet(val key: String, val volume: Int? = null, val muted: Boolean? = null) {
+    fun toJson(): ByteArray = jsonOf("key" to key, "volume" to volume?.coerceIn(0, 100), "muted" to muted)
+}
+
+// ---- ダッシュボード(0x70〜0x72) ----
+
+/** タイルの定義(見た目だけ)。[kind] は §9.8 の名前。知らない kind も捨てずに持つ(描く側が汎用の形で出す)。 */
+data class DashTileDef(val id: String, val kind: String, val title: String, val unit: String?)
+
+data class DashPageDef(val id: String, val name: String, val tiles: List<DashTileDef>)
+
+/** PC から届いたダッシュボードの並び(0x70)。 */
+data class DashLayout(val pages: List<DashPageDef>) {
+    fun page(id: String?): DashPageDef? = pages.firstOrNull { it.id == id }
+
+    /** そのタイルのあるページ(無ければ null)。 */
+    fun pageOf(tileId: String): DashPageDef? = pages.firstOrNull { p -> p.tiles.any { it.id == tileId } }
+
+    companion object {
+        /** pages・ページの id・name・tiles、タイルの id・kind は必須(無ければ ProtocolException)。title が無ければ空、unit は任意。 */
+        fun parse(p: ByteArray): DashLayout = Messages.json(p) { o ->
+            val pages = o.getJSONArray("pages")
+            DashLayout(
+                (0 until pages.length()).map { i ->
+                    val pg = pages.getJSONObject(i)
+                    val ts = pg.getJSONArray("tiles")
+                    DashPageDef(
+                        pg.getString("id"), pg.getString("name"),
+                        (0 until ts.length()).map { j ->
+                            val t = ts.getJSONObject(j)
+                            DashTileDef(t.getString("id"), t.getString("kind"), t.optString("title", ""), t.optText("unit"))
+                        },
+                    )
+                },
+            )
+        }
+    }
+}
+
+/** 1 つのタイルの値。[state] は届いた文字のまま(知らない値も残す)。[since] は PC の時計の ISO 8601。 */
+data class DashTileValue(val state: String, val value: Double?, val text: String?, val since: String?)
+
+/** PC から 1 秒ごとに届く全量(0x71)。 */
+data class DashData(val at: String?, val tiles: Map<String, DashTileValue>) {
+    companion object {
+        /**
+         * 壊れていると見るのは tiles が無い・オブジェクトでない時だけ(ProtocolException)。タイルの中は甘く読む: 形の違う項目は無いものとし、
+         * state が無ければ unknown(毎秒届く物なので、1 つの項目のずれで接続を切り直す輪にしない)。
+         */
+        fun parse(p: ByteArray): DashData = Messages.json(p) { o ->
+            val ts = o.getJSONObject("tiles")
+            val tiles = LinkedHashMap<String, DashTileValue>()
+            for (id in ts.keys()) {
+                val t = ts.opt(id) as? JSONObject ?: continue
+                tiles[id] = DashTileValue(
+                    t.opt("state") as? String ?: "unknown",
+                    (t.opt("value") as? Number)?.toDouble()?.takeIf { !it.isNaN() && !it.isInfinite() },
+                    t.opt("text") as? String,
+                    t.opt("since") as? String,
+                )
+            }
+            DashData(o.opt("at") as? String, tiles)
+        }
+    }
+}
+
+/** 知らせ(0x72)。[kind] は monitor か quake(知らない物もそのまま)。 */
+data class DashAlert(val tileId: String, val kind: String, val text: String) {
+    companion object {
+        fun parse(p: ByteArray): DashAlert = Messages.json(p) { DashAlert(it.getString("tileId"), it.getString("kind"), it.optString("text", "")) }
+    }
+}
+
+// ---- 読み取り(0x80・0x81) ----
+
+/** 読めた文字。[format] は ZXing の BarcodeFormat の名前。 */
+data class ScanText(val scanId: Long, val format: String, val text: String) {
+    fun toJson(): ByteArray = jsonOf("scanId" to scanId, "format" to format, "text" to text)
+}
+
+data class ScanResult(val scanId: Long, val ok: Boolean, val reason: String?) {
+    companion object {
+        fun parse(p: ByteArray): ScanResult = Messages.json(p) { ScanResult(it.getLong("scanId"), it.getBoolean("ok"), it.optText("reason")) }
+    }
+}
+
+// ---- 写真(0x82〜0x85) ----
+
+/** [sha256] は小文字の 16 進 64 文字。 */
+data class PhotoBegin(val photoId: Long, val bytes: Long, val sha256: String) {
+    fun toJson(): ByteArray = jsonOf("photoId" to photoId, "bytes" to bytes, "sha256" to sha256)
+}
+
+data class PhotoEnd(val photoId: Long) {
+    fun toJson(): ByteArray = jsonOf("photoId" to photoId)
+}
+
+data class PhotoResult(val photoId: Long, val ok: Boolean, val reason: String?, val fileName: String?) {
+    companion object {
+        fun parse(p: ByteArray): PhotoResult = Messages.json(p) {
+            PhotoResult(it.getLong("photoId"), it.getBoolean("ok"), it.optText("reason"), it.optText("fileName"))
+        }
+    }
+}
+
+/** 写真の分け方と PhotoChunk の形(D-15)。 */
+object PhotoChunks {
+    /** 1 つのかたまりの上限(256 KiB)。 */
+    const val CHUNK = 256 * 1024
+    /** 1 枚の上限(20 MiB。INV-16)。 */
+    const val MAX_BYTES = 20 * 1024 * 1024
+
+    /** かたまりの先頭の位置(空なら 0 個)。 */
+    fun offsets(size: Int, chunk: Int = CHUNK): List<Int> = (0 until size step chunk).toList()
+
+    /** `[photoId u32][offset u32][data]`。data は bytes の [offset] から最大 [chunk] バイト。 */
+    fun frame(photoId: Long, bytes: ByteArray, offset: Int, chunk: Int = CHUNK): ByteArray {
+        val n = minOf(chunk, bytes.size - offset)
+        return ByteBuffer.allocate(8 + n).putInt(photoId.toInt()).putInt(offset).put(bytes, offset, n).array()
+    }
+
+    fun sha256Hex(bytes: ByteArray): String = Hex.of(sha256(bytes)).lowercase(Locale.ROOT)
+
+    /** 次の photoId(1 から増やす u32。上限を超えたら 1 に戻る)。 */
+    fun nextId(last: Long): Long = if (last >= 0xFFFF_FFFFL || last < 1) 1 else last + 1
+}
+
+// ---- パッド(0x90・0x91) ----
+
+/** PadInput のバイナリ(§9.3 の表。PC の PadEvent.Parse と同じ並び)。 */
+object PadInput {
+    const val LEFT = 1
+    const val RIGHT = 2
+
+    fun move(dx: Int, dy: Int): ByteArray = xy(1, dx, dy)
+
+    fun scroll(dx: Int, dy: Int): ByteArray = xy(2, dx, dy)
+
+    fun button(which: Int, down: Boolean): ByteArray = byteArrayOf(3, which.toByte(), if (down) 1 else 0)
+
+    fun click(which: Int): ByteArray = byteArrayOf(4, which.toByte())
+
+    /** テンキーの名前(ASCII、255 バイトまで)。 */
+    fun key(name: String): ByteArray {
+        val b = name.toByteArray(Charsets.US_ASCII)
+        require(b.size <= 255) { "key name too long" }
+        return byteArrayOf(5, b.size.toByte()) + b
+    }
+
+    /** i16 に収める。 */
+    fun clamp16(v: Int): Short = v.coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+
+    private fun xy(kind: Int, dx: Int, dy: Int): ByteArray =
+        ByteBuffer.allocate(5).put(kind.toByte()).putShort(clamp16(dx)).putShort(clamp16(dy)).array()
+}
+
+/** PC が断ったパッドの入力(断ったときだけ届く)。 */
+data class PadResult(val ok: Boolean, val reason: String?) {
+    companion object {
+        fun parse(p: ByteArray): PadResult = Messages.json(p) { PadResult(it.getBoolean("ok"), it.optText("reason")) }
+    }
+}
+
+/**
+ * パネルのボタンの見た目だけ(D-12。動作の種類と中身は届かない)。[icon] は記号の名前で、無ければ null。
+ * [hold] は押している間だけキーを押すボタン(ButtonHold で送る)。[onLabel]・[onColor]・[onIcon] は状態(ButtonLive の states)が真の間の見た目
+ * (無ければ普段のまま)。[art] はボタンの絵(ButtonArt)の印で、16 進の小文字 16 桁(形の違う物は null)。
+ */
+data class PanelButton(
+    val id: String, val row: Int, val col: Int, val label: String, val color: String, val icon: String?, val hold: Boolean = false,
+    val onLabel: String? = null, val onColor: String? = null, val onIcon: String? = null, val art: String? = null,
+)
+
+data class PanelPage(val id: String, val name: String, val rows: Int, val cols: Int, val buttons: List<PanelButton>)
+
+/** PC から届いたパネル(0x51)。行と列は PC の範囲(行 2〜6・列 2〜8)に丸め、升の外のボタンは捨てる(割り算や描画で落ちないように)。 */
+data class PanelLayout(val pages: List<PanelPage>) {
+    fun page(id: String?): PanelPage? = pages.firstOrNull { it.id == id }
+
+    /** どのページかを問わず、その ID のボタン(無ければ null)。 */
+    fun button(id: String): PanelButton? = pages.firstNotNullOfOrNull { p -> p.buttons.firstOrNull { it.id == id } }
+
+    companion object {
+        const val MIN_ROWS = 2
+        const val MAX_ROWS = 6
+        const val MIN_COLS = 2
+        const val MAX_COLS = 8
+        private val ART_MARK = Regex("^[0-9a-f]{16}$")
+
+        /**
+         * 必須の項目(ページの id・name・rows・cols・buttons、ボタンの id・row・col・label・color)が無ければ ProtocolException。知らない項目は無視。
+         * hold は真の時だけ真(無い・null・真偽でない値は偽。PC は偽なら書かない)。onLabel・onColor・onIcon・art は無くてよい
+         * (文字でない値は無いものとする。古い PC は書かない)。
+         */
+        fun parse(p: ByteArray): PanelLayout = Messages.json(p) { o ->
+            val pages = o.getJSONArray("pages")
+            PanelLayout(
+                (0 until pages.length()).map { i ->
+                    val pg = pages.getJSONObject(i)
+                    val rows = pg.getInt("rows").coerceIn(MIN_ROWS, MAX_ROWS)
+                    val cols = pg.getInt("cols").coerceIn(MIN_COLS, MAX_COLS)
+                    val bs = pg.getJSONArray("buttons")
+                    val buttons = (0 until bs.length()).map { j ->
+                        val b = bs.getJSONObject(j)
+                        PanelButton(
+                            b.getString("id"), b.getInt("row"), b.getInt("col"), b.getString("label"), b.getString("color"), b.optText("icon"), b.opt("hold") == true,
+                            b.opt("onLabel") as? String, b.opt("onColor") as? String, b.opt("onIcon") as? String,
+                            (b.opt("art") as? String)?.lowercase(Locale.ROOT)?.takeIf { ART_MARK.matches(it) },
+                        )
+                    }.filter { it.row in 0 until rows && it.col in 0 until cols }
+                    PanelPage(pg.getString("id"), pg.getString("name"), rows, cols, buttons)
+                },
+            )
+        }
+    }
+}
+
+/** 端末が送る押下(0x52)。[pressId] は押すたびに増やす番号。 */
+data class ButtonPress(val buttonId: String, val pressId: Long) {
+    /** 項目の並びは PC の ButtonPressMsg と同じ(buttonId → pressId)。 */
+    fun toJson(): ByteArray = jsonOf("buttonId" to buttonId, "pressId" to pressId)
+}
+
+/** 端末が送る押したまま(0x57、hold のボタン)。触れた時と押している間は [down] が真、離す時に偽を 1 回。[pressId] は押下ごとに 1 つ。 */
+data class ButtonHold(val buttonId: String, val pressId: Long, val down: Boolean) {
+    /** 項目の並びは buttonId → pressId → down(docs/protocol.md)。 */
+    fun toJson(): ByteArray = jsonOf("buttonId" to buttonId, "pressId" to pressId, "down" to down)
+}
+
+/**
+ * 端末が送る JSON を、渡した順の項目で書く(PC の record の引数の順。JSONObject の並びは実装次第で、JVM のテストの org.json では
+ * 入れた順にならない)。値が null の項目は書かない。文字は JSONObject.quote で書く(「/」は「\/」になるが、PC は同じ文字として読む)。
+ */
+private fun jsonOf(vararg fields: Pair<String, Any?>): ByteArray = fields.filter { it.second != null }
+    .joinToString(",", "{", "}") { (k, v) -> JSONObject.quote(k) + ":" + if (v is String) JSONObject.quote(v) else v.toString() }
+    .toByteArray(Charsets.UTF_8)
+
+/** PC が返す結果(0x53)。[detail] は exit_code の番号など(文字)。 */
+data class ButtonResult(val pressId: Long, val ok: Boolean, val reason: String?, val detail: String?) {
+    companion object {
+        fun parse(p: ByteArray): ButtonResult = Messages.json(p) {
+            ButtonResult(it.getLong("pressId"), it.getBoolean("ok"), it.optText("reason"), it.optText("detail"))
+        }
+    }
+}
+
+/** ページの切り替え(0x54)。前面のアプリに合わせた物と、[force] が真のボタン(ページへ移る)からの物。 */
+data class ShowPage(val pageId: String, val force: Boolean = false) {
+    companion object {
+        /** force は無い・null・真偽でない値ならどれも偽(PC は null を書かない)。 */
+        fun parse(p: ByteArray): ShowPage = Messages.json(p) { ShowPage(it.getString("pageId"), it.opt("force") == true) }
+    }
+}
+
+/**
+ * ボタンに出す値(0x55。ボタンの ID → 短い文字)。PC は変わった物だけ送る。毎秒届くので甘く読む:
+ * 壊れていると見るのは values が無い・オブジェクトでない時だけ(ProtocolException)。文字でない値はその項目だけ飛ばす。
+ * [states] はボタンの ID → 状態(真 = 点いている。変わった物だけ)。無い・オブジェクトでなければ空(古い PC)、真偽でない値はその項目だけ飛ばす。
+ */
+data class ButtonLive(val values: Map<String, String>, val states: Map<String, Boolean> = emptyMap()) {
+    companion object {
+        fun parse(p: ByteArray): ButtonLive = Messages.json(p) { o ->
+            val vs = o.getJSONObject("values")
+            val values = LinkedHashMap<String, String>()
+            for (id in vs.keys()) (vs.opt(id) as? String)?.let { values[id] = it }
+            val states = LinkedHashMap<String, Boolean>()
+            (o.opt("states") as? JSONObject)?.let { ss -> for (id in ss.keys()) (ss.opt(id) as? Boolean)?.let { states[id] = it } }
+            ButtonLive(values, states)
+        }
+    }
+}
+
+// ---- 再生中の曲(0x58〜0x5A) ----
+
+/**
+ * 再生中の曲(0x58)。[title] が空なら再生の情報が無い(帯を出さない)。[positionMs] は送った時点の位置(端末が playing の間進める)。
+ * [artId] は先に届いた NowPlayingArt の番号(u32)。変わった時だけ届くので甘く読む: 形の違う項目は無いもの、title・artist は空、playing は偽。
+ */
+data class NowPlaying(
+    val title: String, val artist: String, val playing: Boolean,
+    val positionMs: Long? = null, val durationMs: Long? = null, val artId: Long? = null,
+) {
+    companion object {
+        fun parse(p: ByteArray): NowPlaying = Messages.json(p) { o ->
+            NowPlaying(
+                o.opt("title") as? String ?: "", o.opt("artist") as? String ?: "", o.opt("playing") == true,
+                (o.opt("positionMs") as? Number)?.toLong(), (o.opt("durationMs") as? Number)?.toLong(), (o.opt("artId") as? Number)?.toLong(),
+            )
+        }
+    }
+}
+
+/** ジャケットの絵(0x59、バイナリ): `[artId u32 BE][JPEG]`。 */
+object NowPlayingArt {
+    const val HEADER = 4
+
+    /** artId。絵の無い短すぎる物は null(読み飛ばす)。絵は [HEADER] バイト目から。 */
+    fun parse(p: ByteArray): Long? = if (p.size <= HEADER) null else ByteBuffer.wrap(p).int.toLong() and 0xFFFF_FFFFL
+}
+
+/** 再生の操作(0x5A)。[command] は [PLAY_PAUSE]・[NEXT]・[PREV]。 */
+data class MediaCommand(val command: String) {
+    fun toJson(): ByteArray = jsonOf("command" to command)
+
+    companion object {
+        const val PLAY_PAUSE = "playPause"
+        const val NEXT = "next"
+        const val PREV = "prev"
+    }
+}
+
+// ---- ボタンの絵(0x5B) ----
+
+/** ボタンの絵(バイナリ): `[印 8 バイト][PNG]`。 */
+object ButtonArt {
+    const val HEADER = 8
+
+    /** 印(16 進の小文字 16 桁。PanelButton.art と同じ形)。絵の無い短すぎる物は null。絵は [HEADER] バイト目から。 */
+    fun parse(p: ByteArray): String? = if (p.size <= HEADER) null else Hex.of(p.copyOfRange(0, HEADER)).lowercase(Locale.ROOT)
+}
+
+// ---- 端末で打った文(0x86〜0x89) ----
+
+/** 端末で打った文(0x86)。[mode] は [TYPE](前面の入力欄に打つ)か [CLIPBOARD]。[enter] は type の時だけ、真の時だけ書く。 */
+data class TextSend(val sendId: Long, val text: String, val mode: String, val enter: Boolean = false) {
+    /** 項目の並びは PC の TextSendMsg と同じ(sendId → text → mode → enter)。 */
+    fun toJson(): ByteArray = jsonOf("sendId" to sendId, "text" to text, "mode" to mode, "enter" to (true.takeIf { enter && mode == TYPE }))
+
+    companion object {
+        const val TYPE = "type"
+        const val CLIPBOARD = "clipboard"
+    }
+}
+
+data class TextResult(val sendId: Long, val ok: Boolean, val reason: String?) {
+    companion object {
+        fun parse(p: ByteArray): TextResult = Messages.json(p) { TextResult(it.getLong("sendId"), it.getBoolean("ok"), it.optText("reason")) }
+    }
+}
+
+data class ClipboardGet(val requestId: Long) {
+    fun toJson(): ByteArray = jsonOf("requestId" to requestId)
+}
+
+/** PC のクリップボードの文(0x89)。文が無い(絵など)時は ok で text が空。 */
+data class ClipboardText(val requestId: Long, val ok: Boolean, val text: String?, val reason: String?) {
+    companion object {
+        fun parse(p: ByteArray): ClipboardText = Messages.json(p) {
+            ClipboardText(it.getLong("requestId"), it.getBoolean("ok"), it.optText("text"), it.optText("reason"))
+        }
+    }
+}
+
+/** 端末にタブを開かせる(0x56)。[tab] は panel・mixer・dashboard・scan・pad(知らない名前も読み、移る所で捨てる)。 */
+data class ShowTab(val tab: String) {
+    companion object {
+        fun parse(p: ByteArray): ShowTab = Messages.json(p) { ShowTab(it.getString("tab")) }
+    }
+}
+
+/** 任意の文字の項目: 無い・null なら null。 */
+private fun JSONObject.optText(key: String): String? = if (isNull(key)) null else getString(key)
+
+/**
+ * PC 側で今使える機能と、非常停止の状態。[typeText] は端末で打った文を PC に打てる、[typeEnter] はその文に Enter を付けられる、
+ * [clipRead] は PC のクリップボードの文を見られる(どれも PC は真の時だけ書く)。
+ */
+data class Features(
+    val panel: Boolean, val mixer: Boolean, val dashboard: Boolean,
+    val scan: Boolean, val pad: Boolean, val panic: Boolean,
+    val typeText: Boolean = false, val typeEnter: Boolean = false, val clipRead: Boolean = false,
+) {
+    companion object {
+        /**
+         * 6 つの真偽はどれも必須。無い・型が違う → ProtocolException(接続を閉じてつなぎ直す)。
+         * typeText・typeEnter・clipRead は無くてよく、真の時だけ真(古い PC とつないでも口を出さない)。
+         */
+        fun parse(p: ByteArray): Features = Messages.json(p) {
+            Features(
+                it.getBoolean("panel"), it.getBoolean("mixer"), it.getBoolean("dashboard"),
+                it.getBoolean("scan"), it.getBoolean("pad"), it.getBoolean("panic"),
+                it.opt("typeText") == true, it.opt("typeEnter") == true, it.opt("clipRead") == true,
+            )
+        }
+    }
+}
+
+/** PC が断った操作。[forType] は断ったメッセージの type の番号。 */
+data class RejectMsg(val forType: Int, val reason: String) {
+    companion object {
+        fun parse(p: ByteArray): RejectMsg = Messages.json(p) { RejectMsg(it.getInt("forType"), it.getString("reason")) }
+    }
+}
+
+/** タブ。並びはこの順で固定(画面設計書 §4.1)。 */
+enum class Tab { PANEL, MIXER, DASHBOARD, SCAN, PAD }
+
+object Tabs {
+    /** 出すタブ。Features がまだ届いていなければ 1 つも出さない(偽の機能のタブを出さない。FR-2)。 */
+    fun visible(f: Features?): List<Tab> = if (f == null) emptyList() else Tab.entries.filter {
+        when (it) {
+            Tab.PANEL -> f.panel
+            Tab.MIXER -> f.mixer
+            Tab.DASHBOARD -> f.dashboard
+            Tab.SCAN -> f.scan
+            Tab.PAD -> f.pad
+        }
+    }
+
+    /** 選ぶタブ: [last](前回出していた物)が出せるならそれ、無ければダッシュボード、それも無ければパネル、の順に先頭から。 */
+    fun pick(visible: List<Tab>, last: Tab?): Tab? =
+        last?.takeIf { it in visible } ?: Tab.DASHBOARD.takeIf { it in visible } ?: visible.firstOrNull()
+
+    /** ShowTab の名前(panel など、小文字)のタブ。知らない名前と、機能オフで出ていないタブは null(何もしない)。 */
+    fun fromShowTab(name: String, f: Features?): Tab? =
+        Tab.entries.firstOrNull { it.name.lowercase(Locale.ROOT) == name }?.takeIf { it in visible(f) }
+}

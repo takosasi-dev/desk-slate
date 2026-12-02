@@ -7,4 +7,9 @@
     <PackageReference Include="NAudio.Wasapi" />
     <PackageReference Include="System.Diagnostics.PerformanceCounter" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- serve が App と同じ部品で待ち受ける -->
+    <ProjectReference Include="..\DeskSlate.Link\DeskSlate.Link.csproj" />
+    <InternalsVisibleTo Include="DeskSlate.Link.Tests" />
+  </ItemGroup>
 </Project>

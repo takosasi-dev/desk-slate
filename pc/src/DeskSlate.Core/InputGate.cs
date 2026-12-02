@@ -13,6 +13,20 @@ public enum Operation
     ScanClipboard,
     Photo,
     Pad,
+
+    // 動作の種類の追加(2026-11-26、依頼者の「Stream Deck みたいに」)。判定は Core 担当が足す
+    ButtonText,
+    ButtonToggle,
+    ButtonMulti,
+    ButtonPage,
+    ButtonAudio,
+    ButtonApp,
+    ButtonPower,
+
+    // 端末で打った文(2026-11-29)。どれも機能「パッド」。打つは allowKeyActions と入力を送らないアプリ、読むは allowClipboardRead
+    RemoteType,
+    RemoteClipboardSet,
+    RemoteClipboardGet,
 }
 
 public enum GateVerdict
@@ -45,12 +59,16 @@ public static class InputGate
             return GateVerdict.Disabled;
         }
 
-        if (s.Panic)
+        // DeskSlate 自身の動作は非常停止の間も通す(panic のボタンは止める側。openTab は PanelRunner が panic で断る)
+        if (s.Panic && op != Operation.ButtonApp)
         {
             return GateVerdict.Panic;
         }
 
-        if ((op == Operation.ButtonKeys && !s.AllowKeyActions) || (op == Operation.ButtonScript && !s.AllowScriptActions))
+        // 文字を打つはキーと同じ扱い。トグルとマルチは中の動作を PanelRunner がその種類で見直す
+        // 端末で打った文もキーと同じ扱い。クリップボードを読むのは allowClipboardRead、入れるのは読み取りの clipboard と同じく設定なし
+        if ((op is Operation.ButtonKeys or Operation.ButtonText or Operation.RemoteType && !s.AllowKeyActions) || (op == Operation.ButtonScript && !s.AllowScriptActions)
+            || (op == Operation.ButtonPower && !s.AllowPowerActions) || (op == Operation.RemoteClipboardGet && !s.AllowClipboardRead))
         {
             return GateVerdict.Disabled;
         }
@@ -69,16 +87,17 @@ public static class InputGate
 
     private static bool FeatureOn(Operation op, Features f) => op switch
     {
-        Operation.ButtonOpen or Operation.ButtonKeys or Operation.ButtonMedia or Operation.ButtonScript => f.Panel,
+        Operation.ButtonOpen or Operation.ButtonKeys or Operation.ButtonMedia or Operation.ButtonScript or Operation.ButtonText or Operation.ButtonToggle
+            or Operation.ButtonMulti or Operation.ButtonPage or Operation.ButtonAudio or Operation.ButtonApp or Operation.ButtonPower => f.Panel,
         Operation.MixerSet => f.Mixer,
         Operation.ScanType or Operation.ScanClipboard or Operation.Photo => f.Scan,
-        Operation.Pad => f.Pad,
+        Operation.Pad or Operation.RemoteType or Operation.RemoteClipboardSet or Operation.RemoteClipboardGet => f.Pad,
         _ => false,
     };
 
-    // キー・文字・マウスを注入する操作だけが、入力を送らないアプリの対象(FR-3)
+    // キー・文字・マウスを注入する操作だけが、入力を送らないアプリの対象(FR-3)。音量とマイク・電源・クリップボードは注入ではない
     private static bool InjectsInput(Operation op) =>
-        op is Operation.ButtonKeys or Operation.ButtonMedia or Operation.ScanType or Operation.Pad;
+        op is Operation.ButtonKeys or Operation.ButtonMedia or Operation.ButtonText or Operation.ScanType or Operation.Pad or Operation.RemoteType;
 
     // 前面の exe 名が取れないときは、登録が空でも止める側に倒す(D-17)
     private static bool IsBlocked(string? foregroundExe, IReadOnlyList<string> blockedApps) =>

@@ -1,0 +1,110 @@
+// 目玉の 4 機能の例(docs/test-vectors/frames.json に PC 担当が足した物)を、端末の読み書きで通す。
+// ファイルがあれば読み、無ければ飛ばす(link の LinkTest と同じ読み方。テストの作業フォルダは android/app)。
+package io.github.takosasidev.deskslate
+
+import io.github.takosasidev.deskslate.link.FrameCodec
+import io.github.takosasidev.deskslate.link.Hex
+import org.json.JSONArray
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.File
+
+class HeadlineVectorsTest {
+    private val cases: JSONArray by lazy {
+        val file = File("../../docs/test-vectors/frames.json")
+        assumeTrue("frames.json はまだ無い", file.isFile)
+        JSONArray(file.readText())
+    }
+
+    /** その名前の例の type と中身(枠の書き方も同じバイトになることを確かめる)。 */
+    private fun frame(name: String, type: Int): ByteArray {
+        for (i in 0 until cases.length()) {
+            val c = cases.getJSONObject(i)
+            if (c.getString("name") != name) continue
+            val encoded = Hex.parse(c.getString("encodedHex"))
+            val f = FrameCodec.read(ByteArrayInputStream(encoded))!!
+            assertEquals(name, type, f.type)
+            assertArrayEquals(name, Hex.parse(c.getString("payloadHex")), f.payload)
+            assertArrayEquals(name, encoded, FrameCodec.encode(f.type, f.payload))
+            return f.payload
+        }
+        throw AssertionError("no vector $name")
+    }
+
+    @Test
+    fun featuresWithTextPorts() {
+        assertEquals(
+            Features(true, true, true, true, true, false, typeText = true, typeEnter = true, clipRead = true),
+            Features.parse(frame("features_type_text", DsType.FEATURES)),
+        )
+        // 前からある例(新しい項目が無い)は偽
+        val old = Features.parse(frame("features", DsType.FEATURES))
+        assertFalse(old.typeText || old.typeEnter || old.clipRead)
+    }
+
+    @Test
+    fun panelLayoutOnLookAndArt() {
+        val l = PanelLayout.parse(frame("panel_layout_on_art", DsType.PANEL_LAYOUT))
+        assertEquals(
+            PanelButton("b-mute", 0, 0, "消音する", "blue", "volumeUp", onLabel = "消音中", onColor = "red", onIcon = "mute"),
+            l.button("b-mute"),
+        )
+        // 絵のボタンは記号を持たず、印だけ
+        assertEquals(PanelButton("b-app", 0, 1, "メモ帳", "gray", null, art = "0123456789abcdef"), l.button("b-app"))
+        assertEquals(ButtonFace("消音中", "red", "mute", true), buttonFace(l.button("b-mute")!!, true))
+    }
+
+    @Test
+    fun buttonLiveStates() {
+        val b = ButtonLive.parse(frame("button_live_states", DsType.BUTTON_LIVE))
+        assertEquals(mapOf("b-song" to "Sample Song"), b.values)
+        assertEquals(mapOf("b-song" to true, "b-app" to false), b.states)
+        assertEquals(setOf("b-song"), LiveStates.merge(setOf("b-app"), b.states))
+    }
+
+    @Test
+    fun nowPlaying() {
+        assertEquals(
+            NowPlaying("Sample Song", "Sample Artist", true, 30_000, 180_000, 1),
+            NowPlaying.parse(frame("now_playing", DsType.NOW_PLAYING)),
+        )
+        val empty = NowPlaying.parse(frame("now_playing_empty", DsType.NOW_PLAYING))
+        assertEquals(NowPlaying("", "", false), empty)
+        assertFalse(NowPlayingClock.showBand(empty, true))
+    }
+
+    @Test
+    fun nowPlayingArtAndButtonArt() {
+        val art = frame("now_playing_art", DsType.NOW_PLAYING_ART)
+        assertEquals(1L, NowPlayingArt.parse(art))
+        assertEquals(0xFF.toByte(), art[NowPlayingArt.HEADER]) // JPEG の頭
+        val b = frame("button_art", DsType.BUTTON_ART)
+        assertEquals("0123456789abcdef", ButtonArt.parse(b))
+        assertEquals(0x89.toByte(), b[ButtonArt.HEADER]) // PNG の頭
+    }
+
+    @Test
+    fun mediaCommandAndReject() {
+        assertArrayEquals(frame("media_command", DsType.MEDIA_COMMAND), MediaCommand(MediaCommand.NEXT).toJson())
+        assertEquals(RejectMsg(DsType.MEDIA_COMMAND, "panic"), RejectMsg.parse(frame("reject_media_command_panic", DsType.REJECT)))
+    }
+
+    @Test
+    fun textSendWritesTheSameBytes() {
+        assertArrayEquals(frame("text_send_type_enter", DsType.TEXT_SEND), TextSend(1, "こんにちは", TextSend.TYPE, enter = true).toJson())
+        assertArrayEquals(frame("text_send_clipboard_no_enter", DsType.TEXT_SEND), TextSend(2, "abc", TextSend.CLIPBOARD).toJson())
+    }
+
+    @Test
+    fun textResultAndClipboard() {
+        assertEquals(TextResult(1, true, null), TextResult.parse(frame("text_result_ok", DsType.TEXT_RESULT)))
+        assertEquals(TextResult(3, false, "disabled"), TextResult.parse(frame("text_result_disabled", DsType.TEXT_RESULT)))
+        assertArrayEquals(frame("clipboard_get", DsType.CLIPBOARD_GET), ClipboardGet(5).toJson())
+        assertEquals(ClipboardText(5, true, "Sample clipboard text", null), ClipboardText.parse(frame("clipboard_text", DsType.CLIPBOARD_TEXT)))
+        assertEquals(ClipboardText(6, false, null, "not_found"), ClipboardText.parse(frame("clipboard_text_not_found", DsType.CLIPBOARD_TEXT)))
+    }
+}

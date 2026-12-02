@@ -1,5 +1,5 @@
-// DeskSlate.Probe の入口。Phase 0 の実測用で、引数で 5 つの確認(audio / metrics / foreground / keys / pipe)を選ぶ。
-// 出力は仕様書 §8.1 に貼る。製品の本体(DeskSlate.App)からは参照しない。
+// DeskSlate.Probe の入口。Phase 0 の実測用の 5 つの確認(audio / metrics / foreground / keys / pipe)と、窓を出さない受け口(serve)を引数で選ぶ。
+// 実測の出力は仕様書 §8.1 に貼る。製品の本体(DeskSlate.App)からは参照しない。
 using DeskSlate.Probe;
 
 return args.FirstOrDefault() switch
@@ -9,6 +9,7 @@ return args.FirstOrDefault() switch
     "foreground" => ForegroundProbe.Run(),
     "keys" => KeysProbe.Run(),
     "pipe" => PipeProbe.Run(),
+    "serve" => ServeCommand.Run(args[1..]),
     _ => Usage(),
 };
 
@@ -22,6 +23,17 @@ static int Usage()
           foreground                  30 秒の間、前面の切り替わりを exe 名と一緒に出す
           keys                        5 秒後に、前面のウィンドウへ 0-9 と ABC-123 を打つ(確認あり)
           pipe                        自分の SID だけに許した名前付きパイプを作れるかを試す
+          serve [--port N] [--pair] [--foreground <exe名>] [--sample-panel] [--sample-dashboard] [--sensors] [--quake-file <ファイル>]
+                                      127.0.0.1 だけで待ち、端末とのやり取りを 1 行ずつ出す(注入も実行もしない。動作は RUN の 1 行だけ)
+                                      --sample-panel: パネルが空なら見本のパネル(2 ページ)と承認した sample.ps1 を入れる
+                                      --sample-dashboard: ダッシュボードと監視が空なら見本のページ(10 タイル)と監視 2 つを入れる
+                                      --sensors: 偽の SensorHost が 2 秒ごとに cpuTemp 52.0 を出す(無ければ「起動していません」)
+                                      --quake-file: JSON の行を P2P地震情報の報として流す(本物にはつながない。無ければ「受信できていません」)
+                                      標準入力: p = 非常停止、f <機能> = 機能の切り替え、k = キーの動作、s = スクリプトの動作、
+                                                w <exe|-> = 前面のアプリ、b <exe> = 入力を送らないアプリ、e = sample.ps1 を書き換える、
+                                                a = 偽の音(chrome.exe)を出す・止める、m <clipboard|type> = 読み取りの渡し方、
+                                                r = スリープからの復帰の扱い、q = 終わる
+                                      音量・クリップボード・基本の値・監視は偽(RUN の 1 行だけ)。写真は DESKSLATE_DATA_DIR\photos に保存する
         """);
     return 2;
 }

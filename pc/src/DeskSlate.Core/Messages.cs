@@ -1,8 +1,10 @@
 // 端末と PC の間のメッセージの番号・理由の文字・中身の型(仕様書 §9.3 のうち DeskSlate が足す分)。
 // 枠は FrameCodec.cs、接続・ペアリングのメッセージ(0x01〜0x40)の中身は LinkMessages.cs。PhotoChunk と PadInput はバイナリなので、ここに型が無い。
 // 仮決め: pressId と scanId は数(JSON の number)、detail は文字、at と since は ISO 8601 の文字。仕様書に型の指定が無い。
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Unicode;
 
 namespace DeskSlate.Core;
 
@@ -27,6 +29,15 @@ public enum MessageType : byte
     ButtonPress = 0x52,
     ButtonResult = 0x53,
     ShowPage = 0x54,
+    ButtonLive = 0x55,
+    ShowTab = 0x56,
+    ButtonHold = 0x57,
+
+    // 目玉の 4 機能(2026-11-29)。古い相手は知らない番号を読み飛ばす
+    NowPlaying = 0x58,
+    NowPlayingArt = 0x59,
+    MediaCommand = 0x5A,
+    ButtonArt = 0x5B,
     MixerState = 0x60,
     MixerSet = 0x61,
     DashLayout = 0x70,
@@ -38,6 +49,10 @@ public enum MessageType : byte
     PhotoChunk = 0x83,
     PhotoEnd = 0x84,
     PhotoResult = 0x85,
+    TextSend = 0x86,
+    TextResult = 0x87,
+    ClipboardGet = 0x88,
+    ClipboardText = 0x89,
     PadInput = 0x90,
     PadResult = 0x91,
 }
@@ -65,10 +80,20 @@ public static class Reasons
 
 public sealed record RejectMsg(int ForType, string Reason);
 
-public sealed record FeaturesMsg(bool Panel, bool Mixer, bool Dashboard, bool Scan, bool Pad, bool Panic);
+/// <param name="TypeText">端末で打った文を PC に入れられる(機能「パッド」がオンで、キーの動作を許している)。真の時だけ書く。</param>
+/// <param name="TypeEnter">その文に Enter(改行)を付けられる(allowRemoteEnter)。真の時だけ書く。</param>
+/// <param name="ClipRead">PC のクリップボードの文を端末で見られる(allowClipboardRead)。真の時だけ書く。</param>
+public sealed record FeaturesMsg(bool Panel, bool Mixer, bool Dashboard, bool Scan, bool Pad, bool Panic,
+    bool? TypeText = null, bool? TypeEnter = null, bool? ClipRead = null);
 
 // 端末へ送るのは見た目だけ。動作の種類と中身は載せない(D-12・INV-4)
-public sealed record PanelButton(string Id, int Row, int Col, string Label, string Color, string? Icon = null);
+/// <param name="Hold">押している間だけ押すキーのボタン。真の時だけ書く(偽は null。古い端末と同じ形のまま)。</param>
+/// <param name="OnLabel">状態(ButtonLive の states)が真の間のラベル。無ければ Label のまま。</param>
+/// <param name="OnColor">状態が真の間の色。無ければ Color のまま(端末は枠を点けるだけ)。</param>
+/// <param name="OnIcon">状態が真の間の記号。無ければ Icon のまま。</param>
+/// <param name="Art">ボタンの絵(ButtonArt で送る PNG)の印。16 桁の 16 進。ある間は記号の代わりに絵を出す。exe の場所は載せない。</param>
+public sealed record PanelButton(string Id, int Row, int Col, string Label, string Color, string? Icon = null, bool? Hold = null,
+    string? OnLabel = null, string? OnColor = null, string? OnIcon = null, string? Art = null);
 
 public sealed record PanelPage(string Id, string Name, int Rows, int Cols, IReadOnlyList<PanelButton> Buttons);
 
@@ -78,13 +103,44 @@ public sealed record ButtonPressMsg(string ButtonId, long PressId);
 
 public sealed record ButtonResultMsg(long PressId, bool Ok, string? Reason = null, string? Detail = null);
 
-public sealed record ShowPageMsg(string PageId);
+/// <summary>押している間だけ押すキーのボタン(0x57、端末 → PC)。押している間は同じ pressId の down=true を 400 ms ごとに送り直し、離したら down=false を 1 回。</summary>
+public sealed record ButtonHoldMsg(string ButtonId, long PressId, bool Down);
+
+/// <param name="Force">真ならボタン(ページへ移る)からの物で、端末の「自動で切り替える」がオフでも移る。</param>
+public sealed record ShowPageMsg(string PageId, bool? Force = null);
+
+/// <summary>ボタンの上に出す値(0x55。ボタンの ID → 短い文字)。値のあるボタンだけ載せる。</summary>
+/// <param name="States">ボタンの ID → 状態(真 = 点いている: ミュート中・監視が異常・アプリが動いている・再生中)。変わったボタンだけ。状態を出すのをやめたボタンには偽。無ければ書かない。</param>
+public sealed record ButtonLiveMsg(IReadOnlyDictionary<string, string> Values, IReadOnlyDictionary<string, bool>? States = null);
+
+/// <summary>再生中の曲(0x58、PC → 端末)。変わった時だけ送る。何も再生の情報が無い時は title が空の文字。</summary>
+/// <param name="PositionMs">送った時点の位置。端末は playing の間、自分の時計で進める。</param>
+/// <param name="ArtId">ジャケットの絵(NowPlayingArt で先に送った物)の番号。絵が無ければ書かない。</param>
+public sealed record NowPlayingMsg(string Title, string Artist, bool Playing, long? PositionMs = null, long? DurationMs = null, uint? ArtId = null);
+
+/// <summary>再生の操作(0x5A、端末 → PC)。Command は playPause・next・prev。門番は ButtonMedia と同じ。結果は返さない(NowPlaying が変わる)。</summary>
+public sealed record MediaCommandMsg(string Command);
+
+/// <summary>端末で打った文(0x86、端末 → PC)。Mode は type(前面の入力欄に打つ)か clipboard(PC のクリップボードに入れる)。Enter は type の時だけ見る。</summary>
+public sealed record TextSendMsg(long SendId, string Text, string Mode, bool Enter = false);
+
+public sealed record TextResultMsg(long SendId, bool Ok, string? Reason = null);
+
+/// <summary>PC のクリップボードの文を求める(0x88、端末 → PC)。端末のボタンを押した時だけ送る。</summary>
+public sealed record ClipboardGetMsg(long RequestId);
+
+/// <summary>0x89、PC → 端末。文が無い(絵など)時は ok = 真で text = ""。</summary>
+public sealed record ClipboardTextMsg(long RequestId, bool Ok, string? Text = null, string? Reason = null);
+
+/// <summary>端末にタブを開かせる(0x56。Tab は panel・mixer・dashboard・scan・pad)。</summary>
+public sealed record ShowTabMsg(string Tab);
 
 public sealed record MixerMaster(int Volume, bool Muted);
 
 public sealed record MixerRow(string Key, string Name, int Volume, bool Muted, bool Active);
 
-public sealed record MixerStateMsg(MixerMaster Master, IReadOnlyList<MixerRow> Rows);
+/// <param name="NoDevice">既定の再生デバイスが無い(rows は空。端末は「再生デバイスがありません」。契約で足した)。</param>
+public sealed record MixerStateMsg(MixerMaster Master, IReadOnlyList<MixerRow> Rows, bool NoDevice = false);
 
 public sealed record MixerSetMsg(string Key, int? Volume = null, bool? Muted = null);
 
@@ -121,6 +177,7 @@ public static class MessageJson
         // 端末からの入口なので、必須の項目が無い JSON と、null を入れてきた JSON を読まずに断る
         RespectRequiredConstructorParameters = true,
         RespectNullableAnnotations = true,
+        Encoder = JavaScriptEncoder.Create(UnicodeRanges.All), // ラベルとページの名前の日本語を \u にしない(PanelLayout)
     };
 
     public static byte[] Serialize<T>(T message) => JsonSerializer.SerializeToUtf8Bytes(message, Options);

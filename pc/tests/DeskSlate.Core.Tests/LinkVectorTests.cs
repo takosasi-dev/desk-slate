@@ -52,13 +52,98 @@ public class VectorTests
             MessageType.Notice => Messages.ToJson(Messages.FromJson<NoticeMsg>(payload)),
             MessageType.Ping => Messages.Ping(Messages.ParsePing(payload)),
             MessageType.Pong => PongAgain(payload),
-            _ => null, // 知らない type は枠だけ
+            MessageType.Features => MessageJson.Serialize(MessageJson.Deserialize<FeaturesMsg>(payload)),
+            MessageType.Reject => MessageJson.Serialize(MessageJson.Deserialize<RejectMsg>(payload)),
+            MessageType.PanelLayout => MessageJson.Serialize(MessageJson.Deserialize<PanelLayoutMsg>(payload)),
+            MessageType.ButtonPress => MessageJson.Serialize(MessageJson.Deserialize<ButtonPressMsg>(payload)),
+            MessageType.ButtonResult => MessageJson.Serialize(MessageJson.Deserialize<ButtonResultMsg>(payload)),
+            MessageType.ShowPage => MessageJson.Serialize(MessageJson.Deserialize<ShowPageMsg>(payload)),
+            MessageType.ButtonLive => MessageJson.Serialize(MessageJson.Deserialize<ButtonLiveMsg>(payload)),
+            MessageType.ShowTab => MessageJson.Serialize(MessageJson.Deserialize<ShowTabMsg>(payload)),
+            MessageType.MixerState => MessageJson.Serialize(MessageJson.Deserialize<MixerStateMsg>(payload)),
+            MessageType.MixerSet => MessageJson.Serialize(MessageJson.Deserialize<MixerSetMsg>(payload)),
+            MessageType.ScanText => MessageJson.Serialize(MessageJson.Deserialize<ScanTextMsg>(payload)),
+            MessageType.ScanResult => MessageJson.Serialize(MessageJson.Deserialize<ScanResultMsg>(payload)),
+            MessageType.PhotoBegin => MessageJson.Serialize(MessageJson.Deserialize<PhotoBeginMsg>(payload)),
+            MessageType.PhotoResult => MessageJson.Serialize(MessageJson.Deserialize<PhotoResultMsg>(payload)),
+            MessageType.NowPlaying => MessageJson.Serialize(MessageJson.Deserialize<NowPlayingMsg>(payload)),
+            MessageType.MediaCommand => MessageJson.Serialize(MessageJson.Deserialize<MediaCommandMsg>(payload)),
+            MessageType.TextResult => MessageJson.Serialize(MessageJson.Deserialize<TextResultMsg>(payload)),
+            MessageType.ClipboardGet => MessageJson.Serialize(MessageJson.Deserialize<ClipboardGetMsg>(payload)),
+            MessageType.ClipboardText => MessageJson.Serialize(MessageJson.Deserialize<ClipboardTextMsg>(payload)),
+            _ => null, // 知らない type とバイナリ(NowPlayingArt・ButtonArt)は枠だけ。TextSend は enter を省いてよいので下の別のテスト
         };
         if (again is not null)
         {
             Assert.Equal(Encoding.UTF8.GetString(payload), Encoding.UTF8.GetString(again));
             Assert.Equal(payload, again);
         }
+
+        if ((MessageType)type == MessageType.PadInput)
+        {
+            Assert.NotNull(PadEvent.Parse(payload)); // バイナリなので読めることだけ
+        }
+    }
+
+    [Fact]
+    public void frames_は目玉の_4_機能の例を持ち_PC_の型で読める()
+    {
+        var all = Load("frames.json").EnumerateArray().Where(e => e.TryGetProperty("payloadHex", out _)).ToDictionary(e => e.GetProperty("name").GetString()!);
+        byte[] P(string name) => Hex(all[name], "payloadHex");
+
+        Assert.Equal(new FeaturesMsg(true, true, true, true, true, false, true, true, true), MessageJson.Deserialize<FeaturesMsg>(P("features_type_text")));
+        Assert.Null(MessageJson.Deserialize<FeaturesMsg>(P("features")).TypeText); // 古い形は無い = 偽
+        var buttons = MessageJson.Deserialize<PanelLayoutMsg>(P("panel_layout_on_art")).Pages[0].Buttons;
+        Assert.Equal(("消音中", "red", "mute"), (buttons[0].OnLabel, buttons[0].OnColor, buttons[0].OnIcon));
+        Assert.Equal(("0123456789abcdef", null), (buttons[1].Art, buttons[1].Icon));
+        Assert.Equal(new Dictionary<string, bool> { ["b-song"] = true, ["b-app"] = false }, MessageJson.Deserialize<ButtonLiveMsg>(P("button_live_states")).States);
+        Assert.Null(MessageJson.Deserialize<ButtonLiveMsg>(Hex(all["button_live"], "payloadHex")).States);
+        Assert.Equal(1u, MessageJson.Deserialize<NowPlayingMsg>(P("now_playing")).ArtId);
+        Assert.Equal(NowPlayingTracker.Empty, MessageJson.Deserialize<NowPlayingMsg>(P("now_playing_empty")));
+        Assert.Equal(1u, BinaryPrimitives.ReadUInt32BigEndian(P("now_playing_art")));
+        Assert.Equal("0123456789abcdef", Convert.ToHexStringLower(P("button_art")[..8]));
+        Assert.Equal(new TextSendMsg(1, "こんにちは", "type", true), MessageJson.Deserialize<TextSendMsg>(P("text_send_type_enter")));
+        Assert.Equal(new TextSendMsg(2, "abc", "clipboard"), MessageJson.Deserialize<TextSendMsg>(P("text_send_clipboard_no_enter"))); // enter は省いてよい
+        Assert.Equal(new RejectMsg(0x5A, Reasons.Panic), MessageJson.Deserialize<RejectMsg>(P("reject_media_command_panic")));
+        Assert.Equal(new ClipboardTextMsg(6, false, Reason: Reasons.NotFound), MessageJson.Deserialize<ClipboardTextMsg>(P("clipboard_text_not_found")));
+        Assert.Equal((int)MessageType.ClipboardText, all["clipboard_text"].GetProperty("type").GetInt32());
+    }
+
+    [Fact]
+    public void frames_はパネルの_4_つの枠の例を持つ()
+    {
+        var types = Load("frames.json").EnumerateArray().Where(e => e.TryGetProperty("type", out _)).Select(e => (MessageType)e.GetProperty("type").GetInt32()).ToHashSet();
+        Assert.Superset(new HashSet<MessageType> { MessageType.PanelLayout, MessageType.ButtonPress, MessageType.ButtonResult, MessageType.ShowPage }, types);
+    }
+
+    [Fact]
+    public void frames_は_ButtonLive_ShowTab_ShowPage_force_の例を持ち_空の値は消す印()
+    {
+        var all = Load("frames.json").EnumerateArray().Where(e => e.TryGetProperty("payloadHex", out _)).ToDictionary(e => e.GetProperty("name").GetString()!);
+        Assert.Equal(new ShowPageMsg("p2", true), MessageJson.Deserialize<ShowPageMsg>(Hex(all["show_page_force"], "payloadHex")));
+        Assert.Null(MessageJson.Deserialize<ShowPageMsg>(Hex(all["show_page"], "payloadHex")).Force); // 前からの形は force を持たない
+        Assert.Equal("mixer", MessageJson.Deserialize<ShowTabMsg>(Hex(all["show_tab"], "payloadHex")).Tab);
+        var live = MessageJson.Deserialize<ButtonLiveMsg>(Hex(all["button_live"], "payloadHex")).Values;
+        Assert.Equal("", live["b-old"]);
+        Assert.Equal("37%", live["b-cpu"]);
+        Assert.Equal((int)MessageType.ButtonLive, all["button_live"].GetProperty("type").GetInt32());
+        Assert.Equal((int)MessageType.ShowTab, all["show_tab"].GetProperty("type").GetInt32());
+    }
+
+    [Fact]
+    public void frames_はミキサー_読み取り_写真_パッドの例を持ち_パッドは_5_種()
+    {
+        var all = Load("frames.json").EnumerateArray().Where(e => e.TryGetProperty("type", out _)).ToList();
+        var types = all.Select(e => (MessageType)e.GetProperty("type").GetInt32()).ToHashSet();
+        Assert.Superset(new HashSet<MessageType>
+        {
+            MessageType.MixerState, MessageType.MixerSet, MessageType.ScanText, MessageType.ScanResult,
+            MessageType.PhotoBegin, MessageType.PhotoResult, MessageType.PadInput,
+        }, types);
+        var pads = all.Where(e => e.GetProperty("type").GetInt32() == (int)MessageType.PadInput).Select(e => PadEvent.Parse(Hex(e, "payloadHex"))!).ToList();
+        Assert.Equal(
+            [new PadEvent.Move(10, -4), new PadEvent.Scroll(0, 40), new PadEvent.Button(1, true), new PadEvent.Click(2), new PadEvent.NumpadKey("Num7")],
+            pads);
     }
 
     private static byte[] PongAgain(byte[] p)

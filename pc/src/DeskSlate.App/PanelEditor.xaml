@@ -1,0 +1,723 @@
+<UserControl x:Class="DeskSlate.App.PanelEditor"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:DeskSlate.App"
+             x:Name="Root">
+    <!-- P3 パネルの編集(画面設計書 §3.3): 上にページの選びと行と列、左に盤(グリッド)、右に選んだボタンの欄、下にページの切り替えの決まりと書き出し・読み込み。
+         盤のボタンは機材のキーのように厚みを付け、色 8 つは面(暗い)と縁(明るい)の組で出す。空のマスは点線で、乗ると + が出る -->
+    <UserControl.Resources>
+        <!-- 盤の 1 マス(Button)。DataContext は PanelCell。BorderBrush は引いて落とす先の印(普段は透明) -->
+        <Style x:Key="CellButton" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="AllowDrop" Value="True" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid Margin="4" Height="66" Background="Transparent">
+                            <!-- 空のマス -->
+                            <Grid x:Name="Slot">
+                                <Rectangle x:Name="SlotLine" RadiusX="8" RadiusY="8" Stroke="{DynamicResource LineBrush}" StrokeThickness="1.5" StrokeDashArray="2.5 2.5" />
+                                <TextBlock x:Name="Plus" Style="{StaticResource Icon}" FontSize="14" Text="{x:Static local:Glyphs.Add}" HorizontalAlignment="Center"
+                                           Foreground="{DynamicResource AccentBrush}" Opacity="0" />
+                            </Grid>
+                            <!-- ボタン: 影・面・上の色の帯・記号・ラベル・種類の小さな印・承認が要る印 -->
+                            <Grid x:Name="Tile" Visibility="Collapsed">
+                                <Border x:Name="Shadow" CornerRadius="8" Margin="0,3,0,-3" Background="{DynamicResource EdgeShadowBrush}" />
+                                <Border x:Name="Face" CornerRadius="8" BorderThickness="1" Background="{Binding Face}" BorderBrush="{Binding Edge}" SnapsToDevicePixels="True">
+                                    <Grid>
+                                        <Border Height="3" VerticalAlignment="Top" Margin="10,-1,10,0" CornerRadius="0,0,2,2" Background="{Binding Ink}" />
+                                        <StackPanel VerticalAlignment="Center" Margin="6,6,6,4">
+                                            <TextBlock x:Name="IconText" Style="{StaticResource Icon}" FontSize="18" Text="{Binding Glyph}" Foreground="{Binding Ink}" HorizontalAlignment="Center" />
+                                            <!-- 記号 exe: アプリのアイコンの絵(PNG。取れなければ出さない) -->
+                                            <Image x:Name="ArtImage" Source="{Binding Art}" Width="22" Height="22" HorizontalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality" />
+                                            <TextBlock Text="{Binding Label}" FontSize="12" TextTrimming="CharacterEllipsis" HorizontalAlignment="Center" Margin="0,4,0,0"
+                                                       Foreground="{DynamicResource TextBrush}" />
+                                        </StackPanel>
+                                        <TextBlock Style="{StaticResource Icon}" FontSize="9" Text="{Binding KindGlyph}" Foreground="{DynamicResource TextMutedBrush}"
+                                                   HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,6,5" Opacity="0.75" />
+                                        <Border x:Name="Warn" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="5,6,0,0" Width="14" Height="14"
+                                                CornerRadius="7" Background="{DynamicResource WarningSoftBrush}" BorderBrush="{DynamicResource WarningBrush}" BorderThickness="1">
+                                            <TextBlock Text="!" FontSize="9" FontWeight="Bold" Foreground="{DynamicResource WarningBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                                <Rectangle x:Name="Ring" Margin="-3" RadiusX="10" RadiusY="10" Stroke="{DynamicResource AccentBrush}" StrokeThickness="2" Visibility="Hidden" />
+                            </Grid>
+                            <!-- 引いて落とす先 -->
+                            <Rectangle Margin="-2" RadiusX="10" RadiusY="10" Stroke="{TemplateBinding BorderBrush}" StrokeThickness="2" StrokeDashArray="3 2" IsHitTestVisible="False" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <DataTrigger Binding="{Binding IsEmpty}" Value="False">
+                                <Setter TargetName="Slot" Property="Visibility" Value="Collapsed" />
+                                <Setter TargetName="Tile" Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Glyph}" Value="{x:Null}">
+                                <Setter TargetName="IconText" Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Art}" Value="{x:Null}">
+                                <Setter TargetName="ArtImage" Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Selected}" Value="True">
+                                <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding NeedsApproval}" Value="True">
+                                <Setter TargetName="Warn" Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Plus" Property="Opacity" Value="1" />
+                                <Setter TargetName="SlotLine" Property="Stroke" Value="{DynamicResource AccentLineBrush}" />
+                                <Setter TargetName="SlotLine" Property="Fill" Value="{DynamicResource SurfaceBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Face" Property="Margin" Value="0,2,0,-2" />
+                                <Setter TargetName="Shadow" Property="Margin" Value="0,2,0,-2" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- マルチアクションのステップの 1 行(選ぶと差し色の縁)。DataContext は MultiRow -->
+        <Style x:Key="StepRow" TargetType="RadioButton">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Margin" Value="0,0,0,4" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Bd" CornerRadius="6" BorderThickness="1" Padding="8,6" Background="{DynamicResource SurfaceAltBrush}" BorderBrush="{DynamicResource LineBrush}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource LineHoverBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- 区切りの細い線 -->
+        <Style x:Key="Rule" TargetType="Border">
+            <Setter Property="Height" Value="1" />
+            <Setter Property="Background" Value="{DynamicResource LineBrush}" />
+            <Setter Property="Margin" Value="0,14,0,14" />
+        </Style>
+    </UserControl.Resources>
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="28,22,28,4">
+            <TextBlock Style="{StaticResource PageTitle}" Text="{local:Str Nav_Panel}" />
+            <TextBlock Style="{StaticResource NoteText}" Text="{local:Str Panel_Sub}" Margin="0,4,0,16" />
+
+            <!-- ページが 1 つも無い -->
+            <Border x:Name="NoPagesPanel" Style="{StaticResource Card}" Padding="24,22" Margin="0,0,0,24" Visibility="Collapsed">
+                <DockPanel>
+                    <Canvas DockPanel.Dock="Left" Width="110" Height="70" Margin="0,0,22,0" VerticalAlignment="Center">
+                        <Rectangle Canvas.Left="2" Canvas.Top="2" Width="104" Height="66" RadiusX="8" RadiusY="8" Stroke="{DynamicResource LineHoverBrush}" StrokeThickness="2" />
+                        <Rectangle Canvas.Left="12" Canvas.Top="12" Width="22" Height="20" RadiusX="4" RadiusY="4" Fill="{DynamicResource AccentLineBrush}" />
+                        <Rectangle Canvas.Left="43" Canvas.Top="12" Width="22" Height="20" RadiusX="4" RadiusY="4" Stroke="{DynamicResource LineHoverBrush}" StrokeThickness="1.5" StrokeDashArray="2 2" />
+                        <Rectangle Canvas.Left="74" Canvas.Top="12" Width="22" Height="20" RadiusX="4" RadiusY="4" Stroke="{DynamicResource LineHoverBrush}" StrokeThickness="1.5" StrokeDashArray="2 2" />
+                        <Rectangle Canvas.Left="12" Canvas.Top="38" Width="22" Height="20" RadiusX="4" RadiusY="4" Stroke="{DynamicResource LineHoverBrush}" StrokeThickness="1.5" StrokeDashArray="2 2" />
+                        <Rectangle Canvas.Left="43" Canvas.Top="38" Width="22" Height="20" RadiusX="4" RadiusY="4" Stroke="{DynamicResource LineHoverBrush}" StrokeThickness="1.5" StrokeDashArray="2 2" />
+                        <Rectangle Canvas.Left="74" Canvas.Top="38" Width="22" Height="20" RadiusX="4" RadiusY="4" Stroke="{DynamicResource LineHoverBrush}" StrokeThickness="1.5" StrokeDashArray="2 2" />
+                    </Canvas>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="{local:Str Panel_NoPages}" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap" />
+                        <TextBlock Text="{local:Str Panel_NoPagesHint}" Style="{StaticResource NoteText}" Margin="0,4,0,12" />
+                        <StackPanel Orientation="Horizontal">
+                            <Button Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left" Click="OnAddPage">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Style="{StaticResource Icon}" FontSize="12" Text="{x:Static local:Glyphs.Add}" Margin="0,1,8,0" />
+                                    <TextBlock Text="{local:Str Panel_AddPage}" />
+                                </StackPanel>
+                            </Button>
+                            <ComboBox x:Name="EmptyTemplateBox" Width="170" Margin="10,0,0,0" VerticalAlignment="Center" ToolTip="{local:Str Panel_FromTemplate}"
+                                      AutomationProperties.Name="{local:Str Panel_FromTemplate}" SelectionChanged="OnTemplatePicked" />
+                        </StackPanel>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <StackPanel x:Name="PageArea">
+                <!-- ページの選び・足す・名前を変える・消す / 行と列 -->
+                <!-- 狭いと行と列が次の行へ回る -->
+                <Border Style="{StaticResource Card}" Padding="14,4,14,10" Margin="0,0,0,8">
+                    <WrapPanel>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,6,28,0">
+                            <TextBlock Text="{local:Str Panel_Page}" Style="{StaticResource MutedText}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                            <ComboBox x:Name="PageBox" Width="190" DisplayMemberPath="Name" SelectionChanged="OnPageChanged" />
+                            <Button x:Name="AddPageButton" Style="{StaticResource ToolButton}" Content="{x:Static local:Glyphs.Add}" ToolTip="{local:Str Panel_AddPage}"
+                                    Margin="8,0,0,0" Click="OnAddPage" />
+                            <!-- ひな形からページを足す(選ぶと足して、先頭の「ひな形から足す」に戻る) -->
+                            <ComboBox x:Name="TemplateBox" Width="150" Margin="8,0,0,0" ToolTip="{local:Str Panel_FromTemplate}"
+                                      AutomationProperties.Name="{local:Str Panel_FromTemplate}" SelectionChanged="OnTemplatePicked" />
+                            <Button x:Name="RenamePageButton" Style="{StaticResource CompactButton}" Margin="8,0,0,0" Click="OnRenamePage">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Style="{StaticResource Icon}" FontSize="12" Text="{x:Static local:Glyphs.Rename}" Margin="0,1,6,0" />
+                                    <TextBlock Text="{local:Str Panel_Rename}" />
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="DeletePageButton" Style="{StaticResource CompactButton}" Margin="6,0,0,0" Click="OnDeletePage">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Style="{StaticResource Icon}" FontSize="12" Text="{x:Static local:Glyphs.Delete}" Margin="0,1,6,0" />
+                                    <TextBlock Text="{local:Str Panel_DeletePage}" />
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,6,0,0">
+                            <TextBlock Text="{local:Str Panel_Rows}" Style="{StaticResource MutedText}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <ComboBox x:Name="RowsBox" Width="64" FontFamily="{DynamicResource MonoFont}" SelectionChanged="OnSizeChanged" />
+                            <TextBlock Text="{local:Str Panel_Cols}" Style="{StaticResource MutedText}" VerticalAlignment="Center" Margin="16,0,8,0" />
+                            <ComboBox x:Name="ColsBox" Width="64" FontFamily="{DynamicResource MonoFont}" SelectionChanged="OnSizeChanged" />
+                        </StackPanel>
+                    </WrapPanel>
+                </Border>
+                <!-- 行と列を減らせない・ページが多すぎる -->
+                <DockPanel x:Name="PageMessage" Margin="4,4,0,6" Visibility="Collapsed">
+                    <TextBlock DockPanel.Dock="Left" Style="{StaticResource Icon}" FontSize="12" Text="{x:Static local:Glyphs.Warning}" Foreground="{DynamicResource WarningBrush}" Margin="0,1,8,0" VerticalAlignment="Top" />
+                    <TextBlock x:Name="PageMessageText" Style="{StaticResource NoteText}" Foreground="{DynamicResource WarningBrush}" />
+                </DockPanel>
+
+                <!-- 広いときは 盤 | 欄、狭いときは欄を盤の下へ(UseNarrow) -->
+                <Grid x:Name="MainGrid" Margin="0,10,0,24">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="16" />
+                        <ColumnDefinition Width="320" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <!-- 盤: くぼみの中にマスを並べる(端末と同じ行と列) -->
+                    <StackPanel>
+                        <Border Background="{DynamicResource WellBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1,2,1,1" CornerRadius="10" Padding="8">
+                            <ItemsControl x:Name="CellGrid" Focusable="False" KeyDown="OnGridKeyDown">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <UniformGrid Columns="{Binding GridColumns, ElementName=Root}" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type local:PanelCell}">
+                                        <Button Style="{StaticResource CellButton}" ToolTip="{Binding Tip}" Click="OnCellClick" PreviewMouseLeftButtonDown="OnCellMouseDown"
+                                                PreviewMouseMove="OnCellMouseMove" DragEnter="OnCellDragEnter" DragLeave="OnCellDragLeave" DragOver="OnCellDragOver" Drop="OnCellDrop" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Border>
+                        <DockPanel Margin="4,10,0,0">
+                            <TextBlock DockPanel.Dock="Left" Style="{StaticResource Icon}" FontSize="12" Text="{x:Static local:Glyphs.Info}" Foreground="{DynamicResource TextMutedBrush}" Margin="0,1,8,0" VerticalAlignment="Top" />
+                            <TextBlock Style="{StaticResource NoteText}" Text="{local:Str Panel_GridHint}" />
+                        </DockPanel>
+                    </StackPanel>
+
+                    <!-- 選んだボタンの欄 -->
+                    <Border x:Name="EditorCard" Grid.Column="2" Style="{StaticResource Card}" Padding="18,16" VerticalAlignment="Top">
+                        <Grid>
+                            <StackPanel x:Name="EditorEmpty" Margin="0,8">
+                                <Canvas Width="76" Height="52" HorizontalAlignment="Center" Margin="0,4,0,14">
+                                    <Rectangle Canvas.Left="2" Canvas.Top="8" Width="44" Height="40" RadiusX="8" RadiusY="8" Stroke="{DynamicResource LineHoverBrush}" StrokeThickness="2" />
+                                    <Rectangle Canvas.Left="12" Canvas.Top="8" Width="24" Height="3" Fill="{DynamicResource AccentLineBrush}" />
+                                    <Path Data="M50,30 L70,38 L61,41 L66,50 L62,52 L57,43 L51,49 Z" Fill="{DynamicResource TextMutedBrush}" />
+                                </Canvas>
+                                <TextBlock Text="{local:Str Panel_NoSelection}" Style="{StaticResource NoteText}" TextAlignment="Center" />
+                            </StackPanel>
+
+                            <StackPanel x:Name="EditorBody" Visibility="Collapsed">
+                                <DockPanel Margin="0,0,0,14">
+                                    <Border DockPanel.Dock="Right" Style="{StaticResource Chip}">
+                                        <TextBlock x:Name="PositionText" FontFamily="{DynamicResource MonoFont}" Foreground="{DynamicResource TextMutedBrush}" />
+                                    </Border>
+                                    <TextBlock Text="{local:Str Panel_Selected}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                </DockPanel>
+
+                                <!-- ラベル(20 文字まで) -->
+                                <DockPanel>
+                                    <TextBlock x:Name="LabelCount" DockPanel.Dock="Right" FontFamily="{DynamicResource MonoFont}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
+                                    <TextBlock Text="{local:Str Field_Label}" Style="{StaticResource FieldCaption}" />
+                                </DockPanel>
+                                <TextBox x:Name="LabelBox" TextChanged="OnLabelTyping" LostFocus="OnFieldCommit" KeyDown="OnFieldEnter" />
+                                <TextBlock x:Name="LabelError" Style="{StaticResource ErrorText}" Margin="0,4,0,0" Visibility="Collapsed" />
+
+                                <TextBlock Text="{local:Str Field_Color}" Style="{StaticResource FieldCaption}" Margin="0,12,0,6" />
+                                <WrapPanel x:Name="ColorList" />
+
+                                <TextBlock Text="{local:Str Field_Icon}" Style="{StaticResource FieldCaption}" Margin="0,6,0,5" />
+                                <ComboBox x:Name="IconBox" MaxDropDownHeight="320" SelectionChanged="OnIconChanged" />
+                                <TextBlock x:Name="IconError" Style="{StaticResource ErrorText}" Margin="0,4,0,0" Visibility="Collapsed" />
+
+                                <!-- ボタンに値を出す(Live): なし・時計・CPU・メモリ・再生中の曲・監視(対象)・消音の状態(対象)・アプリが動いている(exe 名) -->
+                                <TextBlock Text="{local:Str Field_Live}" Style="{StaticResource FieldCaption}" Margin="0,12,0,5" />
+                                <ComboBox x:Name="LiveBox" SelectionChanged="OnLiveChanged" />
+                                <StackPanel x:Name="LiveMonitorPanel" Margin="0,8,0,0">
+                                    <ComboBox x:Name="LiveMonitorBox" DisplayMemberPath="Name" SelectionChanged="OnLiveMonitorChanged" />
+                                </StackPanel>
+                                <StackPanel x:Name="LiveMutePanel" Margin="0,8,0,0">
+                                    <ComboBox x:Name="LiveMuteBox" MaxDropDownHeight="320" SelectionChanged="OnLiveMuteChanged" />
+                                    <TextBox x:Name="LiveExeBox" FontFamily="{DynamicResource MonoFont}" FontSize="12" Margin="0,6,0,0" ToolTip="{local:Str Field_AudioExe}"
+                                             LostFocus="OnFieldCommit" KeyDown="OnFieldEnter" />
+                                </StackPanel>
+                                <!-- アプリが動いている: exe 名の欄と、窓を持つアプリから選ぶ(欄と同じ行に置くと欄が潰れるので、ボタンは下の行) -->
+                                <StackPanel x:Name="LiveRunningPanel" Margin="0,8,0,0">
+                                    <TextBox x:Name="LiveRunningBox" FontFamily="{DynamicResource MonoFont}" FontSize="12" ToolTip="{local:Str Live_RunningExe}"
+                                             AutomationProperties.Name="{local:Str Live_RunningExe}" LostFocus="OnFieldCommit" KeyDown="OnFieldEnter" />
+                                    <Button Style="{StaticResource CompactButton}" HorizontalAlignment="Left" Margin="0,8,0,0" Click="OnShowLiveApps">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Style="{StaticResource Icon}" FontSize="11" Text="{x:Static local:Glyphs.Apps}" Margin="0,1,6,0" />
+                                            <TextBlock Text="{local:Str Rules_Pick}" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Border x:Name="LiveAppsPanel" Margin="0,8,0,0" Padding="8" CornerRadius="8" Background="{DynamicResource WellBrush}" BorderBrush="{DynamicResource LineBrush}"
+                                            BorderThickness="1" Visibility="Collapsed">
+                                        <DockPanel>
+                                            <DockPanel DockPanel.Dock="Top" Margin="2,0,0,8">
+                                                <Button DockPanel.Dock="Right" Style="{StaticResource CompactButton}" Content="{local:Str Safety_Close}" Click="OnHideLiveApps" />
+                                                <TextBlock Text="{local:Str Rules_PickTitle}" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                            </DockPanel>
+                                            <TextBlock x:Name="LiveAppsNone" DockPanel.Dock="Top" Text="{local:Str Rules_PickNone}" Style="{StaticResource NoteText}" />
+                                            <TextBlock DockPanel.Dock="Bottom" Text="{local:Str Live_RunningPickNote}" Style="{StaticResource NoteText}" Margin="2,6,0,0" />
+                                            <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto">
+                                                <ItemsControl x:Name="LiveAppsList" Focusable="False">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate DataType="{x:Type local:WindowAppRow}">
+                                                            <Button Style="{StaticResource CompactButton}" Margin="0,0,0,6" HorizontalContentAlignment="Stretch" Tag="{Binding Exe}"
+                                                                    ToolTip="{Binding Title}" Click="OnPickLiveApp">
+                                                                <StackPanel>
+                                                                    <TextBlock Text="{Binding Exe}" FontFamily="{DynamicResource MonoFont}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                                                                    <TextBlock Text="{Binding Title}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
+                                                                </StackPanel>
+                                                            </Button>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </ScrollViewer>
+                                        </DockPanel>
+                                    </Border>
+                                </StackPanel>
+                                <TextBlock x:Name="LiveNote" Text="{local:Str Live_Note}" Style="{StaticResource NoteText}" Margin="0,6,0,0" />
+                                <TextBlock x:Name="LiveRunningNote" Text="{local:Str Live_RunningNote}" Style="{StaticResource NoteText}" Margin="0,6,0,0" />
+                                <DockPanel x:Name="LiveStateNote" Margin="0,6,0,0">
+                                    <TextBlock DockPanel.Dock="Left" Style="{StaticResource Icon}" FontSize="11" Text="{x:Static local:Glyphs.Info}" Foreground="{DynamicResource AccentBrush}" Margin="0,2,6,0" VerticalAlignment="Top" />
+                                    <TextBlock Text="{local:Str Live_StateNote}" Style="{StaticResource NoteText}" />
+                                </DockPanel>
+                                <TextBlock x:Name="LiveError" Style="{StaticResource ErrorText}" Margin="0,4,0,0" Visibility="Collapsed" />
+
+                                <Border Style="{StaticResource Rule}" />
+
+                                <!-- 動作 -->
+                                <TextBlock Text="{local:Str Field_Action}" Style="{StaticResource FieldCaption}" />
+                                <ComboBox x:Name="KindBox" MaxDropDownHeight="420" SelectionChanged="OnKindChanged" />
+
+                                <!-- トグル: 直す側(A・B)、次に押すと動く側、B の側の見た目 -->
+                                <StackPanel x:Name="ToggleFields" Margin="0,12,0,0">
+                                    <TextBlock Text="{local:Str Toggle_Note}" Style="{StaticResource NoteText}" Margin="0,0,0,10" />
+                                    <DockPanel>
+                                        <Border DockPanel.Dock="Right" Style="{StaticResource Chip}">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Style="{StaticResource Icon}" FontSize="11" Text="{x:Static local:Glyphs.Toggle}" Foreground="{DynamicResource AccentBrush}" Margin="0,1,6,0" />
+                                                <TextBlock x:Name="ToggleNextText" />
+                                            </StackPanel>
+                                        </Border>
+                                        <StackPanel Orientation="Horizontal">
+                                            <RadioButton x:Name="SideA" Style="{StaticResource Segment}" MinWidth="56" GroupName="ToggleSide" Content="A" Tag="0" Checked="OnSideChecked" />
+                                            <RadioButton x:Name="SideB" Style="{StaticResource Segment}" MinWidth="56" GroupName="ToggleSide" Content="B" Tag="1" Checked="OnSideChecked" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <StackPanel x:Name="LooksBFields" Margin="0,12,0,0">
+                                        <TextBlock Text="{local:Str Toggle_LooksB}" Style="{StaticResource FieldCaption}" />
+                                        <TextBox x:Name="LabelBBox" LostFocus="OnFieldCommit" KeyDown="OnFieldEnter" />
+                                        <WrapPanel x:Name="ColorBList" Margin="0,8,0,0" />
+                                        <ComboBox x:Name="IconBBox" MaxDropDownHeight="320" SelectionChanged="OnIconBChanged" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="ToggleError" Style="{StaticResource ErrorText}" Margin="0,6,0,0" Visibility="Collapsed" />
+                                </StackPanel>
+
+                                <!-- マルチアクション: ステップの並び(選ぶと下の欄で直す)・足す・上下・消す・後の待ち -->
+                                <StackPanel x:Name="MultiFields" Margin="0,12,0,0">
+                                    <TextBlock Text="{local:Str Multi_Note}" Style="{StaticResource NoteText}" Margin="0,0,0,10" />
+                                    <ItemsControl x:Name="MultiList" Focusable="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate DataType="{x:Type local:MultiRow}">
+                                                <RadioButton Style="{StaticResource StepRow}" GroupName="MultiStep" IsChecked="{Binding Selected, Mode=OneWay}" Tag="{Binding Index}"
+                                                             Checked="OnStepChecked">
+                                                    <DockPanel>
+                                                        <Border DockPanel.Dock="Left" Width="20" Height="20" CornerRadius="10" Background="{DynamicResource TagBrush}" Margin="0,0,8,0">
+                                                            <TextBlock Text="{Binding Number}" FontFamily="{DynamicResource MonoFont}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}"
+                                                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                        </Border>
+                                                        <TextBlock DockPanel.Dock="Left" Style="{StaticResource Icon}" FontSize="12" Text="{Binding Glyph}" Foreground="{DynamicResource AccentBrush}"
+                                                                   Margin="0,1,8,0" VerticalAlignment="Center" />
+                                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Delay}" FontFamily="{DynamicResource MonoFont}" FontSize="11"
+                                                                   Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                                        <TextBlock TextTrimming="CharacterEllipsis" VerticalAlignment="Center" FontSize="12">
+                                                            <Run Text="{Binding Kind, Mode=OneWay}" Foreground="{DynamicResource TextBrush}" />
+                                                            <Run Text="{Binding Summary, Mode=OneWay}" Foreground="{DynamicResource TextMutedBrush}" />
+                                                        </TextBlock>
+                                                    </DockPanel>
+                                                </RadioButton>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <DockPanel Margin="0,4,0,0">
+                                        <Button x:Name="StepRemoveButton" DockPanel.Dock="Right" Style="{StaticResource ToolButton}" Content="{x:Static local:Glyphs.Delete}"
+                                                ToolTip="{local:Str Multi_Remove}" Margin="6,0,0,0" Click="OnRemoveMultiStep" />
+                                        <Button x:Name="StepDownButton" DockPanel.Dock="Right" Style="{StaticResource ToolButton}" Content="{x:Static local:Glyphs.Down}"
+                                                ToolTip="{local:Str Dash_MoveDown}" Margin="6,0,0,0" Click="OnStepDown" />
+                                        <Button x:Name="StepUpButton" DockPanel.Dock="Right" Style="{StaticResource ToolButton}" Content="{x:Static local:Glyphs.Up}"
+                                                ToolTip="{local:Str Dash_MoveUp}" Click="OnStepUp" />
+                                        <Button x:Name="AddMultiStepButton" Style="{StaticResource CompactButton}" HorizontalAlignment="Left" Click="OnAddMultiStep">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Style="{StaticResource Icon}" FontSize="11" Text="{x:Static local:Glyphs.Add}" Margin="0,1,6,0" />
+                                                <TextBlock Text="{local:Str Multi_Add}" />
+                                            </StackPanel>
+                                        </Button>
+                                    </DockPanel>
+                                    <StackPanel x:Name="DelayPanel">
+                                        <TextBlock Text="{local:Str Multi_Delay}" Style="{StaticResource FieldCaption}" Margin="0,10,0,5" />
+                                        <TextBox x:Name="DelayBox" Width="110" HorizontalAlignment="Left" FontFamily="{DynamicResource MonoFont}" LostFocus="OnFieldCommit" KeyDown="OnFieldEnter" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="MultiError" Style="{StaticResource ErrorText}" Margin="0,6,0,0" Visibility="Collapsed" />
+                                </StackPanel>
+
+                                <!-- トグルの側・マルチのステップの動作の種類(トグルとマルチは入れられない) -->
+                                <StackPanel x:Name="SubKindPanel" Margin="0,14,0,0">
+                                    <DockPanel Margin="0,0,0,5">
+                                        <TextBlock DockPanel.Dock="Left" Style="{StaticResource Icon}" FontSize="11" Text="{x:Static local:Glyphs.Next}" Foreground="{DynamicResource AccentBrush}" Margin="0,1,6,0" />
+                                        <TextBlock x:Name="SubKindCaption" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
+                                    </DockPanel>
+                                    <ComboBox x:Name="SubKindBox" MaxDropDownHeight="420" SelectionChanged="OnSubKindChanged" />
+                                </StackPanel>
+
+                                <DockPanel x:Name="KindOffNote" Margin="0,8,0,0" Visibility="Collapsed">
+                                    <TextBlock DockPanel.Dock="Left" Style="{StaticResource Icon}" FontSize="12" Text="{x:Static local:Glyphs.Shield}" Foreground="{DynamicResource WarningBrush}" Margin="0,2,8,0" VerticalAlignment="Top" />
+                                    <TextBlock Text="{local:Str Kind_Off}" Style="{StaticResource NoteText}" Foreground="{DynamicResource WarningBrush}" />
+                                </DockPanel>
+
+                                <!-- 開く: 種類・対象(参照)・引数(アプリだけ) -->
+                                <StackPanel x:Name="OpenFields" Margin="0,12,0,0">
+                                    <TextBlock Text="{local:Str Field_OpenKind}" Style="{StaticResource FieldCaption}" />
+                                    <ComboBox x:Name="OpenKindBox" SelectionChanged="OnOpenKindChanged" />
+                                    <TextBlock Text="{local:Str Field_Target}" Style="{StaticResource FieldCaption}" Margin="0,10,0,5" />
+                                    <DockPanel>
+                                        <Button x:Name="TargetBrowse" DockPanel.Dock="Right" Style="{StaticResource CompactButton}" Content="{local:Str Field_Browse}" Margin="6,0,0,0" Click="OnBrowseTarget" />
+                                        <TextBox x:Name="TargetBox" FontFamily="{DynamicResource MonoFont}" FontSize="12" LostFocus="OnFieldCommit" KeyDown="OnFieldEnter" />
+                                    </DockPanel>
+                                    <!-- アプリだけ: 窓を持つアプリから作る(場所・ラベル・アイコン・前へ出す)と、動いていれば前へ出す -->
+                                    <StackPanel x:Name="OpenAppPanel">
+                                        <Button x:Name="FromAppButton" Style="{StaticResource CompactButton}" HorizontalAlignment="Left" Margin="0,8,0,0" Click="OnShowOpenApps">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Style="{StaticResource Icon}" FontSize="11" Text="{x:Static local:Glyphs.Apps}" Margin="0,1,6,0" />
+                                                <TextBlock Text="{local:Str Open_FromApp}" />
+                                            </StackPanel>
+                                        </Button>
+                                        <Border x:Name="OpenAppsPanel" Margin="0,8,0,0" Padding="8" CornerRadius="8" Background="{DynamicResource WellBrush}" BorderBrush="{DynamicResource LineBrush}"
+                                                BorderThickness="1" Visibility="Collapsed">
+                                            <DockPanel>
+                                                <DockPanel DockPanel.Dock="Top" Margin="2,0,0,8">
+                                                    <Button DockPanel.Dock="Right" Style="{StaticResource CompactButton}" Content="{local:Str Safety_Close}" Click="OnHideOpenApps" />
+                                                    <TextBlock Text="{local:Str Rules_PickTitle}" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                                </DockPanel>
+                                                <TextBlock x:Name="OpenAppsNone" DockPanel.Dock="Top" Text="{local:Str Rules_PickNone}" Style="{StaticResource NoteText}" />
+                                                <TextBlock DockPanel.Dock="Bottom" Text="{local:Str Open_FromAppNote}" Style="{StaticResource NoteText}" Margin="2,6,0,0" />
+                                                <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto">
+                                                    <ItemsControl x:Name="OpenAppsList" Focusable="False">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate DataType="{x:Type local:WindowAppRow}">
+                                                                <Button Style="{StaticResource CompactButton}" Margin="0,0,0,6" HorizontalContentAlignment="Stretch" Tag="{Binding Exe}"
+                                                                        IsEnabled="{Binding CanUse}" ToolTip="{Binding Title}" ToolTipService.ShowOnDisabled="True" Click="OnPickOpenApp">
+                                                                    <StackPanel>
+                                                                        <TextBlock Text="{Binding Exe}" FontFamily="{DynamicResource MonoFont}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                                                                        <TextBlock Text="{Binding Detail}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
+                                                                    </StackPanel>
+                                                                </Button>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </ScrollViewer>
+                                            </DockPanel>
+                                        </Border>
+                                        <local:ClickCheckBox x:Name="FocusCheck" Margin="0,10,0,0" Click="OnFocusClick">
+                                            <StackPanel>
+                                                <TextBlock Text="{local:Str Open_FocusIfRunning}" />
+                                                <TextBlock Text="{local:Str Open_FocusNote}" Style="{StaticResource NoteText}" Margin="0,2,0,0" />
+                                            </StackPanel>
+                                        </local:ClickCheckBox>
+                                    </StackPanel>
+                                    <StackPanel x:Name="OpenArgsPanel">
+                                        <TextBlock Text="{local:Str Field_Args}" Style="{StaticResource FieldCaption}" Margin="0,10,0,5" />
+                                        <TextBox x:Name="OpenArgsBox" FontFamily="{DynamicResource MonoFont}" FontSize="12" LostFocus="OnFieldCommit" KeyDown="OnFieldEnter" />
+                                        <TextBlock Text="{local:Str Field_ArgsNote}" Style="{StaticResource NoteText}" Margin="0,4,0,0" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="OpenError" Style="{StaticResource ErrorText}" Margin="0,6,0,0" Visibility="Collapsed" />
+                                </StackPanel>
+
+                                <!-- キー: 登録したステップ(鍵帽)と「キーを押して登録」 -->
+                                <StackPanel x:Name="KeysFields" Margin="0,12,0,0">
+                                    <!-- 押している間だけ押す(トグルとマルチの中では出さない) -->
+                                    <local:ClickCheckBox x:Name="HoldCheck" Content="{local:Str Keys_Hold}" Margin="0,0,0,10" Click="OnHoldClick" />
+                                    <ItemsControl x:Name="StepsList" Focusable="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate DataType="{x:Type local:StepRow}">
+                                                <DockPanel Margin="0,0,0,6">
+                                                    <Border DockPanel.Dock="Left" Width="20" Height="20" CornerRadius="10" Background="{DynamicResource TagBrush}" Margin="0,0,10,0">
+                                                        <TextBlock Text="{Binding Number}" FontFamily="{DynamicResource MonoFont}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}"
+                                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                    </Border>
+                                                    <ItemsControl Style="{StaticResource KeyCaps}" ItemsSource="{Binding Caps}" HorizontalAlignment="Left" />
+                                                </DockPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <ToggleButton x:Name="CaptureButton" Style="{StaticResource CaptureToggle}" Margin="0,4,0,0" Checked="OnCaptureArmed"
+                                                  PreviewKeyDown="OnCaptureKey" LostKeyboardFocus="OnCaptureLost">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Style="{StaticResource Icon}" FontSize="14" Text="{x:Static local:Glyphs.Keyboard}" Margin="0,1,10,0" Foreground="{DynamicResource AccentBrush}" />
+                                            <TextBlock x:Name="CaptureText" Text="{local:Str Keys_Capture}" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </ToggleButton>
+                                    <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                        <Button x:Name="RemoveStepButton" Style="{StaticResource CompactButton}" Content="{local:Str Keys_RemoveLast}" Click="OnRemoveStep" />
+                                        <Button x:Name="ClearStepsButton" Style="{StaticResource CompactButton}" Content="{local:Str Keys_Clear}" Margin="6,0,0,0" Click="OnClearSteps" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="KeysNote" Text="{local:Str Keys_Note}" Style="{StaticResource NoteText}" Margin="0,8,0,0" />
+                                    <TextBlock x:Name="HoldNote" Text="{local:Str Keys_HoldNote}" Style="{StaticResource NoteText}" Margin="0,8,0,0" />
+                                    <TextBlock x:Name="KeysError" Style="{StaticResource ErrorText}" Margin="0,6,0,0" Visibility="Collapsed" />
+                                </StackPanel>
+
+                                <!-- メディア -->
+                                <StackPanel x:Name="MediaFields" Margin="0,12,0,0">
+                                    <TextBlock Text="{local:Str Field_Media}" Style="{StaticResource FieldCaption}" />
+                                    <ComboBox x:Name="MediaBox" SelectionChanged="OnMediaChanged" />
+                                </StackPanel>
+
+                                <!-- スクリプト: 場所(参照)・引数・状態・承認する -->
+                                <StackPanel x:Name="ScriptFields" Margin="0,12,0,0">
+                                    <TextBlock Text="{local:Str Field_Path}" Style="{StaticResource FieldCaption}" />
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Style="{StaticResource CompactButton}" Content="{local:Str Field_Browse}" Margin="6,0,0,0" Click="OnBrowseScript" />
+                                        <TextBox x:Name="ScriptPathBox" FontFamily="{DynamicResource MonoFont}" FontSize="12" LostFocus="OnFieldCommit" KeyDown="OnFieldEnter" />
+                                    </DockPanel>
+                                    <TextBlock Text="{local:Str Field_Args}" Style="{StaticResource FieldCaption}" Margin="0,10,0,5" />
+                                    <TextBox x:Name="ScriptArgsBox" FontFamily="{DynamicResource MonoFont}" FontSize="12" LostFocus="OnFieldCommit" KeyDown="OnFieldEnter" />
+                                    <TextBlock x:Name="ScriptError" Style="{StaticResource ErrorText}" Margin="0,6,0,0" Visibility="Collapsed" />
+                                    <Border x:Name="ScriptStateBox" Margin="0,12,0,0" Padding="10,8" CornerRadius="6" BorderThickness="1"
+                                            Background="{DynamicResource WellBrush}" BorderBrush="{DynamicResource LineBrush}">
+                                        <DockPanel>
+                                            <TextBlock x:Name="ScriptStateGlyph" DockPanel.Dock="Left" Style="{StaticResource Icon}" FontSize="13" Margin="0,1,10,0" VerticalAlignment="Top" />
+                                            <TextBlock x:Name="ScriptStateText" TextWrapping="Wrap" FontSize="12" />
+                                        </DockPanel>
+                                    </Border>
+                                    <!-- 「承認する」は確かめを出すだけ(Enter に付けない) -->
+                                    <Button x:Name="ApproveScriptButton" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left" Margin="0,10,0,0" Click="OnApproveScript">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Style="{StaticResource Icon}" FontSize="12" Text="{x:Static local:Glyphs.Shield}" Margin="0,1,8,0" />
+                                            <TextBlock Text="{local:Str Script_Approve}" />
+                                        </StackPanel>
+                                    </Button>
+                                </StackPanel>
+
+                                <!-- 文字を打つ: 複数行の欄と文字数(1000 まで)。Enter は改行なので、離れた時だけ保存する -->
+                                <StackPanel x:Name="TextFields" Margin="0,12,0,0">
+                                    <DockPanel>
+                                        <TextBlock x:Name="TextCount" DockPanel.Dock="Right" FontFamily="{DynamicResource MonoFont}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
+                                        <TextBlock Text="{local:Str Field_Text}" Style="{StaticResource FieldCaption}" />
+                                    </DockPanel>
+                                    <TextBox x:Name="TypeBox" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="88" MaxHeight="168" VerticalContentAlignment="Top"
+                                             FontFamily="{DynamicResource MonoFont}" FontSize="12" TextChanged="OnTypeTyping" LostFocus="OnFieldCommit" />
+                                    <TextBlock Text="{local:Str Text_Note}" Style="{StaticResource NoteText}" Margin="0,6,0,0" />
+                                    <TextBlock x:Name="TextError" Style="{StaticResource ErrorText}" Margin="0,6,0,0" Visibility="Collapsed" />
+                                </StackPanel>
+
+                                <!-- ページへ移る -->
+                                <StackPanel x:Name="PageFields" Margin="0,12,0,0">
+                                    <TextBlock Text="{local:Str Field_Page}" Style="{StaticResource FieldCaption}" />
+                                    <ComboBox x:Name="PageTargetBox" DisplayMemberPath="Name" SelectionChanged="OnPageTargetChanged" />
+                                    <TextBlock Text="{local:Str Page_Note}" Style="{StaticResource NoteText}" Margin="0,6,0,0" />
+                                    <TextBlock x:Name="PageError" Style="{StaticResource ErrorText}" Margin="0,6,0,0" Visibility="Collapsed" />
+                                </StackPanel>
+
+                                <!-- 音量とマイク: 対象(全体・マイク・音を出しているアプリ・exe 名)・操作・量 -->
+                                <StackPanel x:Name="AudioFields" Margin="0,12,0,0">
+                                    <TextBlock Text="{local:Str Field_AudioTarget}" Style="{StaticResource FieldCaption}" />
+                                    <ComboBox x:Name="AudioTargetBox" MaxDropDownHeight="320" SelectionChanged="OnAudioTargetChanged" />
+                                    <TextBox x:Name="AudioExeBox" FontFamily="{DynamicResource MonoFont}" FontSize="12" Margin="0,6,0,0" ToolTip="{local:Str Field_AudioExe}"
+                                             LostFocus="OnFieldCommit" KeyDown="OnFieldEnter" />
+                                    <Grid Margin="0,10,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel>
+                                            <TextBlock Text="{local:Str Field_Command}" Style="{StaticResource FieldCaption}" />
+                                            <ComboBox x:Name="AudioCommandBox" SelectionChanged="OnAudioCommandChanged" />
+                                        </StackPanel>
+                                        <StackPanel x:Name="AudioStepPanel" Grid.Column="1" Margin="10,0,0,0">
+                                            <TextBlock Text="{local:Str Field_AudioStep}" Style="{StaticResource FieldCaption}" />
+                                            <TextBox x:Name="AudioStepBox" Width="86" FontFamily="{DynamicResource MonoFont}" LostFocus="OnFieldCommit" KeyDown="OnFieldEnter" />
+                                        </StackPanel>
+                                    </Grid>
+                                    <TextBlock Text="{local:Str Audio_Note}" Style="{StaticResource NoteText}" Margin="0,6,0,0" />
+                                    <TextBlock x:Name="AudioError" Style="{StaticResource ErrorText}" Margin="0,6,0,0" Visibility="Collapsed" />
+                                </StackPanel>
+
+                                <!-- DeskSlate の操作: 端末のタブを開く・非常停止を入れる(解く動作は無い) -->
+                                <StackPanel x:Name="AppFields" Margin="0,12,0,0">
+                                    <TextBlock Text="{local:Str Field_Command}" Style="{StaticResource FieldCaption}" />
+                                    <ComboBox x:Name="AppCommandBox" SelectionChanged="OnAppCommandChanged" />
+                                    <StackPanel x:Name="AppTabPanel">
+                                        <TextBlock Text="{local:Str Field_Tab}" Style="{StaticResource FieldCaption}" Margin="0,10,0,5" />
+                                        <ComboBox x:Name="AppTabBox" SelectionChanged="OnAppTabChanged" />
+                                    </StackPanel>
+                                    <DockPanel x:Name="AppPanicNote" Margin="0,8,0,0">
+                                        <TextBlock DockPanel.Dock="Left" Style="{StaticResource Icon}" FontSize="12" Text="{x:Static local:Glyphs.Stop}" Foreground="{DynamicResource DangerBrush}" Margin="0,2,8,0" VerticalAlignment="Top" />
+                                        <TextBlock Text="{local:Str App_PanicNote}" Style="{StaticResource NoteText}" />
+                                    </DockPanel>
+                                    <TextBlock x:Name="AppError" Style="{StaticResource ErrorText}" Margin="0,6,0,0" Visibility="Collapsed" />
+                                </StackPanel>
+
+                                <!-- 電源: ロック・スリープだけ -->
+                                <StackPanel x:Name="PowerFields" Margin="0,12,0,0">
+                                    <TextBlock Text="{local:Str Field_Command}" Style="{StaticResource FieldCaption}" />
+                                    <ComboBox x:Name="PowerCommandBox" SelectionChanged="OnPowerCommandChanged" />
+                                    <TextBlock Text="{local:Str Power_Note}" Style="{StaticResource NoteText}" Margin="0,6,0,0" />
+                                    <TextBlock x:Name="PowerError" Style="{StaticResource ErrorText}" Margin="0,6,0,0" Visibility="Collapsed" />
+                                </StackPanel>
+
+                                <Border Style="{StaticResource Rule}" />
+
+                                <!-- 試す・ボタンを消す -->
+                                <DockPanel>
+                                    <Button x:Name="DeleteButtonButton" DockPanel.Dock="Right" Style="{StaticResource CompactDangerButton}" Click="OnDeleteButton">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Style="{StaticResource Icon}" FontSize="11" Text="{x:Static local:Glyphs.Delete}" Margin="0,1,6,0" />
+                                            <TextBlock Text="{local:Str Btn_Delete}" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button x:Name="TryButton" Style="{StaticResource CompactButton}" HorizontalAlignment="Left" Click="OnTry">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Style="{StaticResource Icon}" FontSize="11" Text="{x:Static local:Glyphs.Play}" Margin="0,1,6,0" Foreground="{DynamicResource AccentBrush}" />
+                                            <TextBlock Text="{local:Str Btn_Try}" />
+                                        </StackPanel>
+                                    </Button>
+                                </DockPanel>
+                                <Border x:Name="TryResultChip" Style="{StaticResource Chip}" Margin="0,10,0,0" Visibility="Collapsed">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock x:Name="TryResultGlyph" Style="{StaticResource Icon}" FontSize="11" Margin="0,1,6,0" />
+                                        <TextBlock x:Name="TryResultText" />
+                                    </StackPanel>
+                                </Border>
+                                <TextBlock Text="{local:Str Btn_TryNote}" Style="{StaticResource NoteText}" Margin="0,8,0,0" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </StackPanel>
+
+            <!-- ページの切り替えの決まり(FR-11)と、書き出す・読み込む(FR-12) -->
+            <Grid x:Name="BottomGrid">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="16" />
+                    <ColumnDefinition Width="320" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <GroupBox Header="{local:Str Rules_Header}" Tag="{x:Static local:Glyphs.Switch}">
+                    <StackPanel>
+                        <TextBlock Text="{local:Str Rules_Note}" Style="{StaticResource NoteText}" Margin="0,0,0,10" />
+                        <ItemsControl x:Name="RulesList" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type local:RuleRow}">
+                                    <Border Background="{DynamicResource SurfaceAltBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="6" Padding="10,6" Margin="0,0,0,6">
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Right" Style="{StaticResource CompactButton}" Content="{local:Str Rules_Remove}" Tag="{Binding Exe}" Click="OnRemoveRule" />
+                                            <TextBlock Text="{Binding Exe}" FontFamily="{DynamicResource MonoFont}" FontSize="12" VerticalAlignment="Center" />
+                                            <TextBlock Style="{StaticResource Icon}" FontSize="11" Text="{x:Static local:Glyphs.Next}" Foreground="{DynamicResource AccentBrush}" Margin="12,1,12,0" />
+                                            <TextBlock Text="{Binding PageName}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                        </DockPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock x:Name="RulesNone" Text="{local:Str Rules_None}" Style="{StaticResource NoteText}" Margin="0,0,0,8" />
+                        <DockPanel Margin="0,4,0,0">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource CompactButton}" Margin="8,0,0,0" Click="OnAddRule">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Style="{StaticResource Icon}" FontSize="11" Text="{x:Static local:Glyphs.Add}" Margin="0,1,6,0" />
+                                    <TextBlock Text="{local:Str Rules_Add}" />
+                                </StackPanel>
+                            </Button>
+                            <ComboBox x:Name="RulePageBox" DockPanel.Dock="Right" Width="150" DisplayMemberPath="Name" />
+                            <TextBlock DockPanel.Dock="Right" Style="{StaticResource Icon}" FontSize="11" Text="{x:Static local:Glyphs.Next}" Foreground="{DynamicResource TextMutedBrush}" Margin="10,1,10,0" />
+                            <TextBox x:Name="RuleExeBox" FontFamily="{DynamicResource MonoFont}" FontSize="12" ToolTip="{local:Str Rules_Exe}" KeyDown="OnRuleKey" />
+                        </DockPanel>
+                        <!-- 欄と同じ行に置くと、広い窓で exe 名の欄が 50px ほどに潰れる。下の行に置く -->
+                        <Button Style="{StaticResource CompactButton}" HorizontalAlignment="Left" Margin="0,8,0,0" Click="OnShowRuleApps">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource Icon}" FontSize="11" Text="{x:Static local:Glyphs.Apps}" Margin="0,1,6,0" />
+                                <TextBlock Text="{local:Str Rules_Pick}" />
+                            </StackPanel>
+                        </Button>
+                        <!-- 窓を持つアプリ(ゲームやソフト): 押すと上の欄に exe 名が入る -->
+                        <Border x:Name="RuleAppsPanel" Margin="0,10,0,0" Padding="10" CornerRadius="8" Background="{DynamicResource WellBrush}" BorderBrush="{DynamicResource LineBrush}"
+                                BorderThickness="1" Visibility="Collapsed">
+                            <DockPanel>
+                                <DockPanel DockPanel.Dock="Top" Margin="2,0,0,8">
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource CompactButton}" Content="{local:Str Safety_Close}" Click="OnHideRuleApps" />
+                                    <TextBlock Text="{local:Str Rules_PickTitle}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <TextBlock x:Name="RuleAppsNone" DockPanel.Dock="Top" Text="{local:Str Rules_PickNone}" Style="{StaticResource NoteText}" />
+                                <TextBlock DockPanel.Dock="Bottom" Text="{local:Str Rules_PickNote}" Style="{StaticResource NoteText}" Margin="2,8,0,0" />
+                                <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto">
+                                    <ItemsControl x:Name="RuleAppsList" Focusable="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate DataType="{x:Type local:RuleAppRow}">
+                                                <Button Style="{StaticResource CompactButton}" Margin="0,0,0,6" HorizontalContentAlignment="Left" Tag="{Binding Exe}" Click="OnPickRuleApp">
+                                                    <DockPanel>
+                                                        <TextBlock DockPanel.Dock="Left" Text="{Binding Exe}" FontFamily="{DynamicResource MonoFont}" FontSize="12" VerticalAlignment="Center" />
+                                                        <TextBlock Text="{Binding Title}" Foreground="{DynamicResource TextMutedBrush}" Margin="12,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                                    </DockPanel>
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                            </DockPanel>
+                        </Border>
+                    </StackPanel>
+                </GroupBox>
+                <GroupBox x:Name="FileBox" Grid.Column="2" Header="{local:Str File_Header}" Tag="{x:Static local:Glyphs.Export}">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <Button Style="{StaticResource CompactButton}" Click="OnExport">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Style="{StaticResource Icon}" FontSize="11" Text="{x:Static local:Glyphs.Export}" Margin="0,1,6,0" />
+                                    <TextBlock Text="{local:Str Panel_Export}" />
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource CompactButton}" Margin="6,0,0,0" Click="OnImport">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Style="{StaticResource Icon}" FontSize="11" Text="{x:Static local:Glyphs.Import}" Margin="0,1,6,0" />
+                                    <TextBlock Text="{local:Str Panel_Import}" />
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                        <TextBlock x:Name="FileResult" Style="{StaticResource NoteText}" Margin="0,8,0,0" Visibility="Collapsed" />
+                        <TextBlock Text="{local:Str Panel_FileNote}" Style="{StaticResource NoteText}" Margin="0,8,0,0" />
+                    </StackPanel>
+                </GroupBox>
+            </Grid>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

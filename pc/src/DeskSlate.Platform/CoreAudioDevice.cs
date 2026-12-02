@@ -1,0 +1,132 @@
+// 既定の再生デバイスの音量の本物(FR-13・FR-14・D-13): NAudio.Wasapi 3.3.0 の Core Audio で読み書きする。見本は Probe の AudioProbe.cs。
+// 呼ぶたびに既定のデバイス(Render・Multimedia)を引き直し、COM の物は持ち続けない(Read と Set が別のスレッドから来てもよいように)。
+// 読めないセッション(管理者のアプリなど)は 1 個ずつ飛ばし、デバイスごと読めなければ空(AudioSnapshot.None)で返す。
+using System.Runtime.InteropServices;
+using DeskSlate.Core;
+using NAudio.CoreAudioApi;
+using NAudio.CoreAudioApi.Interfaces;
+
+namespace DeskSlate.Platform;
+
+public sealed class CoreAudioDevice : IAudioDevice
+{
+    public AudioSnapshot Read() => Use(device =>
+    {
+        var endpoint = device.AudioEndpointVolume;
+        using var sessions = device.AudioSessionManager.Sessions;
+        var list = new List<AudioSessionInfo>(sessions.Count);
+        for (var i = 0; i < sessions.Count; i++)
+        {
+            using var session = sessions[i];
+            if (ReadSession(session) is { } info)
+            {
+                list.Add(info);
+            }
+        }
+
+        return new AudioSnapshot(true, device.ID, endpoint.MasterVolumeLevelScalar, endpoint.Mute, list);
+    }, AudioSnapshot.None);
+
+    public void SetMaster(float? volume, bool? muted) => Use(device =>
+    {
+        var endpoint = device.AudioEndpointVolume;
+        if (volume is { } v)
+        {
+            endpoint.MasterVolumeLevelScalar = Math.Clamp(v, 0f, 1f);
+        }
+
+        if (muted is { } m)
+        {
+            endpoint.Mute = m;
+        }
+
+        return true;
+    }, false);
+
+    public void SetSession(string id, float? volume, bool? muted) => Use(device =>
+    {
+        using var sessions = device.AudioSessionManager.Sessions;
+        for (var i = 0; i < sessions.Count; i++)
+        {
+            using var session = sessions[i];
+            try
+            {
+                if (session.GetSessionInstanceIdentifier != id)
+                {
+                    continue;
+                }
+
+                var simple = session.SimpleAudioVolume;
+                if (volume is { } v)
+                {
+                    simple.Volume = Math.Clamp(v, 0f, 1f);
+                }
+
+                if (muted is { } m)
+                {
+                    simple.Mute = m;
+                }
+
+                return true;
+            }
+            catch (Exception e) when (IsCoreAudioFailure(e))
+            {
+                // このセッションだけ触れない(管理者のアプリ・消えた途中など)。次を見る
+            }
+        }
+
+        return false; // 消えたセッションの Id(§10)
+    }, false);
+
+    /// <summary>
+    /// 仮決め: 期限切れ(Expired)のセッションは出さない。exe 名が取れないセッションは Exe = null で出す(まとめ方は MixerService が決める)。
+    /// システム音は pid 0 なので exe 名を引かない。
+    /// </summary>
+    private static AudioSessionInfo? ReadSession(AudioSessionControl session)
+    {
+        try
+        {
+            var state = session.State;
+            if (state == AudioSessionState.AudioSessionStateExpired || session.GetSessionInstanceIdentifier is not { Length: > 0 } id)
+            {
+                return null;
+            }
+
+            var system = session.IsSystemSoundsSession;
+            var exe = system ? null : Native.ExeNameOf(session.GetProcessID);
+            var simple = session.SimpleAudioVolume;
+            return new AudioSessionInfo(id, exe, system, simple.Volume, simple.Mute, state == AudioSessionState.AudioSessionStateActive);
+        }
+        catch (Exception e) when (IsCoreAudioFailure(e))
+        {
+            return null;
+        }
+    }
+
+    private static T Use<T>(Func<MMDevice, T> work, T fallback)
+    {
+        try
+        {
+            using var enumerator = new MMDeviceEnumerator();
+            if (!enumerator.TryGetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia, out var device) || device is null)
+            {
+                return fallback;
+            }
+
+            using (device)
+            {
+                return work(device);
+            }
+        }
+        catch (Exception e) when (IsCoreAudioFailure(e))
+        {
+            return fallback;
+        }
+    }
+
+    /// <summary>
+    /// NAudio.Wasapi 3.3.0 の XML に書かれた失敗の型だけを受ける: CoreAudioException(COMException の子。デバイスが消えた等)、
+    /// SimpleAudioVolume を持たないセッションの NotSupportedException、セッションを数えられないデバイスの InvalidOperationException。
+    /// </summary>
+    private static bool IsCoreAudioFailure(Exception e) => e is COMException or NotSupportedException or InvalidOperationException;
+}

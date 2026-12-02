@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 窓のテーマで使う色(Compose 側の Palette と同じ値。夜の青緑)。 -->
+<resources>
+    <color name="deskslate_bg">#FF0F1720</color>
+    <color name="deskslate_accent">#FF2EC4B6</color>
+</resources>

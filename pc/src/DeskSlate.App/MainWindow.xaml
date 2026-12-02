@@ -1,0 +1,9 @@
+<Window x:Class="DeskSlate.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:DeskSlate.App"
+        Title="{local:Str App_Title}" Width="1040" Height="800" MinWidth="820" MinHeight="560"
+        Style="{StaticResource DeskSlateWindow}">
+    <!-- 中身は MainView(UserControl)。確かめ(Smoke)は窓を作らずに MainView だけを作る -->
+    <local:MainView x:Name="View" />
+</Window>
