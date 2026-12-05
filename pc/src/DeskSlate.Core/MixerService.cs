@@ -36,9 +36,123 @@ public sealed class MixerService : IAudioSessions
         _settings = settings;
         _log = log;
         _retryDelays = retryDelays ?? [TimeSpan.FromSeconds(1.5), TimeSpan.FromSeconds(4)];
-        _current = Build(_snapshot, settings(), out _all);
+        var s = settings();
+        if (s.MixerPresets.FirstOrDefault(p => p.Id == s.MixerCurrentPreset) is { } current)
+        {
+            _presetId = current.Id; // 前の起動で使っていた物を続ける
+            _presetDevice = current.DeviceId;
+        }
+
+        _current = Build(_snapshot, s, null, out _all);
         _currentJson = MessageJson.Serialize(_current);
     }
+
+    // ----- 今のプリセット(2026-12-05、依頼者「音量の値をリアルタイムで保存してほしい」「今何のプリセットかを見えるように」) -----
+    // 最後に当てた・保存したプリセットを覚え、既定の再生デバイスがその時の物の間は、音量とミュートの変化をそのプリセットに書き戻す。
+    // 書き戻しは「今の状態と保存してある中身を比べて違えば書く」形(変化の知らせに頼らない。設定を丸ごと置き換える画面の保存に消されても、次の読み直しで直る)。
+    private string? _presetId;
+    private string _presetDevice = "";
+
+    /// <summary>当て直し(RetryAsync)の途中の数。0 でない間は書き戻さない(音がまだ新しいデバイスへ移っていない)。</summary>
+    private int _settling;
+
+    /// <summary>前に読んだ時の音量の並び。動かしている最中は書かず、止まってから 1 回だけ書くために比べる。</summary>
+    private string _lastLevels = "";
+
+    /// <summary>設定を書き換える口(App は DeskHub.UpdateAsync)。無ければ今のプリセットを覚えるだけで、書き戻さない。</summary>
+    public Func<Func<Settings, Settings>, Task>? Save { get; init; }
+
+    /// <summary>PC の画面で今の状態から作った・上書きしたプリセットを、今のプリセットにする。</summary>
+    public void SetCurrent(MixerPreset preset)
+    {
+        lock (_lock)
+        {
+            _presetId = preset.Id;
+            _presetDevice = preset.DeviceId;
+        }
+
+        Refresh();
+    }
+
+    /// <summary>端末と画面に「今のプリセット」として見せる ID。プリセットが消えた・既定のデバイスが別の物の間は null。_lock の中で呼ぶ。</summary>
+    private string? ShownPreset(AudioSnapshot snap, Settings s) =>
+        _presetId is { } id && snap.HasDevice && snap.DeviceId == _presetDevice && s.MixerPresets.Any(p => p.Id == id) ? id : null;
+
+    /// <summary>
+    /// 今のプリセットに今の音量を書き戻す設定の書き換えを返す(書く事が無ければ null)。_lock の中で、_all を作った後に呼ぶ。
+    /// 保存に無い行は足し、今は行の無いアプリの保存は残す。音量を入れる事はしない(当てるのは手でだけ。後から起動したアプリは、現れた時の音量をそのまま保存する)。
+    /// </summary>
+    private Func<Settings, Settings>? Track(AudioSnapshot snap, Settings s)
+    {
+        if (Save is null)
+        {
+            return null;
+        }
+
+        var preset = _presetId is null ? null : s.MixerPresets.FirstOrDefault(p => p.Id == _presetId);
+        if (preset is null)
+        {
+            _presetId = null; // 消された
+        }
+
+        MixerPreset? now = null;
+        if (preset is not null && _settling == 0 && snap.HasDevice && snap.DeviceId == _presetDevice)
+        {
+            var levels = $"{Percent(snap.MasterVolume)},{snap.MasterMuted};" + string.Join(';', _all.Select(r => $"{r.Key},{r.Volume},{r.Muted}"));
+            if (levels != _lastLevels)
+            {
+                _lastLevels = levels; // 動いている最中。次に同じ値で読めた時に書く
+            }
+            else
+            {
+                now = Fold(preset, snap);
+            }
+        }
+
+        var id = _presetId ?? "";
+        var folded = now is not null && !SameLevels(now, preset!) ? now : null;
+        if (folded is null && s.MixerCurrentPreset == id)
+        {
+            return null;
+        }
+
+        return st => st with
+        {
+            MixerCurrentPreset = id,
+            // 名前は書く時の物を残す(読んでから書くまでの間に画面で変えたかもしれない)
+            MixerPresets = folded is null ? st.MixerPresets : [.. st.MixerPresets.Select(p => p.Id == folded.Id ? folded with { Name = p.Name } : p)],
+        };
+    }
+
+    private MixerPreset Fold(MixerPreset preset, AudioSnapshot snap)
+    {
+        var apps = preset.Apps.ToList();
+        foreach (var row in _all)
+        {
+            var i = apps.FindIndex(a => a.Key == row.Key);
+            var app = new MixerPresetApp { Key = row.Key, Volume = row.Volume, Muted = row.Muted };
+            if (i >= 0)
+            {
+                apps[i] = app;
+            }
+            else if (apps.Count < MixerPresetLimits.MaxApps)
+            {
+                apps.Add(app);
+            }
+        }
+
+        return preset with
+        {
+            DeviceId = snap.DeviceId, // 名前で探して当てた時(ID が変わっていた)は、ここで新しい ID になる
+            DeviceName = snap.DeviceName.Length > 0 ? snap.DeviceName : preset.DeviceName,
+            MasterVolume = Percent(snap.MasterVolume),
+            MasterMuted = snap.MasterMuted,
+            Apps = apps,
+        };
+    }
+
+    private static bool SameLevels(MixerPreset a, MixerPreset b) =>
+        (a.DeviceId, a.DeviceName, a.MasterVolume, a.MasterMuted) == (b.DeviceId, b.DeviceName, b.MasterVolume, b.MasterMuted) && a.Apps.SequenceEqual(b.Apps);
 
     /// <summary>最後に読んだ状態から作った、端末へ送る形(隠した物を除き、固定 → 音を出している → 名前順で 16 行まで)。</summary>
     public MixerStateMsg Current
@@ -95,14 +209,22 @@ public sealed class MixerService : IAudioSessions
     public bool Refresh()
     {
         bool changed;
+        Func<Settings, Settings>? save;
         lock (_lock)
         {
             _snapshot = _device.Read();
-            var next = Build(_snapshot, _settings(), out _all);
+            var s = _settings();
+            var next = Build(_snapshot, s, ShownPreset(_snapshot, s), out _all);
             var json = MessageJson.Serialize(next);
             changed = !json.AsSpan().SequenceEqual(_currentJson); // record の == は一覧の中身を比べないので、送る形の JSON で比べる
             _current = next;
             _currentJson = json;
+            save = Track(_snapshot, s);
+        }
+
+        if (save is not null)
+        {
+            _ = Save!(save); // _lock の外で(設定の知らせを受けた側がここへ戻って来ても詰まらない)。保存の失敗は書く側がログに残す
         }
 
         if (changed)
@@ -190,6 +312,7 @@ public sealed class MixerService : IAudioSessions
         }
 
         List<MixerPresetApp> missing;
+        bool retry;
         lock (_lock)
         {
             var snap = _device.Read();
@@ -202,12 +325,20 @@ public sealed class MixerService : IAudioSessions
                 }
             }
 
+            // 音量を入れる前に今のプリセットを替える(同じデバイスの別のプリセットから替えた時、入れた音量が前のプリセットに書き戻されない)
+            _presetId = preset.Id;
+            _presetDevice = target.Id;
             _device.SetMaster(preset.MasterVolume / 100f, preset.MasterMuted);
             missing = ApplyApps(snap, preset.Apps);
+            retry = missing.Count > 0 && _retryDelays.Count > 0;
+            if (retry)
+            {
+                _settling++;
+            }
         }
 
         _log($"プリセット: 当てた(アプリ {(preset.Apps.Count - missing.Count).ToString(CultureInfo.InvariantCulture)}/{preset.Apps.Count.ToString(CultureInfo.InvariantCulture)})");
-        if (missing.Count > 0 && _retryDelays.Count > 0)
+        if (retry)
         {
             _ = RetryAsync(target.Id, missing);
         }
@@ -241,23 +372,33 @@ public sealed class MixerService : IAudioSessions
     // IAudioDevice の本物は Core Audio の失敗を自分で捨てる(CoreAudioDevice.Use)ので、ここでは受けない
     private async Task RetryAsync(string deviceId, List<MixerPresetApp> missing)
     {
-        foreach (var delay in _retryDelays)
+        try
         {
-            await Task.Delay(delay).ConfigureAwait(false);
-            lock (_lock)
+            foreach (var delay in _retryDelays)
             {
-                var snap = _device.Read();
-                if (snap.DeviceId != deviceId)
+                await Task.Delay(delay).ConfigureAwait(false);
+                lock (_lock)
                 {
-                    return; // 人が別のデバイスへ切り替えた
+                    var snap = _device.Read();
+                    if (snap.DeviceId != deviceId)
+                    {
+                        return; // 人が別のデバイスへ切り替えた
+                    }
+
+                    missing = ApplyApps(snap, missing);
                 }
 
-                missing = ApplyApps(snap, missing);
+                if (missing.Count == 0)
+                {
+                    break;
+                }
             }
-
-            if (missing.Count == 0)
+        }
+        finally
+        {
+            lock (_lock)
             {
-                break;
+                _settling--;
             }
         }
 
@@ -274,7 +415,7 @@ public sealed class MixerService : IAudioSessions
 
     private static int Percent(float v) => (int)Math.Round(Math.Clamp(v, 0f, 1f) * 100, MidpointRounding.AwayFromZero);
 
-    private static MixerStateMsg Build(AudioSnapshot snap, Settings s, out IReadOnlyList<MixerAppRow> all)
+    private static MixerStateMsg Build(AudioSnapshot snap, Settings s, string? currentPreset, out IReadOnlyList<MixerAppRow> all)
     {
         IReadOnlyList<MixerPresetInfo>? presets = s.MixerPresets.Count == 0 ? null : s.MixerPresets.Select(p => new MixerPresetInfo(p.Id, p.Name, p.DeviceName)).ToList();
         if (!snap.HasDevice)
@@ -302,6 +443,6 @@ public sealed class MixerService : IAudioSessions
             .ToList();
         var rows = all.Where(r => !r.Hidden).Take(MaxRows).Select(r => new MixerRow(r.Key, r.Name, r.Volume, r.Muted, r.Active)).ToList();
         return new MixerStateMsg(new MixerMaster(Percent(snap.MasterVolume), snap.MasterMuted), rows,
-            Device: snap.DeviceName.Length == 0 ? null : snap.DeviceName, Presets: presets);
+            Device: snap.DeviceName.Length == 0 ? null : snap.DeviceName, Presets: presets, CurrentPreset: currentPreset);
     }
 }

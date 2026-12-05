@@ -97,13 +97,23 @@
                                             </Button>
                                         </StackPanel>
                                         <StackPanel VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                            <DockPanel>
+                                                <!-- 今のプリセット(音量を変えると自動で保存される物)の印 -->
+                                                <Border x:Name="CurrentBadge" DockPanel.Dock="Right" Background="{DynamicResource AccentBrush}" CornerRadius="4" Padding="6,1" Margin="8,0,0,0"
+                                                        VerticalAlignment="Center" Visibility="Collapsed">
+                                                    <TextBlock Text="{local:Str Mixer_PresetCurrent}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource OnAccentBrush}" />
+                                                </Border>
+                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                            </DockPanel>
                                             <TextBlock Text="{Binding Detail}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" TextTrimming="CharacterEllipsis" Margin="0,1,0,0" />
                                             <TextBlock x:Name="StatusText" Style="{StaticResource NoteText}" Text="{Binding Status}" Foreground="{DynamicResource AccentBrush}" Margin="0,4,0,0" />
                                         </StackPanel>
                                     </DockPanel>
                                 </Border>
                                 <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding Current}" Value="True">
+                                        <Setter TargetName="CurrentBadge" Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
                                     <DataTrigger Binding="{Binding Status}" Value="">
                                         <Setter TargetName="StatusText" Property="Visibility" Value="Collapsed" />
                                     </DataTrigger>

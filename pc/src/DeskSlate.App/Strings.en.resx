@@ -287,7 +287,7 @@
   <data name="Mixer_SystemSounds" xml:space="preserve"><value>System sounds</value></data>
   <data name="Mixer_SystemSub" xml:space="preserve"><value>Windows alerts and notifications</value></data>
   <data name="Mixer_PresetHeader" xml:space="preserve"><value>Volume presets</value></data>
-  <data name="Mixer_PresetNote" xml:space="preserve"><value>When you change earphones or speakers, bring back the playback device and volumes together. You can also apply them from the tablet's mixer.</value></data>
+  <data name="Mixer_PresetNote" xml:space="preserve"><value>When you change earphones or speakers, bring back the playback device and volumes together. You can also apply them from the tablet's mixer. The preset marked "In use" is saved automatically when you change a volume.</value></data>
   <data name="Mixer_PresetName" xml:space="preserve"><value>Name</value></data>
   <data name="Mixer_PresetSave" xml:space="preserve"><value>Save current volumes</value></data>
   <data name="Mixer_PresetNoDevice" xml:space="preserve"><value>There is no playback device, so nothing can be saved.</value></data>
@@ -298,6 +298,7 @@
   <data name="Mixer_QuickLabel" xml:space="preserve"><value>Apply a preset</value></data>
   <data name="Mixer_PresetApply" xml:space="preserve"><value>Apply</value></data>
   <data name="Mixer_PresetOverwrite" xml:space="preserve"><value>Overwrite</value></data>
+  <data name="Mixer_PresetCurrent" xml:space="preserve"><value>In use</value></data>
   <data name="Mixer_PresetOverwritten" xml:space="preserve"><value>Overwritten with the current volumes</value></data>
   <data name="Mixer_PresetRename" xml:space="preserve"><value>Rename</value></data>
   <data name="Mixer_PresetDelete" xml:space="preserve"><value>Delete</value></data>

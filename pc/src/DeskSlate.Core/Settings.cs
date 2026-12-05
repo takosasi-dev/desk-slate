@@ -48,6 +48,9 @@ public sealed record Settings
 
     /// <summary>音量プリセット(2026-12-05。MixerPresets.cs)。</summary>
     public IReadOnlyList<MixerPreset> MixerPresets { get; init; } = [];
+
+    /// <summary>今のプリセットの ID(最後に当てた・保存した物。無ければ "")。音量を変えるとこのプリセットに自動で保存する(MixerService)。</summary>
+    public string MixerCurrentPreset { get; init; } = "";
     public Dashboard Dashboard { get; init; } = new();
     public IReadOnlyList<MonitorDef> Monitors { get; init; } = [];
     public bool SensorHostEnabled { get; init; }
@@ -67,6 +70,7 @@ public sealed record Settings
     public Settings Normalize()
     {
         var d = new Settings();
+        var presets = MixerPresetLimits.Sanitize(MixerPresets);
         return this with
         {
             Port = Port is >= 1024 and <= 65535 ? Port : d.Port,
@@ -83,7 +87,8 @@ public sealed record Settings
             BlockedApps = BlockedApps ?? d.BlockedApps,
             MixerPinned = MixerPinned ?? d.MixerPinned,
             MixerHidden = MixerHidden ?? d.MixerHidden,
-            MixerPresets = MixerPresetLimits.Sanitize(MixerPresets),
+            MixerPresets = presets,
+            MixerCurrentPreset = presets.Any(p => p.Id == MixerCurrentPreset) ? MixerCurrentPreset! : "", // 消したプリセットは指さない
             Panel = (Panel ?? d.Panel).Normalize(),
             Dashboard = (Dashboard ?? d.Dashboard).Normalize(),
             Monitors = (Monitors ?? d.Monitors).Where(m => m is not null).ToList(),

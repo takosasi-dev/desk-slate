@@ -55,6 +55,8 @@ internal static partial class Program
         Check(mv.PresetNameBox.Text.Length == 0 && !mv.SaveButton.IsEnabled && mv.PresetNone.Visibility != Visibility.Visible && mv.PresetList.Items.Count == 1
             && PresetRowAt(mv, 0) is { Name: "スピーカー" } r0 && r0.Detail.Contains("Speakers", StringComparison.Ordinal) && r0.Detail.Contains(Strings.Format("Mixer_PresetApps", 3), StringComparison.Ordinal),
             "保存すると欄が空に戻り、一覧に名前・デバイス名・アプリの数が出る");
+        Check(PresetRowAt(mv, 0).Current && host.Settings.MixerCurrentPreset == p1.Id && host.Mixer!.Current.CurrentPreset == p1.Id,
+            "保存した物が今のプリセットになり(設定の mixerCurrentPreset・端末へ送る currentPreset)、行に「使用中」の印");
 
         // もう 1 つ(今度はヘッドホンを既定にして)
         Check(audio.SetDefault("fake-headphones"), "(偽の)既定のデバイスを Headphones にする");
@@ -64,6 +66,7 @@ internal static partial class Program
         mv.Refresh();
         var p2 = host.Settings.MixerPresets[1];
         Check(p2 is { DeviceId: "fake-headphones", DeviceName: "Headphones" }, $"2 つ目は Headphones: {p2.DeviceName}");
+        Check(!PresetRowAt(mv, 0).Current && PresetRowAt(mv, 1).Current && host.Settings.MixerCurrentPreset == p2.Id, "2 つ目を保存すると、印は 2 つ目へ移る");
 
         // 当てる: 別のスレッドで既定のデバイスを切り替え、音量を入れ、結果の文が行に出る
         var ui = Environment.CurrentManagedThreadId;
@@ -73,6 +76,19 @@ internal static partial class Program
             $"「当てる」は既定のデバイスを Speakers に切り替える(画面と別のスレッド: {audio.SwitchThread} / {ui})");
         Check(audio.Sets.Contains("master") && audio.Sets.Contains("s-chrome") && audio.Sets.Contains("s-discord") && audio.Sets.Contains("s-system"), $"全体とアプリの音量も入れる: {string.Join(",", audio.Sets)}");
         Check(PresetRowAt(mv, 0) is { Status: var ok, StatusError: false } && ok == Strings.Get("Mixer_PresetApplied") && PresetRowAt(mv, 1).Status.Length == 0, "成功すると「当てました」が行の中に出る");
+        Check(PresetRowAt(mv, 0).Current && !PresetRowAt(mv, 1).Current && WaitFor(() => host.Settings.MixerCurrentPreset == p1.Id), "当てた物が今のプリセットになる(印が 1 つ目へ戻る)");
+        var listBefore = mv.PresetList.ItemsSource;
+        audio.Master = 0.5f; // 人が音量を変えた
+        host.RefreshMixer();
+        host.RefreshMixer();
+        Check(WaitFor(() => host.Settings.MixerPresets[0].MasterVolume == 50) && host.Settings.MixerPresets[1].MasterVolume == 72,
+            $"音量を変えると、今のプリセットだけに自動で保存される: {host.Settings.MixerPresets[0].MasterVolume}/{host.Settings.MixerPresets[1].MasterVolume}");
+        mv.Refresh();
+        Check(ReferenceEquals(listBefore, mv.PresetList.ItemsSource), "音量の書き戻しで設定が変わっても、見た目が同じなら一覧を作り直さない(押している最中のボタンが外れない)");
+        audio.Master = 0.72f;
+        host.RefreshMixer();
+        host.RefreshMixer();
+        Check(WaitFor(() => host.Settings.MixerPresets[0].MasterVolume == 72), "戻すと保存も戻る");
 
         // 切り替えられない
         audio.FailSwitch = true;

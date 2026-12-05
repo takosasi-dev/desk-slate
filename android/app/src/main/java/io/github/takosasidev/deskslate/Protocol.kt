@@ -69,13 +69,15 @@ data class MixerState(
     val device: String? = null,
     /** PC に保存された音量プリセット(古い PC は送らない = 空)。 */
     val presets: List<MixerPresetInfo> = emptyList(),
+    /** 今のプリセットの id(PC が最後に当てた・保存した物。無い・古い PC は null)。音量を変えると PC がこのプリセットに自動で保存する。 */
+    val currentPreset: String? = null,
 ) {
     companion object {
         const val MASTER = "master"
 
         /**
          * master・rows と行の 5 つは必須。noDevice は無ければ偽(Core が足す項目)。音量は 0〜100 に丸める。
-         * device・presets は任意(無ければ null・空)。プリセットは id と name が読めない物だけ捨てる(任意の項目なので接続は切らない)。
+         * device・presets・currentPreset は任意(無ければ null・空)。プリセットは id と name が読めない物だけ捨てる(任意の項目なので接続は切らない)。
          */
         fun parse(p: ByteArray): MixerState = Messages.json(p) { o ->
             val m = o.getJSONObject("master")
@@ -95,6 +97,7 @@ data class MixerState(
                     val name = r.optString("name")
                     if (id.isEmpty() || name.isEmpty()) null else MixerPresetInfo(id, name, r.optString("device"))
                 },
+                if (o.isNull("currentPreset")) null else o.optString("currentPreset").ifEmpty { null },
             )
         }
     }

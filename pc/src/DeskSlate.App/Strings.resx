@@ -287,7 +287,7 @@
   <data name="Mixer_SystemSounds" xml:space="preserve"><value>システム音</value></data>
   <data name="Mixer_SystemSub" xml:space="preserve"><value>Windows の通知音など</value></data>
   <data name="Mixer_PresetHeader" xml:space="preserve"><value>音量プリセット</value></data>
-  <data name="Mixer_PresetNote" xml:space="preserve"><value>イヤホンやスピーカーを替えた時に、再生デバイスと音量をまとめて戻せます。タブレットのミキサーからも当てられます。</value></data>
+  <data name="Mixer_PresetNote" xml:space="preserve"><value>イヤホンやスピーカーを替えた時に、再生デバイスと音量をまとめて戻せます。タブレットのミキサーからも当てられます。「使用中」のプリセットは、音量を変えると自動で保存されます。</value></data>
   <data name="Mixer_PresetName" xml:space="preserve"><value>名前</value></data>
   <data name="Mixer_PresetSave" xml:space="preserve"><value>今の音量を保存</value></data>
   <data name="Mixer_PresetNoDevice" xml:space="preserve"><value>再生デバイスが無いので保存できません</value></data>
@@ -298,6 +298,7 @@
   <data name="Mixer_QuickLabel" xml:space="preserve"><value>プリセットを当てる</value></data>
   <data name="Mixer_PresetApply" xml:space="preserve"><value>当てる</value></data>
   <data name="Mixer_PresetOverwrite" xml:space="preserve"><value>上書き保存</value></data>
+  <data name="Mixer_PresetCurrent" xml:space="preserve"><value>使用中</value></data>
   <data name="Mixer_PresetOverwritten" xml:space="preserve"><value>今の音量で上書きしました</value></data>
   <data name="Mixer_PresetRename" xml:space="preserve"><value>名前を変える</value></data>
   <data name="Mixer_PresetDelete" xml:space="preserve"><value>削除</value></data>

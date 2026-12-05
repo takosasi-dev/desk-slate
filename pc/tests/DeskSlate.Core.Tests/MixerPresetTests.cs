@@ -250,7 +250,9 @@ public sealed class MixerPresetTests : IDisposable
         var st = MessageJson.Deserialize<MixerStateMsg>(P("mixer_state_presets"));
         Assert.Equal("ヘッドホン", st.Device);
         Assert.Equal([new MixerPresetInfo("p1", "イヤホン", "ヘッドホン"), new MixerPresetInfo("p2", "スピーカー", "Speakers")], st.Presets!);
+        Assert.Equal("p1", st.CurrentPreset);
         Assert.Null(MessageJson.Deserialize<MixerStateMsg>(P("mixer_state")).Presets); // 古い形も読める
+        Assert.Null(MessageJson.Deserialize<MixerStateMsg>(P("mixer_state")).CurrentPreset);
         Assert.Equal(new MixerPresetMsg("p1"), MessageJson.Deserialize<MixerPresetMsg>(P("mixer_preset")));
         Assert.Equal(0x62, all["mixer_preset"].GetProperty("type").GetInt32());
         Assert.Equal(new RejectMsg(0x62, Reasons.NotFound), MessageJson.Deserialize<RejectMsg>(P("reject_mixer_preset_not_found")));

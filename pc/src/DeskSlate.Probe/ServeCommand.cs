@@ -128,7 +128,7 @@ internal static class ServeCommand
         using var dashboard = new DashboardService(() => hub.Settings with { SensorHostEnabled = o.Sensors, QuakeEnabled = o.QuakeFile is not null },
             new ServeMetrics(), new ServeProbes(Out), new ServeSensors(o.Sensors), new ServeQuake(o.QuakeFile), clock, log.Write, quakeSandbox: true) { NowPlaying = nowPlaying };
         dashboard.Alert += a => Out($"ALERT {a.Kind}"); // 文は監視の名前を含むので出さない
-        var mixer = new MixerService(audio, () => hub.Settings, log.Write);
+        var mixer = new MixerService(audio, () => hub.Settings, log.Write) { Save = hub.UpdateAsync };
         var mic = new ServeMic(Out);
         hub.Attach(new DeskServices(
             mixer,

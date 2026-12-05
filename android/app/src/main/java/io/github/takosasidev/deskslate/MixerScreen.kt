@@ -83,7 +83,7 @@ fun MixerTab(ui: UiState, connector: Connector, modifier: Modifier = Modifier) {
     }
 }
 
-/** 高さ 64dp の 1 行: 左に今の出力(断られた時はその文)、右にプリセットを選ぶ下向きの一覧の鍵。非常停止中と返事待ちの間は押せない。 */
+/** 高さ 64dp の 1 行: 左に今の出力(断られた時はその文)、右にプリセットを選ぶ下向きの一覧の鍵(今のプリセットがあれば灯とその名前)。非常停止中と返事待ちの間は押せない。 */
 @Composable
 private fun PresetRow(ui: UiState, m: MixerState, connector: Connector) {
     val pending = ui.presetPending != null
@@ -105,13 +105,16 @@ private fun PresetRow(ui: UiState, m: MixerState, connector: Connector) {
             )
         }
         val choose = stringResource(R.string.mixer_preset_choose)
-        val shown = if (pending) stringResource(R.string.mixer_preset_applying) else choose
+        // 今のプリセット(PC が最後に当てた・保存した物。音量を変えると PC が自動で保存する)
+        val current = m.presets.firstOrNull { it.id == m.currentPreset }
+        val shown = if (pending) stringResource(R.string.mixer_preset_applying) else current?.name ?: choose
         Box {
             ContentKey(
-                Modifier.width(320.dp).height(60.dp).semantics { contentDescription = choose },
+                Modifier.width(320.dp).height(60.dp).semantics { contentDescription = if (current == null) choose else "$choose: ${current.name}" },
                 enabled = enabled, onClick = { open = true },
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (current != null && !pending) Lamp(Palette.Accent, lit = true)
                     Text(shown, style = MaterialTheme.typography.titleMedium, color = Palette.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     Icon(Glyphs.Down, contentDescription = null, tint = Palette.TextMuted, modifier = Modifier.size(24.dp))
                 }
@@ -123,7 +126,7 @@ private fun PresetRow(ui: UiState, m: MixerState, connector: Connector) {
             ) {
                 m.presets.forEach { p ->
                     key(p.id) {
-                        val current = m.device != null && m.device == p.device
+                        val current = p.id == m.currentPreset
                         DropdownMenuItem(
                             text = {
                                 Column {
@@ -131,7 +134,7 @@ private fun PresetRow(ui: UiState, m: MixerState, connector: Connector) {
                                     Text(p.device, style = MaterialTheme.typography.labelSmall, color = Palette.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             },
-                            // 今の出力と同じデバイスの項目だけ点いた灯(他は同じ幅の空きで頭をそろえる)
+                            // 今のプリセットだけ点いた灯(他は同じ幅の空きで頭をそろえる)
                             leadingIcon = { if (current) Lamp(Palette.Accent, lit = true) else Spacer(Modifier.size(14.dp)) },
                             onClick = { open = false; connector.mixerPreset(p.id) },
                             modifier = Modifier.heightIn(min = 56.dp),

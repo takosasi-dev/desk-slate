@@ -91,7 +91,7 @@ PC 側の実装は `pc\src\DeskSlate.Core`(`FrameCodec.cs` `LinkMessages.cs` `Me
 | 0x59 | NowPlayingArt | PC → 端末 | バイナリ(下の 6)。ジャケットの絵 |
 | 0x5A | MediaCommand | 端末 → PC | `{ command }`。`playPause` `next` `prev` のどれか |
 | 0x5B | ButtonArt | PC → 端末 | バイナリ(下の 6)。ボタンの絵(exe のアイコン) |
-| 0x60 | MixerState | PC → 端末 | `{ master: { volume, muted }, rows: [ { key, name, volume, muted, active } ], noDevice, device?, presets?: [ { id, name, device } ] }` |
+| 0x60 | MixerState | PC → 端末 | `{ master: { volume, muted }, rows: [ { key, name, volume, muted, active } ], noDevice, device?, presets?: [ { id, name, device } ], currentPreset? }` |
 | 0x61 | MixerSet | 端末 → PC | `{ key, volume?, muted? }` |
 | 0x62 | MixerPreset | 端末 → PC | `{ id }`。音量プリセットを当てる |
 | 0x70 | DashLayout | PC → 端末 | `{ pages: [ { id, name, tiles: [ { id, kind, title, unit? } ] } ] }` |
@@ -318,6 +318,8 @@ PC が受ける JSON は、必須の項目が無い物と、null を入れた物
 - 音量プリセットは PC の「ミキサー」の画面で、今の既定の再生デバイス・全体・全部の行(隠した行も)の音量とミュートを保存する(8 個まで、名前は 20 文字まで)。端末へは `MixerState` の `presets` で名前と切り替え先のデバイスの名前だけを送り、音量の中身は送らない。
 - 端末が `MixerPreset` を送ると、PC はデバイスを ID で探し(無ければ同じ名前が 1 つだけの時その名前で)、既定でなければ 3 つの役割(コンソール・マルチメディア・通信)の既定を切り替えてから、全体と保存したアプリの音量・ミュートを入れる。保存に無いアプリには触らない。デバイスが見つからなければ `not_found`、切り替えられなければ `write_failed`(どちらも何も変えない)。知らない `id` も `not_found`。
 - 切り替えの直後はアプリの音がまだ新しいデバイスへ移っていない事があるので、行の無かったアプリには 1.5 秒後と 4 秒後に当て直す(その間に既定が変わったらやめる)。
+- 最後に当てた(端末・PC の画面・パネルのボタンのどれでも)か、PC の画面で保存・上書きしたプリセットが「今のプリセット」になる。PC は `MixerState` の `currentPreset` にその `id` を書く(既定の再生デバイスがそのプリセットの物でない間と、プリセットが無い間は書かない)。端末はその名前をプリセットの鍵に出す。
+- 今のプリセットがある間、PC は全体とアプリの音量・ミュートの変化(端末のフェーダー・PC の音量ミキサーのどちらでも)をそのプリセットに書き戻す。書くのは、読み直した値が前の回と同じになってから(動かしている最中は書かない。`mixerPollMs` の 1〜2 回分の後)。今は行の無いアプリの保存は残し、保存に無かったアプリは足す。当て直しの途中と、既定の再生デバイスが別の物の間は書かない。書き戻しで PC が音量を入れる事は無い(後から起動したアプリは、現れた時の音量をそのまま保存する)。
 
 ### ダッシュボード
 
@@ -349,7 +351,7 @@ PC が受ける JSON は、必須の項目が無い物と、null を入れた物
 |---|---|
 | `MixerState` の `noDevice` | 既定の再生デバイスが無いとき真。このとき `rows` は空で、端末は「再生デバイスがありません」と出す。無ければ偽として読む |
 | ミキサーの `key` | 行は exe 名の小文字。全体の音量は `master`、システム音の行は `system` |
-| `MixerState` の `device`・`presets` | 2026-12-05 に足した。どちらも無ければ書かない(古い端末は読み飛ばす)。`device` は今の既定の再生デバイスの名前 |
+| `MixerState` の `device`・`presets`・`currentPreset` | 2026-12-05 に足した。どれも無ければ書かない(古い端末は読み飛ばす)。`device` は今の既定の再生デバイスの名前、`currentPreset` は今のプリセットの `id` |
 | 既定の再生デバイスの切り替え | Windows に公開の API が無いので、非公開の `IPolicyConfig`(Windows 7 からある)を使う。無くなったら `write_failed` |
 | `HelloAck` の `touchEnabled` | TabSpan と同じ形のまま残し、いつも `false` |
 | 写真のかたまり | 1 つ 256 KiB まで、`offset` は順。崩れたら(順の飛び・大きすぎ・名乗った長さを超える)その写真を壊れた扱いにして、`PhotoEnd` で `hash_mismatch` を返す。端末は画素を回してから JPEG(長辺 2,560 以下、品質 85)にする(EXIF の向きに頼らない) |

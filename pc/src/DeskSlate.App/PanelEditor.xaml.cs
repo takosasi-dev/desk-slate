@@ -543,7 +543,9 @@ public partial class PanelEditor : UserControl
         }
 
         var s = host.Settings;
-        var key = (s.Panel, s.AllowKeyActions, s.AllowScriptActions, s.AllowPowerActions, s.Monitors, s.MixerPresets);
+        // プリセットは選びに出す所(ID・名前・デバイス名)だけ比べる(今のプリセットは音量を変えるたびに中身が書き換わる)
+        var key = (s.Panel, s.AllowKeyActions, s.AllowScriptActions, s.AllowPowerActions, s.Monitors,
+            string.Join('\n', s.MixerPresets.Select(p => $"{p.Id}\t{p.Name}\t{p.DeviceName}")));
         if (!force && Equals(key, _renderedKey))
         {
             return;

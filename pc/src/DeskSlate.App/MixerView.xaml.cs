@@ -17,8 +17,9 @@ public sealed record MixerViewRow(string Key, string Name, string Sub, string Vo
 /// <summary>「隠しているアプリ」の 1 行。</summary>
 public sealed record MixerHiddenRow(string Key, string Name);
 
-/// <summary>音量プリセットの 1 行(画面に出す形)。Detail = デバイスの名前とアプリの数。Status は当てた結果の文(無ければ "")。CanOverwrite = 今の音量で上書きできる(再生デバイスがある)。</summary>
-public sealed record MixerPresetRow(string Id, string Name, string Detail, string Status, bool StatusError, bool CanOverwrite);
+/// <summary>音量プリセットの 1 行(画面に出す形)。Detail = デバイスの名前とアプリの数。Status は当てた結果の文(無ければ "")。CanOverwrite = 今の音量で上書きできる(再生デバイスがある)。
+/// Current = 今のプリセット(音量を変えると自動で保存される物。「使用中」の印を出す)。</summary>
+public sealed record MixerPresetRow(string Id, string Name, string Detail, string Status, bool StatusError, bool CanOverwrite, bool Current = false);
 
 public partial class MixerView : UserControl
 {
@@ -32,7 +33,8 @@ public partial class MixerView : UserControl
 
     // 音量プリセット: 当てた結果の文(プリセットの Id ごと)・名前を変えている最中の Id・当てている最中か
     private readonly Dictionary<string, (string Text, bool Error)> _status = [];
-    private (IReadOnlyList<MixerPreset> Presets, bool Device)? _presetsDrawn;
+    private string? _presetsDrawn;
+    private string? _currentShown;
     private string? _renaming;
     private bool _applying;
 
@@ -216,17 +218,22 @@ public partial class MixerView : UserControl
         }
 
         var presets = host.Settings.MixerPresets;
-        if (_presetsDrawn is { } d && ReferenceEquals(d.Presets, presets) && d.Device == _hasDevice)
+        var current = host.Mixer?.Current.CurrentPreset;
+
+        // 画面に出る所(名前・デバイス・アプリの数・使用中の印)だけ比べる。今のプリセットは音量を変えるたびに設定の中身が書き換わるので、
+        // 一覧の入れ替わりで比べると、押している最中のボタンが木から外れる
+        var drawn = $"{_hasDevice}\n{current}\n" + string.Join("\n", presets.Select(p => $"{p.Id}\t{p.Name}\t{p.DeviceName}\t{p.Apps.Count}"));
+        if (drawn == _presetsDrawn)
         {
             return;
         }
 
-        _presetsDrawn = (presets, _hasDevice);
+        _presetsDrawn = drawn;
         PresetList.ItemsSource = presets.Select(p =>
         {
             var (text, error) = _status.TryGetValue(p.Id, out var st) ? st : ("", false);
             var device = p.DeviceName.Length > 0 ? p.DeviceName : Strings.Get("Mixer_PresetDeviceUnknown");
-            return new MixerPresetRow(p.Id, p.Name, $"{device}   {Strings.Format("Mixer_PresetApps", p.Apps.Count)}", text, error, _hasDevice);
+            return new MixerPresetRow(p.Id, p.Name, $"{device}   {Strings.Format("Mixer_PresetApps", p.Apps.Count)}", text, error, _hasDevice, p.Id == current);
         }).ToList();
         PresetNone.Visibility = presets.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (_renaming is { } r && !presets.Any(p => p.Id == r))
@@ -260,6 +267,14 @@ public partial class MixerView : UserControl
                 {
                     QuickBox.Items.Add(new ComboBoxItem { Tag = p.Id, Content = QuickText(p) });
                 }
+            }
+
+            // 今のプリセットが替わったら(端末やボタンから当てた時も)、選びをそれに合わせる
+            var current = _host?.Mixer?.Current.CurrentPreset;
+            if (current != _currentShown)
+            {
+                _currentShown = current;
+                _quickId = current ?? _quickId;
             }
 
             // 選んだ物が消えた(または最初)なら、今の既定のデバイスのプリセット(いくつかあれば最初の物)。無ければ空
@@ -341,7 +356,9 @@ public partial class MixerView : UserControl
         }
 
         PresetNameBox.Clear();
-        Apply(s => s.MixerPresets.Count >= MixerPresetLimits.MaxPresets ? s : s with { MixerPresets = [.. s.MixerPresets, preset] });
+        Apply(s => s.MixerPresets.Count >= MixerPresetLimits.MaxPresets ? s : s with { MixerPresets = [.. s.MixerPresets, preset], MixerCurrentPreset = preset.Id });
+        mixer.SetCurrent(preset); // 保存した物が今のプリセット(この後の音量の変化はこれに自動で保存される)
+        Redraw();
         return true;
     }
 
@@ -360,7 +377,8 @@ public partial class MixerView : UserControl
         }
 
         var replaced = now with { Id = existing.Id, Name = existing.Name };
-        Apply(s => s with { MixerPresets = [.. s.MixerPresets.Select(p => p.Id == id ? replaced : p)] });
+        Apply(s => s with { MixerPresets = [.. s.MixerPresets.Select(p => p.Id == id ? replaced : p)], MixerCurrentPreset = id });
+        mixer.SetCurrent(replaced);
         SetStatus(id, Strings.Get("Mixer_PresetOverwritten"), false);
         return true;
     }

@@ -53,6 +53,7 @@ class MixerPresetTest {
             listOf(MixerPresetInfo("p1", "イヤホン", "ヘッドホン"), MixerPresetInfo("p2", "スピーカー", "Speakers")),
             m.presets,
         )
+        assertEquals("p1", m.currentPreset)
     }
 
     @Test
@@ -60,6 +61,7 @@ class MixerPresetTest {
         val m = MixerState.parse("""{"master":{"volume":10,"muted":false},"rows":[],"noDevice":false}""".toByteArray())
         assertNull(m.device)
         assertTrue(m.presets.isEmpty())
+        assertNull(m.currentPreset)
         // 古い例(frames.json の mixer_state)も同じ
         val v = MixerState.parse(frame("mixer_state", DsType.MIXER_STATE))
         assertNull(v.device)
@@ -75,6 +77,11 @@ class MixerPresetTest {
         assertNull(m.device)
         assertTrue(m.noDevice)
         assertEquals(listOf(MixerPresetInfo("a", "A", "X")), m.presets)
+        // currentPreset が null・空・無い時は null(今のプリセットなし)
+        val base = """{"master":{"volume":1,"muted":false},"rows":[]"""
+        assertNull(MixerState.parse("""$base,"currentPreset":null}""".toByteArray()).currentPreset)
+        assertNull(MixerState.parse("""$base,"currentPreset":""}""".toByteArray()).currentPreset)
+        assertEquals("a", MixerState.parse("""$base,"currentPreset":"a"}""".toByteArray()).currentPreset)
         assertTrue(MixerState.parse("""{"master":{"volume":1,"muted":false},"rows":[],"presets":[]}""".toByteArray()).presets.isEmpty())
     }
 
@@ -118,10 +125,13 @@ class MixerPresetTest {
 
     @Test
     fun viewKeepsDeviceAndPresets() {
-        val pc = MixerState(MixerChannel(40, false), listOf(MixerRow("a.exe", "a", 10, false, true)), device = "A", presets = listOf(MixerPresetInfo("p", "P", "A")))
+        val pc = MixerState(
+            MixerChannel(40, false), listOf(MixerRow("a.exe", "a", 10, false, true)), device = "A", presets = listOf(MixerPresetInfo("p", "P", "A")), currentPreset = "p",
+        )
         val shown = MixerView.merge(pc, mapOf("a.exe" to 90))
         assertEquals("A", shown.device)
         assertEquals(pc.presets, shown.presets)
+        assertEquals("p", shown.currentPreset)
         assertEquals("A", MixerView.withVolume(pc, MixerState.MASTER, 5).device)
     }
 }

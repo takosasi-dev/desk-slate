@@ -31,7 +31,10 @@ internal static partial class Program
         /// <summary>真なら SetDefault が失敗する(write_failed の確かめ)。</summary>
         public bool FailSwitch { get; set; }
 
-        public AudioSnapshot Read() => new(true, Default.Id, 0.72f, false,
+        /// <summary>全体の音量(人が Windows の側で変えた事にする時に書き換える)。</summary>
+        public float Master { get; set; } = 0.72f;
+
+        public AudioSnapshot Read() => new(true, Default.Id, Master, false,
         [
             new AudioSessionInfo("s-chrome", "chrome.exe", false, 0.30f, false, true),
             new AudioSessionInfo("s-discord", "discord.exe", false, 0.85f, false, true),
@@ -60,6 +63,7 @@ internal static partial class Program
         public void Reset()
         {
             Default = Devices[0];
+            Master = 0.72f;
             FailSwitch = false;
             Sets.Clear();
             Switches.Clear();

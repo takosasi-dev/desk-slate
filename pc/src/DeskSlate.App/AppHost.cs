@@ -140,7 +140,7 @@ public sealed class AppHost : IAsyncDisposable
         _foreground.Changed += OnForegroundChanged;
 
         // Phase 3〜5 の部品(押す口は DeskHub.Keys = 押したままを覚え、非常停止で離す口)。つないだ直後の 1 回を逃さないよう、待ち受けより先に付ける
-        Mixer = new MixerService(audio, () => _hub.Settings, Log.Write);
+        Mixer = new MixerService(audio, () => _hub.Settings, Log.Write) { Save = _hub.UpdateAsync };
         Mixer.Changed += () => Changed?.Invoke();
         var pad = new PadTranslator(_hub.Keys, () => _hub.Settings, _clock);
         var scan = new ScanService(_hub.Keys, clipboard, () => _hub.Settings, Log.Write) { Slot = Runner.Slot };

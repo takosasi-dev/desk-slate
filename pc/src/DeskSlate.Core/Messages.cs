@@ -148,8 +148,9 @@ public sealed record MixerPresetInfo(string Id, string Name, string Device);
 /// <param name="NoDevice">既定の再生デバイスが無い(rows は空。端末は「再生デバイスがありません」。契約で足した)。</param>
 /// <param name="Device">今の既定の再生デバイスの名前(2026-12-05)。分からなければ書かない。</param>
 /// <param name="Presets">音量プリセット(2026-12-05)。1 つも無ければ書かない。</param>
+/// <param name="CurrentPreset">今のプリセットの ID(2026-12-05)。最後に当てた・保存した物で、今の既定の再生デバイスがそのプリセットの物の時だけ書く。</param>
 public sealed record MixerStateMsg(MixerMaster Master, IReadOnlyList<MixerRow> Rows, bool NoDevice = false,
-    string? Device = null, IReadOnlyList<MixerPresetInfo>? Presets = null);
+    string? Device = null, IReadOnlyList<MixerPresetInfo>? Presets = null, string? CurrentPreset = null);
 
 public sealed record MixerSetMsg(string Key, int? Volume = null, bool? Muted = null);
 
