@@ -75,12 +75,19 @@ public sealed record PageAction : ButtonAction
     public override ButtonAction Normalize() => this with { PageId = PageId ?? "" };
 }
 
-/// <summary>音量とマイク。Target は master・mic・exe 名(小文字)。Command は toggleMute・up・down(mic は toggleMute だけ)。Step は 1〜25。</summary>
+/// <summary>
+/// 音量とマイク。Target は master・mic・exe 名(小文字)。Command は toggleMute・up・down(mic は toggleMute だけ)。Step は 1〜25。
+/// Command が preset(2026-12-05)なら、Preset の ID の音量プリセットを当てる(Target と Step は見ない)。
+/// </summary>
 public sealed record AudioAction : ButtonAction
 {
     public string Target { get; init; } = "master";
     public string Command { get; init; } = "toggleMute";
     public int Step { get; init; } = 5;
+
+    /// <summary>当てる音量プリセットの ID(Command が preset の時だけ書く)。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Preset { get; init; }
 
     [JsonIgnore]
     public override Operation Op => Operation.ButtonAudio;

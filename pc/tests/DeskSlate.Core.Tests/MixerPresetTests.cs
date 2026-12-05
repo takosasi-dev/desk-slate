@@ -268,6 +268,42 @@ public sealed class MixerPresetTests : IDisposable
         return doc.RootElement.Clone();
     }
 
+    // ---- パネルのボタン(音量とマイク の preset) ----
+
+    [Fact]
+    public async Task パネルのボタンからプリセットを当てる_消したプリセットは_not_found()
+    {
+        var d = Two();
+        var settings = new Settings
+        {
+            MixerPresets = [Ear()],
+            Panel = PanelSamples.Of(
+                PanelSamples.Button("ear", new AudioAction { Command = "preset", Preset = "p-ear" }),
+                PanelSamples.Button("gone", new AudioAction { Command = "preset", Preset = "p-gone" })),
+        };
+        var r = new PanelRunner(() => settings, new FakeOpener(), new FakeKeys(), new FakeScripts { ExitAtOnce = true }, () => "notepad.exe", new FixedClock(), _ => { },
+            new FakeDelay().Delay)
+        {
+            Extras = new PanelExtras(Mixer: Mixer(d, settings)),
+        };
+
+        Assert.Equal(new ButtonResultMsg(1, true), await r.RunAsync(new ButtonPressMsg("ear", 1), default));
+        Assert.Equal("ear", d.Default);
+        Assert.Equal(new ButtonResultMsg(2, false, Reasons.NotFound), await r.RunAsync(new ButtonPressMsg("gone", 2), default));
+
+        d.All.Remove("ear");
+        Assert.Equal(Reasons.NotFound, (await r.RunAsync(new ButtonPressMsg("ear", 3), default)).Reason); // デバイスが抜けている
+    }
+
+    [Fact]
+    public void ボタンのプリセットは_ID_が要り_対象と量は見ない()
+    {
+        Assert.Equal("audio_preset", PanelRules.CheckAudio(new AudioAction { Command = "preset" }));
+        Assert.Null(PanelRules.CheckAudio(new AudioAction { Command = "preset", Preset = "p1", Target = "", Step = 0 }));
+        var json = System.Text.Encoding.UTF8.GetString(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes<ButtonAction>(new AudioAction(), SettingsStore.Options));
+        Assert.DoesNotContain("preset", json, StringComparison.Ordinal); // ほかの音量の動作には書かない
+    }
+
     // ---- DeskHub ----
 
     private readonly string _dir = Directory.CreateTempSubdirectory("deskslate-preset-").FullName;

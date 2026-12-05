@@ -31,6 +31,7 @@ internal static class Glyphs
     public const string Add = "";
     public const string Rename = "";
     public const string Delete = "";
+    public const string Save = "";
     public const string Browse = "";
     public const string Export = "";
     public const string Import = "";

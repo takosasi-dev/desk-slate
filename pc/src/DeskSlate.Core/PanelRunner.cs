@@ -386,6 +386,18 @@ public sealed class PanelRunner : IActionRunner
             return new(id, false, Reasons.NotFound);
         }
 
+        if (a.Command == "preset")
+        {
+            if (Extras.Mixer is not { } presetMixer)
+            {
+                return new(id, false, Reasons.LaunchFailed);
+            }
+
+            var preset = _settings().MixerPresets.FirstOrDefault(p => p.Id == a.Preset);
+            return preset is null ? new(id, false, Reasons.NotFound)
+                : presetMixer.ApplyPreset(preset) is { } reason ? new(id, false, reason) : new(id, true);
+        }
+
         if (a.Target == "mic")
         {
             if (Extras.Mic is not { } mic)

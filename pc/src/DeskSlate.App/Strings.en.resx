@@ -295,7 +295,10 @@
   <data name="Mixer_PresetNone" xml:space="preserve"><value>No presets saved yet. Give the current playback device and volumes a name to save them.</value></data>
   <data name="Mixer_PresetApps" xml:space="preserve"><value>Apps: {0}</value></data>
   <data name="Mixer_PresetDeviceUnknown" xml:space="preserve"><value>Unnamed device</value></data>
+  <data name="Mixer_QuickLabel" xml:space="preserve"><value>Apply a preset</value></data>
   <data name="Mixer_PresetApply" xml:space="preserve"><value>Apply</value></data>
+  <data name="Mixer_PresetOverwrite" xml:space="preserve"><value>Overwrite</value></data>
+  <data name="Mixer_PresetOverwritten" xml:space="preserve"><value>Overwritten with the current volumes</value></data>
   <data name="Mixer_PresetRename" xml:space="preserve"><value>Rename</value></data>
   <data name="Mixer_PresetDelete" xml:space="preserve"><value>Delete</value></data>
   <data name="Mixer_PresetRenameLabel" xml:space="preserve"><value>New name</value></data>
@@ -506,6 +509,7 @@
   <data name="Err_audio_target" xml:space="preserve"><value>Choose a target or enter an exe name.</value></data>
   <data name="Err_audio_command" xml:space="preserve"><value>This operation does not work for this target (the mic can only toggle mute).</value></data>
   <data name="Err_audio_step" xml:space="preserve"><value>Enter an amount from 1 to 25.</value></data>
+  <data name="Err_audio_preset" xml:space="preserve"><value>Choose a volume preset to apply.</value></data>
   <data name="Err_app_command" xml:space="preserve"><value>Choose an operation.</value></data>
   <data name="Err_app_tab" xml:space="preserve"><value>Choose a tab to open.</value></data>
   <data name="Err_power_command" xml:space="preserve"><value>Choose Lock or Sleep.</value></data>
@@ -533,6 +537,11 @@
   <data name="Audio_toggleMute" xml:space="preserve"><value>Toggle mute</value></data>
   <data name="Audio_up" xml:space="preserve"><value>Up</value></data>
   <data name="Audio_down" xml:space="preserve"><value>Down</value></data>
+  <data name="Audio_preset" xml:space="preserve"><value>Apply a volume preset</value></data>
+  <data name="Field_AudioPreset" xml:space="preserve"><value>Volume preset</value></data>
+  <data name="Audio_PresetNone" xml:space="preserve"><value>Save a volume preset on the Mixer screen and it will appear here.</value></data>
+  <data name="Audio_PresetGone" xml:space="preserve"><value>This preset no longer exists.</value></data>
+  <data name="Audio_PresetSummary" xml:space="preserve"><value>Preset: {0}</value></data>
   <data name="Field_AudioStep" xml:space="preserve"><value>Amount (1-25)</value></data>
   <data name="Audio_Note" xml:space="preserve"><value>No keys are sent, so this works even when an app that never receives input is in front. It does nothing while stopped.</value></data>
   <data name="App_openTab" xml:space="preserve"><value>Open a tab on the device</value></data>

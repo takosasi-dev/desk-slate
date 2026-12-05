@@ -64,6 +64,18 @@ public sealed class MixerService : IAudioSessions
         }
     }
 
+    /// <summary>最後に読んだ既定の再生デバイスの ID(無ければ null。PC の画面のプリセットの選びの初期値に使う)。</summary>
+    public string? DeviceId
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _snapshot.HasDevice ? _snapshot.DeviceId : null;
+            }
+        }
+    }
+
     /// <summary>既定の再生デバイスがあるか(無ければ端末に「再生デバイスがありません」)。</summary>
     public bool HasDevice
     {

@@ -9,6 +9,25 @@
             <TextBlock Style="{StaticResource PageTitle}" Text="{local:Str Nav_Mixer}" />
             <TextBlock Style="{StaticResource NoteText}" Text="{local:Str Mixer_Sub}" Margin="0,4,0,18" />
 
+            <!-- 手早く当てる(2026-12-05): プリセットの選びと「当てる」の 1 行。プリセットが無ければ出さない。
+                 選びの項目は文字のまま(部品にすると、欄には部品の写し(VisualBrush)が出て、一度も開いていない間は空に見える) -->
+            <Border x:Name="QuickPanel" Background="{DynamicResource SurfaceAltBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="8"
+                    Padding="12,9" Margin="0,0,0,18" Visibility="Collapsed">
+                <StackPanel>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" x:Name="QuickApply" Style="{StaticResource CompactButton}" Margin="8,0,0,0" Click="OnApplyQuick">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource Icon}" FontSize="11" Text="{x:Static local:Glyphs.Switch}" Margin="0,1,6,0" />
+                                <TextBlock Text="{local:Str Mixer_PresetApply}" />
+                            </StackPanel>
+                        </Button>
+                        <TextBlock DockPanel.Dock="Left" Text="{local:Str Mixer_QuickLabel}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                        <ComboBox x:Name="QuickBox" SelectionChanged="OnQuickChanged" />
+                    </DockPanel>
+                    <TextBlock x:Name="QuickStatus" Style="{StaticResource NoteText}" Margin="0,6,0,0" Visibility="Collapsed" />
+                </StackPanel>
+            </Border>
+
             <!-- 機能「音量ミキサー」がオフのとき -->
             <Border x:Name="FeatureOff" Background="{DynamicResource SurfaceAltBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="8"
                     Padding="14,10" Margin="0,0,0,18" Visibility="Collapsed">
@@ -56,6 +75,12 @@
                                                 <StackPanel Orientation="Horizontal">
                                                     <TextBlock Style="{StaticResource Icon}" FontSize="11" Text="{x:Static local:Glyphs.Switch}" Margin="0,1,6,0" />
                                                     <TextBlock Text="{local:Str Mixer_PresetApply}" />
+                                                </StackPanel>
+                                            </Button>
+                                            <Button Style="{StaticResource CompactButton}" Tag="{Binding Id}" Margin="6,0,0,0" IsEnabled="{Binding CanOverwrite}" Click="OnOverwritePreset">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Style="{StaticResource Icon}" FontSize="11" Text="{x:Static local:Glyphs.Save}" Margin="0,1,6,0" />
+                                                    <TextBlock Text="{local:Str Mixer_PresetOverwrite}" />
                                                 </StackPanel>
                                             </Button>
                                             <Button Style="{StaticResource CompactButton}" Tag="{Binding Id}" Margin="6,0,0,0" Click="OnRenamePreset">

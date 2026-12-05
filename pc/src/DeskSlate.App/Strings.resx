@@ -295,7 +295,10 @@
   <data name="Mixer_PresetNone" xml:space="preserve"><value>保存したプリセットはありません。今の再生デバイスと音量に名前を付けて保存できます</value></data>
   <data name="Mixer_PresetApps" xml:space="preserve"><value>アプリ {0} 個</value></data>
   <data name="Mixer_PresetDeviceUnknown" xml:space="preserve"><value>デバイス名なし</value></data>
+  <data name="Mixer_QuickLabel" xml:space="preserve"><value>プリセットを当てる</value></data>
   <data name="Mixer_PresetApply" xml:space="preserve"><value>当てる</value></data>
+  <data name="Mixer_PresetOverwrite" xml:space="preserve"><value>上書き保存</value></data>
+  <data name="Mixer_PresetOverwritten" xml:space="preserve"><value>今の音量で上書きしました</value></data>
   <data name="Mixer_PresetRename" xml:space="preserve"><value>名前を変える</value></data>
   <data name="Mixer_PresetDelete" xml:space="preserve"><value>削除</value></data>
   <data name="Mixer_PresetRenameLabel" xml:space="preserve"><value>新しい名前</value></data>
@@ -506,6 +509,7 @@
   <data name="Err_audio_target" xml:space="preserve"><value>対象を選ぶか、exe 名を入れてください</value></data>
   <data name="Err_audio_command" xml:space="preserve"><value>この対象には使えない操作です(マイクはミュートの切り替えだけです)</value></data>
   <data name="Err_audio_step" xml:space="preserve"><value>量は 1〜25 の数字を入れてください</value></data>
+  <data name="Err_audio_preset" xml:space="preserve"><value>当てる音量プリセットを選んでください</value></data>
   <data name="Err_app_command" xml:space="preserve"><value>操作を選んでください</value></data>
   <data name="Err_app_tab" xml:space="preserve"><value>開くタブを選んでください</value></data>
   <data name="Err_power_command" xml:space="preserve"><value>ロックかスリープを選んでください</value></data>
@@ -533,6 +537,11 @@
   <data name="Audio_toggleMute" xml:space="preserve"><value>ミュートの切り替え</value></data>
   <data name="Audio_up" xml:space="preserve"><value>上げる</value></data>
   <data name="Audio_down" xml:space="preserve"><value>下げる</value></data>
+  <data name="Audio_preset" xml:space="preserve"><value>音量プリセットを当てる</value></data>
+  <data name="Field_AudioPreset" xml:space="preserve"><value>音量プリセット</value></data>
+  <data name="Audio_PresetNone" xml:space="preserve"><value>ミキサーの画面で音量プリセットを保存すると選べます</value></data>
+  <data name="Audio_PresetGone" xml:space="preserve"><value>このプリセットは消えています</value></data>
+  <data name="Audio_PresetSummary" xml:space="preserve"><value>プリセット: {0}</value></data>
   <data name="Field_AudioStep" xml:space="preserve"><value>量(1〜25)</value></data>
   <data name="Audio_Note" xml:space="preserve"><value>キーを送らないので、入力を送らないアプリが前面でも動きます。非常停止の間は動きません</value></data>
   <data name="App_openTab" xml:space="preserve"><value>端末のタブを開く</value></data>

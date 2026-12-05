@@ -207,6 +207,11 @@ public static partial class PanelRules
     /// <summary>「音量とマイク」: audio_target(master・mic・exe 名)・audio_command(mic は toggleMute だけ)・audio_step(up・down の量 1〜25)。</summary>
     public static string? CheckAudio(AudioAction action)
     {
+        if (action.Command == "preset")
+        {
+            return string.IsNullOrEmpty(action.Preset) ? "audio_preset" : null; // あるかは設定を見て PanelRunner が決める(消したら not_found)
+        }
+
         var target = action.Target ?? "";
         if (target is not ("master" or "mic") && !IsExeName(target))
         {

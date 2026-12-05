@@ -195,7 +195,7 @@ public partial class PanelEditor : UserControl
             MediaBox.Items.Add(Item(m, Strings.Get("Media_" + m), null));
         }
 
-        foreach (var c in new[] { "toggleMute", "up", "down" })
+        foreach (var c in new[] { "toggleMute", "up", "down", "preset" })
         {
             AudioCommandBox.Items.Add(Item(c, Strings.Get("Audio_" + c), null));
         }
@@ -356,13 +356,14 @@ public partial class PanelEditor : UserControl
     internal static string TargetName(string target) => target is "master" or "mic" ? Strings.Get("Audio_" + target) : target;
 
     /// <summary>ステップの並びに出す、動作の中身の短い文。</summary>
-    internal static string Summary(ButtonAction action, Panel panel) => action switch
+    internal static string Summary(ButtonAction action, Panel panel, IReadOnlyList<MixerPreset> presets) => action switch
     {
         OpenAction o => o.Target.Length > 0 ? o.Target : Strings.Get("Open_" + (OpenKinds.Contains(o.Kind) ? o.Kind : "url")),
         KeysAction k => k.Steps.Count == 0 ? "-" : string.Join(", ", k.Steps.Select(s => string.Join("+", CapsOf(s)))),
         ScriptAction s => s.Path.Length > 0 ? Path.GetFileName(s.Path) : "-",
         TextAction t => t.Text.Length > 0 ? t.Text.ReplaceLineEndings(" ") : "-",
         PageAction p => panel.Pages.FirstOrDefault(x => x.Id == p.PageId)?.Name ?? "-",
+        AudioAction { Command: "preset" } a => Strings.Format("Audio_PresetSummary", presets.FirstOrDefault(p => p.Id == a.Preset)?.Name ?? "-"),
         AudioAction a => $"{TargetName(a.Target)} {Strings.TryGet("Audio_" + a.Command) ?? a.Command}{(a.Command is "up" or "down" ? " " + a.Step.ToString(CultureInfo.InvariantCulture) : "")}",
         AppAction a => a.Command == "panic" ? Strings.Get("App_panic") : Strings.TryGet("Feature_" + a.Tab) ?? "-",
         PowerAction p => Strings.TryGet("Power_" + p.Command) ?? p.Command,
@@ -542,7 +543,7 @@ public partial class PanelEditor : UserControl
         }
 
         var s = host.Settings;
-        var key = (s.Panel, s.AllowKeyActions, s.AllowScriptActions, s.AllowPowerActions, s.Monitors);
+        var key = (s.Panel, s.AllowKeyActions, s.AllowScriptActions, s.AllowPowerActions, s.Monitors, s.MixerPresets);
         if (!force && Equals(key, _renderedKey))
         {
             return;
@@ -748,7 +749,7 @@ public partial class PanelEditor : UserControl
             }
             else if (d.Action is MultiAction multi)
             {
-                ShowMulti(multi, s.Panel, _outerMessage ?? outer);
+                ShowMulti(multi, s.Panel, s.MixerPresets, _outerMessage ?? outer);
             }
 
             if (nested && cur is not null)
@@ -809,7 +810,17 @@ public partial class PanelEditor : UserControl
                     ShowError(PageError, curText);
                     break;
                 case AudioAction a:
-                    FillTargets(AudioTargetBox, AudioExeBox, a.Target, _manualTarget);
+                    Show(AudioTargetPanel, a.Command != "preset");
+                    Show(AudioPresetPanel, a.Command == "preset");
+                    if (a.Command == "preset")
+                    {
+                        FillPresets(a.Preset, s.MixerPresets);
+                    }
+                    else
+                    {
+                        FillTargets(AudioTargetBox, AudioExeBox, a.Target, _manualTarget);
+                    }
+
                     Select(AudioCommandBox, a.Command);
                     Show(AudioStepPanel, a.Command is "up" or "down");
                     if (_message is null)
@@ -871,10 +882,10 @@ public partial class PanelEditor : UserControl
     }
 
     /// <summary>マルチ: ステップの並び・足す(8 つまで)・上下・消す・選んだステップの後の待ち。</summary>
-    private void ShowMulti(MultiAction m, Panel panel, string? error)
+    private void ShowMulti(MultiAction m, Panel panel, IReadOnlyList<MixerPreset> presets, string? error)
     {
         MultiList.ItemsSource = m.Steps.Select((st, i) => new MultiRow(i, (i + 1).ToString(CultureInfo.InvariantCulture), Glyphs.KindOf(st.Action),
-            Strings.Get("Kind_" + KindName(st.Action)), Summary(st.Action, panel), st.DelayMs > 0 ? $"+{st.DelayMs} ms" : "", i == _part)).ToList();
+            Strings.Get("Kind_" + KindName(st.Action)), Summary(st.Action, panel, presets), st.DelayMs > 0 ? $"+{st.DelayMs} ms" : "", i == _part)).ToList();
         AddMultiStepButton.IsEnabled = m.Steps.Count < MultiAction.MaxSteps;
         StepUpButton.IsEnabled = _part > 0;
         StepDownButton.IsEnabled = _part < m.Steps.Count - 1;
@@ -950,6 +961,41 @@ public partial class PanelEditor : UserControl
         Select(box, manual ? "*" : target);
         Show(exeBox, manual);
         SetText(exeBox, manual && target is not ("master" or "mic") ? target : "");
+    }
+
+    private string? _presetItemsKey;
+
+    /// <summary>「音量プリセットを当てる」の選び: 保存したプリセット("名前 (デバイス名)")。無ければ案内、選んだ物が消えていれば「消えています」。</summary>
+    private void FillPresets(string? id, IReadOnlyList<MixerPreset> presets)
+    {
+        // 並びが同じなら作り直さない: 選んだ直後の描き直し(SelectionChanged の中)で項目を消すと、選んだ物が欄に出なくなる
+        var labels = presets.Select(p => (p.Id, Text: p.DeviceName.Length > 0 ? $"{p.Name} ({p.DeviceName})" : p.Name)).ToList();
+        var key = string.Join("\n", labels.Select(l => l.Id + "\t" + l.Text));
+        if (key != _presetItemsKey)
+        {
+            _presetItemsKey = key;
+            AudioPresetBox.Items.Clear();
+            foreach (var (pid, text) in labels)
+            {
+                // 中身は文字のまま(部品にすると、欄には部品の写し(VisualBrush)が出て、一度も開いていない間は空に見える)
+                AudioPresetBox.Items.Add(new ComboBoxItem { Tag = pid, Content = text });
+            }
+        }
+
+        Select(AudioPresetBox, id ?? "");
+        var notes = new List<string>();
+        if (!string.IsNullOrEmpty(id) && AudioPresetBox.SelectedItem is null)
+        {
+            notes.Add(Strings.Get("Audio_PresetGone"));
+        }
+
+        if (presets.Count == 0)
+        {
+            notes.Add(Strings.Get("Audio_PresetNone"));
+        }
+
+        AudioPresetNote.Text = string.Join("\n", notes);
+        Show(AudioPresetNote, notes.Count > 0);
     }
 
     /// <summary>音を出しているアプリの exe 名(ミキサーの行。システム音を除く)。読み直してから引く。</summary>
@@ -1716,8 +1762,32 @@ public partial class PanelEditor : UserControl
     {
         if (!_rendering && Current is AudioAction a && TagOf(AudioCommandBox) is { } c && c != a.Command)
         {
-            ApplyCurrent(a with { Command = c });
+            ApplyCurrent(a with { Command = c, Preset = c == "preset" ? a.Preset : null });
         }
+    }
+
+    private void OnAudioPresetChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_rendering && TagOf(AudioPresetBox) is { } id)
+        {
+            SetAudioPreset(id);
+        }
+    }
+
+    /// <summary>当てる音量プリセットを選ぶ。ラベルが空か初期のままなら、プリセットの名前を入れる。</summary>
+    internal void SetAudioPreset(string id)
+    {
+        if (Current is not AudioAction { Command: "preset" } a || a.Preset == id || _host?.Settings.MixerPresets.FirstOrDefault(p => p.Id == id) is not { } preset)
+        {
+            return;
+        }
+
+        var part = _part;
+        Apply(d => d with
+        {
+            Action = Replace(d.Action, part, a with { Preset = id }),
+            Label = d.Label.Length == 0 || d.Label == Strings.Get("Btn_NewLabel") ? TrimLabel(preset.Name) : d.Label,
+        });
     }
 
     private void OnAppCommandChanged(object sender, SelectionChangedEventArgs e)
@@ -1863,9 +1933,12 @@ public partial class PanelEditor : UserControl
     }
 
     /// <summary>exe 名から拡張子を取った名前(ラベルの 20 文字まで)。</summary>
-    internal static string LabelOfExe(string exe)
+    internal static string LabelOfExe(string exe) => TrimLabel(Path.GetFileNameWithoutExtension(exe));
+
+    /// <summary>ラベルの 20 文字(表示の 1 文字単位)までに切る。</summary>
+    internal static string TrimLabel(string text)
     {
-        var name = new StringInfo(Path.GetFileNameWithoutExtension(exe));
+        var name = new StringInfo(text);
         return name.LengthInTextElements > PanelLimits.MaxLabel ? name.SubstringByTextElements(0, PanelLimits.MaxLabel) : name.String;
     }
 

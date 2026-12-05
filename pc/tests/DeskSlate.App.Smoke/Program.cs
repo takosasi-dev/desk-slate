@@ -177,6 +177,8 @@ internal static partial class Program
             CheckA11y(host, view);
             CheckMixer(host, view, fakes);
             CheckPresets(host, view, fakes);
+            CheckQuickApply(host, view, fakes);
+            CheckPresetAction(host, view, fakes);
             CheckScanPad(host, view);
             CheckNotice(host);
             CheckP67Host(host, fakes);

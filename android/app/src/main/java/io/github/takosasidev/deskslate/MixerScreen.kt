@@ -3,6 +3,11 @@
 // 行が無い・デバイスが無いときの文。状態と送信(間引き)は Connector が持つ(ここは描くだけ)。
 package io.github.takosasidev.deskslate
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -13,18 +18,29 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -50,6 +66,9 @@ private val STRIP = 120.dp
 private val KNOB_W = 48.dp
 private val KNOB_H = 28.dp
 
+/** PC から値が変わった時に、塗りとつまみが滑る時間(ミリ秒)。 */
+private const val SLIDE_MS = 450
+
 /** 上にプリセットの列(PC に保存した物がある時だけ。デバイスが無い時も出す)、下にフェーダー。 */
 @Composable
 fun MixerTab(ui: UiState, connector: Connector, modifier: Modifier = Modifier) {
@@ -64,11 +83,15 @@ fun MixerTab(ui: UiState, connector: Connector, modifier: Modifier = Modifier) {
     }
 }
 
-/** 高さ 64dp の 1 行: 左に今の出力(断られた時はその文)、右に横へ流れるプリセットの鍵。非常停止中と返事待ちの間は押せない。 */
+/** 高さ 64dp の 1 行: 左に今の出力(断られた時はその文)、右にプリセットを選ぶ下向きの一覧の鍵。非常停止中と返事待ちの間は押せない。 */
 @Composable
 private fun PresetRow(ui: UiState, m: MixerState, connector: Connector) {
-    val enabled = !ui.panic && ui.presetPending == null
+    val pending = ui.presetPending != null
+    val enabled = !ui.panic && !pending
     val note = ui.presetRefused?.let { MixerPresets.refusalText(it) }
+    var open by remember { mutableStateOf(false) }
+    // 押せなくなったら(非常停止・返事待ち)開いたままにしない
+    if (!enabled && open) open = false
     Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         val label = when {
             note != null -> stringResource(note.id, *note.args)
@@ -78,24 +101,41 @@ private fun PresetRow(ui: UiState, m: MixerState, connector: Connector) {
         if (label != null) {
             Text(
                 label, style = MaterialTheme.typography.titleMedium, color = if (note != null) Palette.Warning else Palette.TextMuted,
-                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp),
+                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).widthIn(max = 280.dp),
             )
         }
-        Row(Modifier.weight(1f).fillMaxHeight().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            m.presets.forEach { p ->
-                key(p.id) {
-                    ContentKey(
-                        Modifier.widthIn(min = 140.dp, max = 240.dp).fillMaxHeight(),
-                        color = if (m.device != null && m.device == p.device) Palette.Accent else null,
-                        enabled = enabled, onClick = { connector.mixerPreset(p.id) },
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(p.name, style = MaterialTheme.typography.titleMedium, color = Palette.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                if (ui.presetPending == p.id) stringResource(R.string.mixer_preset_applying) else p.device,
-                                style = MaterialTheme.typography.labelSmall, color = Palette.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+        val choose = stringResource(R.string.mixer_preset_choose)
+        val shown = if (pending) stringResource(R.string.mixer_preset_applying) else choose
+        Box {
+            ContentKey(
+                Modifier.width(320.dp).height(60.dp).semantics { contentDescription = choose },
+                enabled = enabled, onClick = { open = true },
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(shown, style = MaterialTheme.typography.titleMedium, color = Palette.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Icon(Glyphs.Down, contentDescription = null, tint = Palette.TextMuted, modifier = Modifier.size(24.dp))
+                }
+            }
+            DropdownMenu(
+                expanded = open, onDismissRequest = { open = false },
+                modifier = Modifier.width(320.dp), containerColor = Palette.SurfaceAlt,
+                border = BorderStroke(1.dp, Palette.Border),
+            ) {
+                m.presets.forEach { p ->
+                    key(p.id) {
+                        val current = m.device != null && m.device == p.device
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(p.name, style = MaterialTheme.typography.titleMedium, color = if (current) Palette.Accent else Palette.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(p.device, style = MaterialTheme.typography.labelSmall, color = Palette.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            },
+                            // 今の出力と同じデバイスの項目だけ点いた灯(他は同じ幅の空きで頭をそろえる)
+                            leadingIcon = { if (current) Lamp(Palette.Accent, lit = true) else Spacer(Modifier.size(14.dp)) },
+                            onClick = { open = false; connector.mixerPreset(p.id) },
+                            modifier = Modifier.heightIn(min = 56.dp),
+                        )
                     }
                 }
             }
@@ -162,6 +202,13 @@ private fun ChannelStrip(
     name: String, key: String, volume: Int, muted: Boolean, active: Boolean, master: Boolean, enabled: Boolean, connector: Connector,
 ) {
     val shape = MaterialTheme.shapes.large
+    // 描く位置(塗り・つまみ・数字)。PC からの変更はなめらかに動かし、指で動かしている間はそのまま追う(行は key で残るので最初は 0 から動かない)
+    val shown = remember { Animatable(volume.toFloat()) }
+    var dragging by remember { mutableStateOf(false) }
+    LaunchedEffect(volume, dragging) {
+        if (dragging) shown.snapTo(volume.toFloat()) else shown.animateTo(volume.toFloat(), tween(SLIDE_MS, easing = FastOutSlowInEasing))
+    }
+    val shownInt by remember { derivedStateOf { shown.value.roundToInt() } }
     Column(
         Modifier.width(STRIP).fillMaxHeight()
             .background(Palette.Surface, shape)
@@ -180,12 +227,13 @@ private fun ChannelStrip(
             modifier = Modifier.fillMaxWidth(),
         )
         Fader(
-            name, volume, muted, enabled,
+            name, volume, shown, muted, enabled,
             onMove = { connector.mixerMove(key, it) }, onRelease = { connector.mixerRelease(key) },
+            onDragging = { dragging = it },
             modifier = Modifier.weight(1f).fillMaxWidth(),
         )
         Text(
-            volume.toString(), fontSize = 22.sp, fontFamily = FontFamily.Monospace,
+            shownInt.toString(), fontSize = 22.sp, fontFamily = FontFamily.Monospace,
             color = if (muted) Palette.TextMuted else Palette.Text,
         )
         TextKey(
@@ -202,9 +250,10 @@ private fun ChannelStrip(
  */
 @Composable
 private fun Fader(
-    name: String, volume: Int, muted: Boolean, enabled: Boolean,
-    onMove: (Int) -> Unit, onRelease: () -> Unit, modifier: Modifier,
+    name: String, volume: Int, shown: Animatable<Float, AnimationVector1D>, muted: Boolean, enabled: Boolean,
+    onMove: (Int) -> Unit, onRelease: () -> Unit, onDragging: (Boolean) -> Unit, modifier: Modifier,
 ) {
+    val dragState by rememberUpdatedState(onDragging)
     val vol by rememberUpdatedState(volume)
     val move by rememberUpdatedState(onMove)
     val release by rememberUpdatedState(onRelease)
@@ -234,9 +283,10 @@ private fun Fader(
                             start = vol
                             last = vol
                             total = 0f
+                            dragState(true) // 動かしている間は描く位置を指に合わせる(アニメーションしない)
                         },
-                        onDragEnd = { release() },
-                        onDragCancel = { release() },
+                        onDragEnd = { dragState(false); release() },
+                        onDragCancel = { dragState(false); release() },
                         onVerticalDrag = { change, dy ->
                             change.consume()
                             total += dy
@@ -249,6 +299,7 @@ private fun Fader(
                         },
                     )
                 } finally {
+                    dragState(false)
                     release()
                 }
             },
@@ -258,7 +309,8 @@ private fun Fader(
         val top = kh / 2
         val track = size.height - kh
         val cx = size.width / 2
-        val y = top + (1f - volume / 100f) * track
+        val pos = shown.value // 描画だけが読む(動いている間は再構成せず描き直すだけ)
+        val y = top + (1f - pos / 100f) * track
         val slot = 10.dp.toPx()
         // 目盛り(溝の左)
         for (i in 0..10) {
@@ -271,7 +323,7 @@ private fun Fader(
         drawRoundRect(Palette.Bg, Offset(cx - slot / 2, top), Size(slot, track), CornerRadius(slot / 2))
         drawRoundRect(Palette.Border, Offset(cx - slot / 2, top), Size(slot, track), CornerRadius(slot / 2), style = Stroke(1.dp.toPx()))
         val inner = 4.dp.toPx()
-        if (volume > 0) drawRoundRect(fill, Offset(cx - inner / 2, y), Size(inner, top + track - y), CornerRadius(inner / 2))
+        if (pos > 0.5f) drawRoundRect(fill, Offset(cx - inner / 2, y), Size(inner, top + track - y), CornerRadius(inner / 2))
         // つまみ: 下に影、上の縁が明るい面、真ん中に指標の線
         val k = CornerRadius(6.dp.toPx())
         drawRoundRect(Palette.KeyShade, Offset(cx - kw / 2, y - kh / 2 + 3.dp.toPx()), Size(kw, kh), k)

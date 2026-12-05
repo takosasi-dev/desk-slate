@@ -17,8 +17,8 @@ public sealed record MixerViewRow(string Key, string Name, string Sub, string Vo
 /// <summary>「隠しているアプリ」の 1 行。</summary>
 public sealed record MixerHiddenRow(string Key, string Name);
 
-/// <summary>音量プリセットの 1 行(画面に出す形)。Detail = デバイスの名前とアプリの数。Status は当てた結果の文(無ければ "")。</summary>
-public sealed record MixerPresetRow(string Id, string Name, string Detail, string Status, bool StatusError);
+/// <summary>音量プリセットの 1 行(画面に出す形)。Detail = デバイスの名前とアプリの数。Status は当てた結果の文(無ければ "")。CanOverwrite = 今の音量で上書きできる(再生デバイスがある)。</summary>
+public sealed record MixerPresetRow(string Id, string Name, string Detail, string Status, bool StatusError, bool CanOverwrite);
 
 public partial class MixerView : UserControl
 {
@@ -226,7 +226,7 @@ public partial class MixerView : UserControl
         {
             var (text, error) = _status.TryGetValue(p.Id, out var st) ? st : ("", false);
             var device = p.DeviceName.Length > 0 ? p.DeviceName : Strings.Get("Mixer_PresetDeviceUnknown");
-            return new MixerPresetRow(p.Id, p.Name, $"{device}   {Strings.Format("Mixer_PresetApps", p.Apps.Count)}", text, error);
+            return new MixerPresetRow(p.Id, p.Name, $"{device}   {Strings.Format("Mixer_PresetApps", p.Apps.Count)}", text, error, _hasDevice);
         }).ToList();
         PresetNone.Visibility = presets.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (_renaming is { } r && !presets.Any(p => p.Id == r))
@@ -234,7 +234,78 @@ public partial class MixerView : UserControl
             EndRename();
         }
 
+        RedrawQuick(presets);
         UpdateSaveState();
+    }
+
+    // 手早く当てる(上の 1 行): 選びの項目は文字のまま("名前 (デバイス名)"、Tag = Id)。選んだ物は Id で覚え、名前の変更や並びの変わりでも残す
+    private string? _quickKey;
+    private string? _quickId;
+    private bool _quickSync;
+
+    private static string QuickText(MixerPreset p) => p.DeviceName.Length > 0 ? $"{p.Name} ({p.DeviceName})" : p.Name;
+
+    private void RedrawQuick(IReadOnlyList<MixerPreset> presets)
+    {
+        QuickPanel.Visibility = presets.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        _quickSync = true; // 項目の入れ替えで出る SelectionChanged を、人の選びと取り違えない
+        try
+        {
+            var key = string.Join("\n", presets.Select(p => p.Id + "\t" + QuickText(p)));
+            if (key != _quickKey)
+            {
+                _quickKey = key;
+                QuickBox.Items.Clear();
+                foreach (var p in presets)
+                {
+                    QuickBox.Items.Add(new ComboBoxItem { Tag = p.Id, Content = QuickText(p) });
+                }
+            }
+
+            // 選んだ物が消えた(または最初)なら、今の既定のデバイスのプリセット(いくつかあれば最初の物)。無ければ空
+            if (!presets.Any(p => p.Id == _quickId))
+            {
+                _quickId = _hasDevice ? presets.FirstOrDefault(p => p.DeviceId == CurrentDeviceId())?.Id : null;
+            }
+
+            QuickBox.SelectedItem = QuickBox.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == _quickId);
+        }
+        finally
+        {
+            _quickSync = false;
+        }
+
+        UpdateQuickState();
+    }
+
+    /// <summary>今の既定の再生デバイスの ID(ミキサーが最後に読んだ物)。無ければ null。</summary>
+    private string? CurrentDeviceId() => _host?.Mixer?.DeviceId;
+
+    /// <summary>「当てる」の押せる・押せない(選んでいない・当てている間は押せない)と、選んだ物の結果の文。</summary>
+    private void UpdateQuickState()
+    {
+        QuickApply.IsEnabled = _quickId is not null && !_applying;
+        var (text, error) = _quickId is { } id && _status.TryGetValue(id, out var st) ? st : ("", false);
+        QuickStatus.Text = text;
+        QuickStatus.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        QuickStatus.SetResourceReference(TextBlock.ForegroundProperty, error ? "DangerBrush" : "AccentBrush");
+    }
+
+    private void OnQuickChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_quickSync)
+        {
+            _quickId = (QuickBox.SelectedItem as ComboBoxItem)?.Tag as string;
+            UpdateQuickState();
+        }
+    }
+
+    private void OnApplyQuick(object sender, RoutedEventArgs e)
+    {
+        if (_quickId is { } id)
+        {
+            _ = ApplyPresetAsync(id);
+        }
     }
 
     /// <summary>保存のボタンと、保存できない理由の文(デバイスが無い・8 個まで)。</summary>
@@ -271,6 +342,26 @@ public partial class MixerView : UserControl
 
         PresetNameBox.Clear();
         Apply(s => s.MixerPresets.Count >= MixerPresetLimits.MaxPresets ? s : s with { MixerPresets = [.. s.MixerPresets, preset] });
+        return true;
+    }
+
+    /// <summary>プリセットの中身(デバイス・全体・アプリの音量)を今の状態で置き換える。Id と名前は残す。置き換えたら true。</summary>
+    internal bool OverwritePreset(string id)
+    {
+        if (_host?.Mixer is not { } mixer || !_hasDevice || _host.Settings.MixerPresets.FirstOrDefault(p => p.Id == id) is not { } existing)
+        {
+            return false;
+        }
+
+        if (mixer.Capture(existing.Name) is not { } now)
+        {
+            SetStatus(id, Strings.Get("Mixer_PresetNoDevice"), true); // 読んだ時にはデバイスが無かった
+            return false;
+        }
+
+        var replaced = now with { Id = existing.Id, Name = existing.Name };
+        Apply(s => s with { MixerPresets = [.. s.MixerPresets.Select(p => p.Id == id ? replaced : p)] });
+        SetStatus(id, Strings.Get("Mixer_PresetOverwritten"), false);
         return true;
     }
 
@@ -361,6 +452,14 @@ public partial class MixerView : UserControl
         if (sender is Button { Tag: string id })
         {
             _ = ApplyPresetAsync(id);
+        }
+    }
+
+    private void OnOverwritePreset(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string id })
+        {
+            OverwritePreset(id);
         }
     }
 
