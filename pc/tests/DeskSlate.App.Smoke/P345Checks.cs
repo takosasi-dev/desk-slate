@@ -10,21 +10,60 @@ namespace DeskSlate.App.Smoke;
 
 internal static partial class Program
 {
-    /// <summary>音量の偽: 見本のセッション 3 つ(chrome.exe 音あり、discord.exe 音あり、システム音)。書き込みは数えるだけ。</summary>
+    /// <summary>
+    /// 音量の偽: 見本のセッション 3 つ(chrome.exe 音あり、discord.exe 音あり、システム音)と、出力デバイス 2 つ(Speakers・Headphones)。
+    /// 書き込みと既定の切り替えは覚えるだけ(本物の既定のデバイスに触らない)。
+    /// </summary>
     private sealed class FakeAudio : IAudioDevice
     {
+        private static readonly AudioOutput[] Devices = [new("fake-speakers", "Speakers"), new("fake-headphones", "Headphones")];
+
         public List<string> Sets { get; } = [];
 
-        public AudioSnapshot Read() => new(true, "fake-device", 0.72f, false,
+        /// <summary>SetDefault に来たデバイスの ID。</summary>
+        public List<string> Switches { get; } = [];
+
+        /// <summary>最後の SetDefault を呼んだスレッドの番号(画面を止めない別のスレッドで呼ばれるかの確かめ)。</summary>
+        public int SwitchThread { get; private set; }
+
+        public AudioOutput Default { get; private set; } = Devices[0];
+
+        /// <summary>真なら SetDefault が失敗する(write_failed の確かめ)。</summary>
+        public bool FailSwitch { get; set; }
+
+        public AudioSnapshot Read() => new(true, Default.Id, 0.72f, false,
         [
             new AudioSessionInfo("s-chrome", "chrome.exe", false, 0.30f, false, true),
             new AudioSessionInfo("s-discord", "discord.exe", false, 0.85f, false, true),
             new AudioSessionInfo("s-system", null, true, 0.40f, false, false),
-        ]);
+        ], Default.Name);
 
         public void SetMaster(float? volume, bool? muted) => Sets.Add("master");
 
         public void SetSession(string id, float? volume, bool? muted) => Sets.Add(id);
+
+        public IReadOnlyList<AudioOutput> Outputs() => Devices;
+
+        public bool SetDefault(string deviceId)
+        {
+            Switches.Add(deviceId);
+            SwitchThread = Environment.CurrentManagedThreadId;
+            if (FailSwitch || Devices.FirstOrDefault(d => d.Id == deviceId) is not { } target)
+            {
+                return false;
+            }
+
+            Default = target;
+            return true;
+        }
+
+        public void Reset()
+        {
+            Default = Devices[0];
+            FailSwitch = false;
+            Sets.Clear();
+            Switches.Clear();
+        }
     }
 
     /// <summary>クリップボードの偽: 書かれた数を数えるだけ(本物のクリップボードに触らない)。</summary>

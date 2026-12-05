@@ -10,10 +10,15 @@ public sealed record AudioSessionInfo(string Id, string? Exe, bool IsSystem, flo
 
 /// <param name="HasDevice">既定の再生デバイスがあるか。偽なら残りは既定値(§10「音のデバイスが 1 つも無い」)。</param>
 /// <param name="DeviceId">既定のデバイスの ID(変わったら作り直したと分かる)。</param>
-public sealed record AudioSnapshot(bool HasDevice, string DeviceId, float MasterVolume, bool MasterMuted, IReadOnlyList<AudioSessionInfo> Sessions)
+/// <param name="DeviceName">既定のデバイスの名前(2026-12-05。プリセットと端末の表示に使う)。分からなければ ""。</param>
+public sealed record AudioSnapshot(bool HasDevice, string DeviceId, float MasterVolume, bool MasterMuted, IReadOnlyList<AudioSessionInfo> Sessions,
+    string DeviceName = "")
 {
     public static readonly AudioSnapshot None = new(false, "", 0, false, []);
 }
+
+/// <summary>使える(刺さっている)再生デバイス 1 つ。</summary>
+public sealed record AudioOutput(string Id, string Name);
 
 /// <summary>既定の再生デバイスの音量の口(D-13: NAudio の Core Audio)。呼ぶたびに既定のデバイスを引き直す。</summary>
 public interface IAudioDevice
@@ -24,6 +29,12 @@ public interface IAudioDevice
 
     /// <summary>消えたセッションの Id なら何もしない(§10)。</summary>
     void SetSession(string id, float? volume, bool? muted);
+
+    /// <summary>今使える再生デバイスの一覧(2026-12-05、プリセット)。読めなければ空。</summary>
+    IReadOnlyList<AudioOutput> Outputs() => [];
+
+    /// <summary>既定の再生デバイスを切り替える(全部の役割)。失敗したら偽。</summary>
+    bool SetDefault(string deviceId) => false;
 }
 
 /// <summary>クリップボードに書く口(FR-24・FR-25)。失敗したら偽。</summary>

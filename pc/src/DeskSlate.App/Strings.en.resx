@@ -286,6 +286,25 @@
   <data name="Mixer_Unhide" xml:space="preserve"><value>Show again</value></data>
   <data name="Mixer_SystemSounds" xml:space="preserve"><value>System sounds</value></data>
   <data name="Mixer_SystemSub" xml:space="preserve"><value>Windows alerts and notifications</value></data>
+  <data name="Mixer_PresetHeader" xml:space="preserve"><value>Volume presets</value></data>
+  <data name="Mixer_PresetNote" xml:space="preserve"><value>When you change earphones or speakers, bring back the playback device and volumes together. You can also apply them from the tablet's mixer.</value></data>
+  <data name="Mixer_PresetName" xml:space="preserve"><value>Name</value></data>
+  <data name="Mixer_PresetSave" xml:space="preserve"><value>Save current volumes</value></data>
+  <data name="Mixer_PresetNoDevice" xml:space="preserve"><value>There is no playback device, so nothing can be saved.</value></data>
+  <data name="Mixer_PresetFull" xml:space="preserve"><value>You can keep up to {0} presets. Delete one you no longer need.</value></data>
+  <data name="Mixer_PresetNone" xml:space="preserve"><value>No presets saved yet. Give the current playback device and volumes a name to save them.</value></data>
+  <data name="Mixer_PresetApps" xml:space="preserve"><value>Apps: {0}</value></data>
+  <data name="Mixer_PresetDeviceUnknown" xml:space="preserve"><value>Unnamed device</value></data>
+  <data name="Mixer_PresetApply" xml:space="preserve"><value>Apply</value></data>
+  <data name="Mixer_PresetRename" xml:space="preserve"><value>Rename</value></data>
+  <data name="Mixer_PresetDelete" xml:space="preserve"><value>Delete</value></data>
+  <data name="Mixer_PresetRenameLabel" xml:space="preserve"><value>New name</value></data>
+  <data name="Mixer_PresetRenameOk" xml:space="preserve"><value>Rename</value></data>
+  <data name="Mixer_PresetRenameCancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="Mixer_PresetApplying" xml:space="preserve"><value>Applying...</value></data>
+  <data name="Mixer_PresetApplied" xml:space="preserve"><value>Applied</value></data>
+  <data name="Mixer_PresetNotFound" xml:space="preserve"><value>Playback device not found (check that it is plugged in)</value></data>
+  <data name="Mixer_PresetWriteFailed" xml:space="preserve"><value>Could not switch the playback device</value></data>
   <data name="ScanPad_Sub" xml:space="preserve"><value>How barcodes and photos from the device are received, and how the pad moves.</value></data>
   <data name="Scan_Header" xml:space="preserve"><value>Scanning</value></data>
   <data name="Scan_GroupBarcode" xml:space="preserve"><value>Barcodes</value></data>

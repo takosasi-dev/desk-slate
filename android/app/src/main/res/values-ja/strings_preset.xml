@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ミキサーの音量プリセット(PC に保存した物を端末から選ぶ)の文。英語は values/strings_preset.xml(キーは同じ)。 -->
+<resources>
+    <string name="mixer_output">出力: %1$s</string>
+    <string name="mixer_preset_applying">切り替え中…</string>
+    <string name="mixer_preset_not_found">再生デバイスが見つかりません</string>
+    <string name="mixer_preset_write_failed">再生デバイスを切り替えられませんでした</string>
+</resources>

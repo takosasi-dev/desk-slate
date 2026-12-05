@@ -5,6 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Threading;
 using DeskSlate.Core;
 
@@ -16,6 +17,9 @@ public sealed record MixerViewRow(string Key, string Name, string Sub, string Vo
 /// <summary>「隠しているアプリ」の 1 行。</summary>
 public sealed record MixerHiddenRow(string Key, string Name);
 
+/// <summary>音量プリセットの 1 行(画面に出す形)。Detail = デバイスの名前とアプリの数。Status は当てた結果の文(無ければ "")。</summary>
+public sealed record MixerPresetRow(string Id, string Name, string Detail, string Status, bool StatusError);
+
 public partial class MixerView : UserControl
 {
     internal const int MeterSegments = 12;
@@ -25,6 +29,12 @@ public partial class MixerView : UserControl
     private IReadOnlyList<MixerAppRow> _rows = [];
     private bool _hasDevice;
     private (IReadOnlyList<MixerAppRow> Rows, bool Device, string Pinned, string Hidden, bool On)? _drawn;
+
+    // 音量プリセット: 当てた結果の文(プリセットの Id ごと)・名前を変えている最中の Id・当てている最中か
+    private readonly Dictionary<string, (string Text, bool Error)> _status = [];
+    private (IReadOnlyList<MixerPreset> Presets, bool Device)? _presetsDrawn;
+    private string? _renaming;
+    private bool _applying;
 
     public MixerView()
     {
@@ -83,6 +93,8 @@ public partial class MixerView : UserControl
         {
             return;
         }
+
+        RedrawPresets();
 
         // 中身が前回と同じなら描き直さない(mixerPollMs ごとに行の部品を入れ替えると、押している最中のスイッチが木から外れる)
         var s = host.Settings;
@@ -188,6 +200,201 @@ public partial class MixerView : UserControl
         if (sender is Button { Tag: string key })
         {
             SetHidden(key, false);
+        }
+    }
+
+    // ----- 音量プリセット(2026-12-05): 保存・名前の変更・削除は設定(mixerPresets)を書き換えるだけ。当てるのは MixerService.ApplyPreset(COM を呼ぶので別のスレッド) -----
+
+    private bool CanSave => _hasDevice && !string.IsNullOrWhiteSpace(PresetNameBox.Text)
+        && (_host?.Settings.MixerPresets.Count ?? 0) < MixerPresetLimits.MaxPresets;
+
+    private void RedrawPresets()
+    {
+        if (_host is not { } host)
+        {
+            return;
+        }
+
+        var presets = host.Settings.MixerPresets;
+        if (_presetsDrawn is { } d && ReferenceEquals(d.Presets, presets) && d.Device == _hasDevice)
+        {
+            return;
+        }
+
+        _presetsDrawn = (presets, _hasDevice);
+        PresetList.ItemsSource = presets.Select(p =>
+        {
+            var (text, error) = _status.TryGetValue(p.Id, out var st) ? st : ("", false);
+            var device = p.DeviceName.Length > 0 ? p.DeviceName : Strings.Get("Mixer_PresetDeviceUnknown");
+            return new MixerPresetRow(p.Id, p.Name, $"{device}   {Strings.Format("Mixer_PresetApps", p.Apps.Count)}", text, error);
+        }).ToList();
+        PresetNone.Visibility = presets.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (_renaming is { } r && !presets.Any(p => p.Id == r))
+        {
+            EndRename();
+        }
+
+        UpdateSaveState();
+    }
+
+    /// <summary>保存のボタンと、保存できない理由の文(デバイスが無い・8 個まで)。</summary>
+    private void UpdateSaveState()
+    {
+        SaveButton.IsEnabled = CanSave;
+        var full = (_host?.Settings.MixerPresets.Count ?? 0) >= MixerPresetLimits.MaxPresets;
+        SaveNote.Text = !_hasDevice ? Strings.Get("Mixer_PresetNoDevice") : full ? Strings.Format("Mixer_PresetFull", MixerPresetLimits.MaxPresets) : "";
+        SaveNote.Visibility = SaveNote.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void SetStatus(string id, string text, bool error)
+    {
+        _status.Clear();
+        _status[id] = (text, error);
+        _presetsDrawn = null; // 文だけ変わるので、同じ一覧でも描き直す
+        RedrawPresets();
+    }
+
+    /// <summary>今の既定のデバイスと音量に名前を付けて保存する。保存したら true。</summary>
+    internal bool SavePreset()
+    {
+        if (_host?.Mixer is not { } mixer || !CanSave)
+        {
+            return false;
+        }
+
+        if (mixer.Capture(PresetNameBox.Text.Trim()) is not { } preset)
+        {
+            SaveNote.Text = Strings.Get("Mixer_PresetNoDevice"); // 読んだ時にはデバイスが無かった
+            SaveNote.Visibility = Visibility.Visible;
+            return false;
+        }
+
+        PresetNameBox.Clear();
+        Apply(s => s.MixerPresets.Count >= MixerPresetLimits.MaxPresets ? s : s with { MixerPresets = [.. s.MixerPresets, preset] });
+        return true;
+    }
+
+    /// <summary>プリセットを当てる(別のスレッドで)。結果は行の中に文で出す。当てている間の 2 回目は無視する。</summary>
+    internal async Task ApplyPresetAsync(string id)
+    {
+        if (_applying || _host?.Mixer is not { } mixer || _host.Settings.MixerPresets.FirstOrDefault(p => p.Id == id) is not { } preset)
+        {
+            return;
+        }
+
+        _applying = true;
+        string? reason;
+        try
+        {
+            SetStatus(id, Strings.Get("Mixer_PresetApplying"), false);
+            reason = await Task.Run(() => mixer.ApplyPreset(preset));
+        }
+        finally
+        {
+            _applying = false;
+        }
+
+        SetStatus(id, Strings.Get(reason switch { null => "Mixer_PresetApplied", Reasons.NotFound => "Mixer_PresetNotFound", _ => "Mixer_PresetWriteFailed" }), reason is not null);
+        Refresh();
+    }
+
+    internal void BeginRename(string id)
+    {
+        if (_host?.Settings.MixerPresets.FirstOrDefault(p => p.Id == id) is not { } preset)
+        {
+            return;
+        }
+
+        _renaming = id;
+        RenameBox.Text = preset.Name;
+        RenamePanel.Visibility = Visibility.Visible;
+        RenameBox.Focus();
+        RenameBox.SelectAll();
+    }
+
+    /// <summary>名前を変えて閉じる。空の名前は受けず、開いたまま。</summary>
+    internal bool CommitRename()
+    {
+        var name = MixerPresetLimits.Trim(RenameBox.Text.Trim());
+        if (_renaming is not { } id || name.Length == 0)
+        {
+            return false;
+        }
+
+        EndRename();
+        Apply(s => s with { MixerPresets = [.. s.MixerPresets.Select(p => p.Id == id ? p with { Name = name } : p)] });
+        return true;
+    }
+
+    private void EndRename()
+    {
+        _renaming = null;
+        RenamePanel.Visibility = Visibility.Collapsed;
+    }
+
+    internal void DeletePreset(string id)
+    {
+        _status.Remove(id);
+        if (_renaming == id)
+        {
+            EndRename();
+        }
+
+        Apply(s => s with { MixerPresets = [.. s.MixerPresets.Where(p => p.Id != id)] });
+    }
+
+    private void OnSavePreset(object sender, RoutedEventArgs e) => SavePreset();
+
+    private void OnPresetNameChanged(object sender, TextChangedEventArgs e) => UpdateSaveState();
+
+    private void OnPresetNameKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            SavePreset();
+            e.Handled = true;
+        }
+    }
+
+    private void OnApplyPreset(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string id })
+        {
+            _ = ApplyPresetAsync(id);
+        }
+    }
+
+    private void OnRenamePreset(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string id })
+        {
+            BeginRename(id);
+        }
+    }
+
+    private void OnDeletePreset(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string id })
+        {
+            DeletePreset(id);
+        }
+    }
+
+    private void OnRenameOk(object sender, RoutedEventArgs e) => CommitRename();
+
+    private void OnRenameCancel(object sender, RoutedEventArgs e) => EndRename();
+
+    private void OnRenameKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            CommitRename();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape)
+        {
+            EndRename();
+            e.Handled = true;
         }
     }
 }

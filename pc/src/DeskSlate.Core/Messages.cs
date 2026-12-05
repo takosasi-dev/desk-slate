@@ -40,6 +40,9 @@ public enum MessageType : byte
     ButtonArt = 0x5B,
     MixerState = 0x60,
     MixerSet = 0x61,
+
+    // 音量プリセット(2026-12-05)。端末 → PC。断った時は Reject(forType 0x62)
+    MixerPreset = 0x62,
     DashLayout = 0x70,
     DashData = 0x71,
     DashAlert = 0x72,
@@ -139,10 +142,20 @@ public sealed record MixerMaster(int Volume, bool Muted);
 
 public sealed record MixerRow(string Key, string Name, int Volume, bool Muted, bool Active);
 
+/// <summary>端末に見せるプリセット(名前と、当てた時に切り替える再生デバイスの名前だけ。音量の中身は載せない)。</summary>
+public sealed record MixerPresetInfo(string Id, string Name, string Device);
+
 /// <param name="NoDevice">既定の再生デバイスが無い(rows は空。端末は「再生デバイスがありません」。契約で足した)。</param>
-public sealed record MixerStateMsg(MixerMaster Master, IReadOnlyList<MixerRow> Rows, bool NoDevice = false);
+/// <param name="Device">今の既定の再生デバイスの名前(2026-12-05)。分からなければ書かない。</param>
+/// <param name="Presets">音量プリセット(2026-12-05)。1 つも無ければ書かない。</param>
+public sealed record MixerStateMsg(MixerMaster Master, IReadOnlyList<MixerRow> Rows, bool NoDevice = false,
+    string? Device = null, IReadOnlyList<MixerPresetInfo>? Presets = null);
 
 public sealed record MixerSetMsg(string Key, int? Volume = null, bool? Muted = null);
+
+/// <summary>プリセットを当てる(0x62、端末 → PC)。門番は MixerSet と同じ。うまくいけば MixerState が変わるだけで、結果のメッセージは無い。
+/// 知らない ID・デバイスが見つからない時は not_found、切り替えに失敗した時は write_failed を Reject で返す。</summary>
+public sealed record MixerPresetMsg(string Id);
 
 public sealed record DashTile(string Id, string Kind, string Title, string? Unit = null);
 

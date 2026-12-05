@@ -45,6 +45,7 @@ The PC sends only the following to the tablet.
 | Now playing (title, artist, cover art as a JPEG of at most 256 px on the long side and 64 KiB) and the playback position | When the Panel feature is on and the song changes | Turn off "Show now playing on the device" on the Status page (on by default) |
 | Text on the PC clipboard (up to 4,096 characters) | Only when "Show the PC clipboard" is pressed on the tablet | "Let the device view the PC clipboard" on the Safety page (off by default) |
 | Dashboard values, mixer app names and volumes, earthquake data, notice texts | As before | Turn the feature off |
+| The current playback device name, and volume preset names with the playback device each one switches to (not the volumes inside) | With the mixer state | Turn the mixer feature off |
 
 Never sent: the kind and content of actions (what to open, keys, text to type, script paths and arguments), exe locations, script output.
 
@@ -62,7 +63,7 @@ Whoever holds a paired tablet (or software misbehaving on it) can do the followi
 | Panel "Power" (if "Use power actions" is on) | Lock the PC or put it to sleep. Sleep interrupts unsaved work, downloads and calls |
 | Panel "DeskSlate" | Open a tab on the tablet, or turn on emergency stop (it cannot turn it off) |
 | Panel "Script" (if turned on) | Run approved scripts with the rights of the user running DeskSlate. Whatever that user can do, a script can do (delete files, send data out, and so on) |
-| Mixer | Change per-app volume and mute |
+| Mixer | Change per-app volume and mute. Apply a volume preset saved on the PC (this also switches the default playback device) |
 | Scan "Type" | **Type** a printable ASCII string (up to 256 characters) plus Enter or Tab **into the focused field**. If a terminal is in front, that is the same as typing and running a command |
 | Scan "Clipboard" | Replace the clipboard contents (up to 4,096 characters) |
 | Pad "Text": type on the PC (if "Use key actions" is on) | **Type** text written on the tablet (up to 1,000 characters) **into the app in front**. If "Allow Enter in text typed on the device" is also on, line breaks and tabs (up to 20 in total) and a final Enter can be typed too. If a terminal is in front, that is the same as typing and running a command |

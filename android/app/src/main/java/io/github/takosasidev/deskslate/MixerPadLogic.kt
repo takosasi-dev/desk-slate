@@ -87,6 +87,23 @@ object MixerView {
     fun muted(pc: MixerState, key: String): Boolean? = if (key == MixerState.MASTER) pc.master.muted else pc.rows.firstOrNull { it.key == key }?.muted
 }
 
+/** プリセットの選択(0x62)まわりの決まり。 */
+object MixerPresets {
+    /** Reject(forType 0x62)の理由の文。not_found は知らない id と、プリセットの再生デバイスが挿さっていない時の両方。 */
+    fun refusalText(reason: String): UiText = when (reason) {
+        "not_found" -> UiText(R.string.mixer_preset_not_found)
+        "write_failed" -> UiText(R.string.mixer_preset_write_failed)
+        "disabled", "panic" -> UiText(R.string.result_stopped)
+        else -> UiText(R.string.result_failed)
+    }
+
+    /**
+     * 選んだ後の「切り替え中」をやめる時か: 前と違う MixerState が来た(PC は変わらない時も周期で送るので、同じ中身は数えない。
+     * 何も変わらないプリセットは時間切れか Reject まで出し続ける)。
+     */
+    fun applied(before: MixerState?, after: MixerState): Boolean = before != null && before != after
+}
+
 /** パッドの面から送る物。 */
 sealed interface PadOut {
     data class Move(val dx: Int, val dy: Int) : PadOut

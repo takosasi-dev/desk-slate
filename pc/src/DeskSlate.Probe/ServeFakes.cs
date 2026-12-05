@@ -49,15 +49,38 @@ internal sealed class ServeAudio(Action<string> output) : IAudioDevice
         new("s-system", null, true, 0.5f, false, false),
     ];
 
+    // 見本の出力デバイス 2 つ(プリセットで切り替えを見せる)。既定は Speakers。本物の既定のデバイスには触らない
+    private static readonly AudioOutput[] Devices = [new("serve-speakers", "Speakers"), new("serve-headphones", "Headphones")];
+
     private float _master = 0.7f;
     private bool _masterMuted;
+    private AudioOutput _default = Devices[0];
 
     public AudioSnapshot Read()
     {
         lock (_lock)
         {
-            return new(true, "serve-device", _master, _masterMuted, [.. _sessions]);
+            return new(true, _default.Id, _master, _masterMuted, [.. _sessions], _default.Name);
         }
+    }
+
+    public IReadOnlyList<AudioOutput> Outputs() => Devices;
+
+    public bool SetDefault(string deviceId)
+    {
+        var target = Devices.FirstOrDefault(d => d.Id == deviceId);
+        if (target is null)
+        {
+            return false;
+        }
+
+        lock (_lock)
+        {
+            _default = target;
+        }
+
+        output($"RUN audio default {target.Name}");
+        return true;
     }
 
     public void SetMaster(float? volume, bool? muted)

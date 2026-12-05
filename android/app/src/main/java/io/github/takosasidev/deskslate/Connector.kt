@@ -125,6 +125,10 @@ data class UiState(
     val textSend: TextSendState? = null,
     /** 求めた PC のクリップボードの文(セッションごとに null から。ログに出さない)。 */
     val clip: ClipState? = null,
+    /** 選んで返事を待っているミキサーのプリセットの id(新しい MixerState・断り・3 秒で消える)。 */
+    val presetPending: String? = null,
+    /** プリセットを PC が断った理由(3 秒だけ出す)。 */
+    val presetRefused: String? = null,
 )
 
 /** ジャケットの絵と、その番号(NowPlayingArt の artId)。 */
@@ -161,6 +165,8 @@ class Connector private constructor(context: Context) {
     /** 送っている写真の photoId(0 = 無し)。変わったら送りの流れが止まる。 */
     @Volatile private var photoSending = 0L
     private val hideMediaRefused = Runnable { ui = ui.copy(mediaRefused = null) }
+    /** プリセットの「切り替え中」と断りの文を消す(どちらも 3 秒。同時には出ない)。 */
+    private val clearPresetNote = Runnable { ui = ui.copy(presetPending = null, presetRefused = null) }
     // 端末で打った文(メインスレッドだけで触る。中身はログに書かない)
     private var textSeq = 0L
     private var clipSeq = 0L
@@ -552,7 +558,30 @@ class Connector private constructor(context: Context) {
         refreshMixer(SystemClock.uptimeMillis())
     }
 
+    /** 保存したプリセットを選ぶ(関所はフェーダーと同じ)。結果は返らない: 新しい MixerState か Reject(forType 0x62)。 */
+    fun mixerPreset(id: String) {
+        val s = gate { it.mixer } ?: return
+        if (ui.presetPending != null) return
+        if (ui.vibrate) buzz()
+        AppLog.i("mixer preset $id")
+        main.removeCallbacks(clearPresetNote)
+        main.postDelayed(clearPresetNote, PRESET_NOTE_MS)
+        ui = ui.copy(presetPending = id, presetRefused = null)
+        sendLater(s, DsType.MIXER_PRESET, MixerPreset(id).toJson()) { clearPresetNote.run() }
+    }
+
+    /** Reject(forType 0x62): 「切り替え中」をやめ、理由を 3 秒出す。 */
+    private fun onPresetRefused(reason: String) {
+        main.removeCallbacks(clearPresetNote)
+        main.postDelayed(clearPresetNote, PRESET_NOTE_MS)
+        ui = ui.copy(presetPending = null, presetRefused = reason)
+    }
+
     private fun onMixerState(m: MixerState) {
+        if (ui.presetPending != null && MixerPresets.applied(mixerPc, m)) {
+            main.removeCallbacks(clearPresetNote)
+            ui = ui.copy(presetPending = null)
+        }
         mixerPc = m
         refreshMixer(SystemClock.uptimeMillis())
     }
@@ -730,6 +759,7 @@ class Connector private constructor(context: Context) {
         main.removeCallbacks(padKeepAlive)
         photoSending = 0
         main.removeCallbacks(hideMediaRefused)
+        main.removeCallbacks(clearPresetNote)
         sentText = null
         val photo = st.photo?.let { if (it.state == ScanState.SENDING) it.copy(state = ScanState.FAILED, reason = ScanLog.SEND_FAILED) else it }
         val textSend = st.textSend?.let { if (it.state == ScanState.SENDING) it.copy(state = ScanState.FAILED, reason = ScanLog.SEND_FAILED) else it }
@@ -739,7 +769,7 @@ class Connector private constructor(context: Context) {
             dashLayout = null, dashData = null, dashAt = 0, dashMark = false,
             // 状態・絵・曲・クリップボードの文はセッションの間だけ
             lit = emptySet(), buttonArt = emptyMap(), nowPlaying = null, nowPlayingAt = 0, nowPlayingArt = null, mediaRefused = null,
-            textSend = textSend, clip = null,
+            presetPending = null, presetRefused = null, textSend = textSend, clip = null,
         )
     }
 
@@ -968,6 +998,7 @@ class Connector private constructor(context: Context) {
                         AppLog.i(String.format(Locale.US, "rejected type 0x%02X: %s", r.forType, r.reason))
                         when (r.forType) {
                             DsType.MEDIA_COMMAND -> onMain(my) { onMediaRefused(r.reason) }
+                            DsType.MIXER_PRESET -> onMain(my) { onPresetRefused(r.reason) }
                             DsType.TEXT_SEND, DsType.CLIPBOARD_GET -> onMain(my) { onTextRejected(r.forType, r.reason) }
                         }
                     }
@@ -1214,6 +1245,7 @@ class Connector private constructor(context: Context) {
         private const val KEY_AUTO_DASH = "autoDashboard"
         private const val KEY_NOW_PLAYING = "nowPlayingBand"
         private const val BLOCKED_BANNER_MS = 3_000L
+        private const val PRESET_NOTE_MS = 3_000L
         private const val REASON_BLOCKED = "blocked_app"
         /** PC が押したままを離す 1 秒(FR-26)より短く。 */
         private const val PAD_KEEP_ALIVE_MS = 400L

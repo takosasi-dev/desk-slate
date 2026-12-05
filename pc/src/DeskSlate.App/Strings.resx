@@ -286,6 +286,25 @@
   <data name="Mixer_Unhide" xml:space="preserve"><value>戻す</value></data>
   <data name="Mixer_SystemSounds" xml:space="preserve"><value>システム音</value></data>
   <data name="Mixer_SystemSub" xml:space="preserve"><value>Windows の通知音など</value></data>
+  <data name="Mixer_PresetHeader" xml:space="preserve"><value>音量プリセット</value></data>
+  <data name="Mixer_PresetNote" xml:space="preserve"><value>イヤホンやスピーカーを替えた時に、再生デバイスと音量をまとめて戻せます。タブレットのミキサーからも当てられます。</value></data>
+  <data name="Mixer_PresetName" xml:space="preserve"><value>名前</value></data>
+  <data name="Mixer_PresetSave" xml:space="preserve"><value>今の音量を保存</value></data>
+  <data name="Mixer_PresetNoDevice" xml:space="preserve"><value>再生デバイスが無いので保存できません</value></data>
+  <data name="Mixer_PresetFull" xml:space="preserve"><value>プリセットは {0} 個までです。いらない物を削除してください</value></data>
+  <data name="Mixer_PresetNone" xml:space="preserve"><value>保存したプリセットはありません。今の再生デバイスと音量に名前を付けて保存できます</value></data>
+  <data name="Mixer_PresetApps" xml:space="preserve"><value>アプリ {0} 個</value></data>
+  <data name="Mixer_PresetDeviceUnknown" xml:space="preserve"><value>デバイス名なし</value></data>
+  <data name="Mixer_PresetApply" xml:space="preserve"><value>当てる</value></data>
+  <data name="Mixer_PresetRename" xml:space="preserve"><value>名前を変える</value></data>
+  <data name="Mixer_PresetDelete" xml:space="preserve"><value>削除</value></data>
+  <data name="Mixer_PresetRenameLabel" xml:space="preserve"><value>新しい名前</value></data>
+  <data name="Mixer_PresetRenameOk" xml:space="preserve"><value>変える</value></data>
+  <data name="Mixer_PresetRenameCancel" xml:space="preserve"><value>やめる</value></data>
+  <data name="Mixer_PresetApplying" xml:space="preserve"><value>当てています</value></data>
+  <data name="Mixer_PresetApplied" xml:space="preserve"><value>当てました</value></data>
+  <data name="Mixer_PresetNotFound" xml:space="preserve"><value>再生デバイスが見つかりません(刺さっているか確かめてください)</value></data>
+  <data name="Mixer_PresetWriteFailed" xml:space="preserve"><value>再生デバイスを切り替えられませんでした</value></data>
   <data name="ScanPad_Sub" xml:space="preserve"><value>端末で読んだバーコードと写真の受け取り方と、パッドの動きを決めます</value></data>
   <data name="Scan_Header" xml:space="preserve"><value>読み取り</value></data>
   <data name="Scan_GroupBarcode" xml:space="preserve"><value>バーコード</value></data>

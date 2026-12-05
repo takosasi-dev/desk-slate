@@ -18,6 +18,81 @@
                 </DockPanel>
             </Border>
 
+            <!-- 音量プリセット(2026-12-05): 今の既定の再生デバイスと音量を名前を付けて残し、当てる(デバイスの切り替え + 音量)。保存・名前の変更・削除は PC、当てるのは端末でもできる -->
+            <GroupBox Header="{local:Str Mixer_PresetHeader}" Tag="{x:Static local:Glyphs.Volume}">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource NoteText}" Text="{local:Str Mixer_PresetNote}" Margin="0,0,0,10" />
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" x:Name="SaveButton" Style="{StaticResource CompactButton}" Margin="8,0,0,0" Click="OnSavePreset">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource Icon}" FontSize="11" Text="{x:Static local:Glyphs.Add}" Margin="0,1,6,0" />
+                                <TextBlock Text="{local:Str Mixer_PresetSave}" />
+                            </StackPanel>
+                        </Button>
+                        <TextBlock DockPanel.Dock="Left" Text="{local:Str Mixer_PresetName}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                        <TextBox x:Name="PresetNameBox" MaxLength="20" KeyDown="OnPresetNameKey" TextChanged="OnPresetNameChanged" />
+                    </DockPanel>
+                    <TextBlock x:Name="SaveNote" Style="{StaticResource NoteText}" Margin="0,6,0,0" Visibility="Collapsed" />
+
+                    <!-- 名前を変える(この画面の中で。窓は出さない) -->
+                    <Border x:Name="RenamePanel" Background="{DynamicResource SurfaceAltBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" CornerRadius="8"
+                            Padding="12,9" Margin="0,10,0,0" Visibility="Collapsed">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource CompactButton}" Margin="8,0,0,0" Content="{local:Str Mixer_PresetRenameCancel}" Click="OnRenameCancel" />
+                            <Button DockPanel.Dock="Right" x:Name="RenameOkButton" Style="{StaticResource CompactButton}" Margin="8,0,0,0" Content="{local:Str Mixer_PresetRenameOk}" Click="OnRenameOk" />
+                            <TextBlock DockPanel.Dock="Left" Text="{local:Str Mixer_PresetRenameLabel}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                            <TextBox x:Name="RenameBox" MaxLength="20" KeyDown="OnRenameKey" />
+                        </DockPanel>
+                    </Border>
+
+                    <!-- 保存した物: 名前 / デバイスの名前とアプリの数 / 当てた結果 / 当てる・名前を変える・削除 -->
+                    <ItemsControl x:Name="PresetList" Focusable="False" Margin="0,12,0,0">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type local:MixerPresetRow}">
+                                <Border Background="{DynamicResource SurfaceAltBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="8" Padding="12,9" Margin="0,0,0,6">
+                                    <DockPanel>
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                                            <Button Style="{StaticResource CompactButton}" Tag="{Binding Id}" Click="OnApplyPreset">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Style="{StaticResource Icon}" FontSize="11" Text="{x:Static local:Glyphs.Switch}" Margin="0,1,6,0" />
+                                                    <TextBlock Text="{local:Str Mixer_PresetApply}" />
+                                                </StackPanel>
+                                            </Button>
+                                            <Button Style="{StaticResource CompactButton}" Tag="{Binding Id}" Margin="6,0,0,0" Click="OnRenamePreset">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Style="{StaticResource Icon}" FontSize="11" Text="{x:Static local:Glyphs.Rename}" Margin="0,1,6,0" />
+                                                    <TextBlock Text="{local:Str Mixer_PresetRename}" />
+                                                </StackPanel>
+                                            </Button>
+                                            <Button Style="{StaticResource CompactButton}" Tag="{Binding Id}" Margin="6,0,0,0" Click="OnDeletePreset">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Style="{StaticResource Icon}" FontSize="11" Text="{x:Static local:Glyphs.Delete}" Margin="0,1,6,0" />
+                                                    <TextBlock Text="{local:Str Mixer_PresetDelete}" />
+                                                </StackPanel>
+                                            </Button>
+                                        </StackPanel>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding Detail}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" TextTrimming="CharacterEllipsis" Margin="0,1,0,0" />
+                                            <TextBlock x:Name="StatusText" Style="{StaticResource NoteText}" Text="{Binding Status}" Foreground="{DynamicResource AccentBrush}" Margin="0,4,0,0" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding Status}" Value="">
+                                        <Setter TargetName="StatusText" Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding StatusError}" Value="True">
+                                        <Setter TargetName="StatusText" Property="Foreground" Value="{DynamicResource DangerBrush}" />
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock x:Name="PresetNone" Text="{local:Str Mixer_PresetNone}" Style="{StaticResource NoteText}" Margin="0,12,0,4" />
+                </StackPanel>
+            </GroupBox>
+
             <GroupBox Header="{local:Str Mixer_Header}" Tag="{x:Static local:Glyphs.Mixer}">
                 <StackPanel>
                     <!-- 再生デバイスが無い -->

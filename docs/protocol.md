@@ -91,8 +91,9 @@ PC 側の実装は `pc\src\DeskSlate.Core`(`FrameCodec.cs` `LinkMessages.cs` `Me
 | 0x59 | NowPlayingArt | PC → 端末 | バイナリ(下の 6)。ジャケットの絵 |
 | 0x5A | MediaCommand | 端末 → PC | `{ command }`。`playPause` `next` `prev` のどれか |
 | 0x5B | ButtonArt | PC → 端末 | バイナリ(下の 6)。ボタンの絵(exe のアイコン) |
-| 0x60 | MixerState | PC → 端末 | `{ master: { volume, muted }, rows: [ { key, name, volume, muted, active } ], noDevice }` |
+| 0x60 | MixerState | PC → 端末 | `{ master: { volume, muted }, rows: [ { key, name, volume, muted, active } ], noDevice, device?, presets?: [ { id, name, device } ] }` |
 | 0x61 | MixerSet | 端末 → PC | `{ key, volume?, muted? }` |
+| 0x62 | MixerPreset | 端末 → PC | `{ id }`。音量プリセットを当てる |
 | 0x70 | DashLayout | PC → 端末 | `{ pages: [ { id, name, tiles: [ { id, kind, title, unit? } ] } ] }` |
 | 0x71 | DashData | PC → 端末 | `{ at, tiles: { "<タイルの ID>": { state, value?, text?, since? } } }` |
 | 0x72 | DashAlert | PC → 端末 | `{ tileId, kind, text }` |
@@ -139,7 +140,7 @@ PC が受ける JSON は、必須の項目が無い物と、null を入れた物
 ## 5. 断るときの決まり
 
 - 結果のメッセージを持つ操作(`ButtonPress` `ButtonHold`(最初の `down=true` だけ) `ScanText` `PhotoBegin`/`PhotoEnd` `PadInput` `TextSend` `ClipboardGet`)は、その結果のメッセージ(`ButtonResult` `ScanResult` `PhotoResult` `PadResult` `TextResult` `ClipboardText`)で `reason` を返す。
-- 結果のメッセージを持たない `MixerSet` と `MediaCommand` は、`Reject(forType=0x61)`・`Reject(forType=0x5A)` で返す。`MediaCommand` の門番はメディアのボタンと同じ(機能「パネル」・非常停止・入力を送らないアプリ)。
+- 結果のメッセージを持たない `MixerSet`・`MixerPreset`・`MediaCommand` は、`Reject(forType=0x61)`・`Reject(forType=0x62)`・`Reject(forType=0x5A)` で返す。`MixerPreset` の門番は `MixerSet` と同じ(機能「ミキサー」・非常停止)。`MediaCommand` の門番はメディアのボタンと同じ(機能「パネル」・非常停止・入力を送らないアプリ)。
 - `TextSend` と `ClipboardGet` は機能「パッド」の操作。`TextSend(type)` は `allowKeyActions` が要り、入力を送らないアプリの対象。`TextSend(clipboard)` は読み取りのクリップボードと同じく設定なしで、入力を送らないアプリの対象にしない。`ClipboardGet` は `allowClipboardRead` が要り、入力を送らないアプリの対象にしない。
 - `Reject` と `PadResult` は、同じ理由を 1 秒に 1 回までしか送らない。
 - 理由が重なったときは、機能のオフ(`disabled`)→ 非常停止(`panic`)→ キー・文字を打つ・スクリプト・電源の動作のオフ(`disabled`)→ 入力を送らないアプリ(`blocked_app`)の順で、先の物を返す。
@@ -314,6 +315,9 @@ PC が受ける JSON は、必須の項目が無い物と、null を入れた物
 - PC は既定の再生デバイスのセッションを exe の名前でまとめ、16 行まで `MixerState` で送る。音を出している物を先に、次に名前順。固定した物は音を出していなくても出す。
 - PC は 500 ms(設定の `mixerPollMs`)ごとに状態を見て、前回送った物と違えば送る。
 - 端末は、フェーダーを動かしている間、50 ms に 1 回までに間引いて `MixerSet` を送る。
+- 音量プリセットは PC の「ミキサー」の画面で、今の既定の再生デバイス・全体・全部の行(隠した行も)の音量とミュートを保存する(8 個まで、名前は 20 文字まで)。端末へは `MixerState` の `presets` で名前と切り替え先のデバイスの名前だけを送り、音量の中身は送らない。
+- 端末が `MixerPreset` を送ると、PC はデバイスを ID で探し(無ければ同じ名前が 1 つだけの時その名前で)、既定でなければ 3 つの役割(コンソール・マルチメディア・通信)の既定を切り替えてから、全体と保存したアプリの音量・ミュートを入れる。保存に無いアプリには触らない。デバイスが見つからなければ `not_found`、切り替えられなければ `write_failed`(どちらも何も変えない)。知らない `id` も `not_found`。
+- 切り替えの直後はアプリの音がまだ新しいデバイスへ移っていない事があるので、行の無かったアプリには 1.5 秒後と 4 秒後に当て直す(その間に既定が変わったらやめる)。
 
 ### ダッシュボード
 
@@ -345,6 +349,8 @@ PC が受ける JSON は、必須の項目が無い物と、null を入れた物
 |---|---|
 | `MixerState` の `noDevice` | 既定の再生デバイスが無いとき真。このとき `rows` は空で、端末は「再生デバイスがありません」と出す。無ければ偽として読む |
 | ミキサーの `key` | 行は exe 名の小文字。全体の音量は `master`、システム音の行は `system` |
+| `MixerState` の `device`・`presets` | 2026-12-05 に足した。どちらも無ければ書かない(古い端末は読み飛ばす)。`device` は今の既定の再生デバイスの名前 |
+| 既定の再生デバイスの切り替え | Windows に公開の API が無いので、非公開の `IPolicyConfig`(Windows 7 からある)を使う。無くなったら `write_failed` |
 | `HelloAck` の `touchEnabled` | TabSpan と同じ形のまま残し、いつも `false` |
 | 写真のかたまり | 1 つ 256 KiB まで、`offset` は順。崩れたら(順の飛び・大きすぎ・名乗った長さを超える)その写真を壊れた扱いにして、`PhotoEnd` で `hash_mismatch` を返す。端末は画素を回してから JPEG(長辺 2,560 以下、品質 85)にする(EXIF の向きに頼らない) |
 | `PadInput` のバイナリ | 整数はビッグエンディアン。テンキーの名前は 1 バイトの長さの後に ASCII |

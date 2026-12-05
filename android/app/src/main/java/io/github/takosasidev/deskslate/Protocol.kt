@@ -31,6 +31,8 @@ object DsType {
     const val BUTTON_ART = 0x5B
     const val MIXER_STATE = 0x60
     const val MIXER_SET = 0x61
+    /** 端末 → PC。保存したミキサーのプリセットを選ぶ。断られたら Reject(forType 0x62)。 */
+    const val MIXER_PRESET = 0x62
     const val DASH_LAYOUT = 0x70
     const val DASH_DATA = 0x71
     const val DASH_ALERT = 0x72
@@ -59,14 +61,26 @@ data class MixerChannel(val volume: Int, val muted: Boolean)
 data class MixerRow(val key: String, val name: String, val volume: Int, val muted: Boolean, val active: Boolean)
 
 /** PC から届いたミキサー。[noDevice] は既定の再生デバイスが無い(このとき rows は空)。 */
-data class MixerState(val master: MixerChannel, val rows: List<MixerRow>, val noDevice: Boolean = false) {
+data class MixerState(
+    val master: MixerChannel,
+    val rows: List<MixerRow>,
+    val noDevice: Boolean = false,
+    /** PC の今の既定の再生デバイスの名前(古い PC は送らない = null)。 */
+    val device: String? = null,
+    /** PC に保存された音量プリセット(古い PC は送らない = 空)。 */
+    val presets: List<MixerPresetInfo> = emptyList(),
+) {
     companion object {
         const val MASTER = "master"
 
-        /** master・rows と行の 5 つは必須。noDevice は無ければ偽(Core が足す項目)。音量は 0〜100 に丸める。 */
+        /**
+         * master・rows と行の 5 つは必須。noDevice は無ければ偽(Core が足す項目)。音量は 0〜100 に丸める。
+         * device・presets は任意(無ければ null・空)。プリセットは id と name が読めない物だけ捨てる(任意の項目なので接続は切らない)。
+         */
         fun parse(p: ByteArray): MixerState = Messages.json(p) { o ->
             val m = o.getJSONObject("master")
             val rs = o.getJSONArray("rows")
+            val ps = o.optJSONArray("presets")
             MixerState(
                 MixerChannel(m.getInt("volume").coerceIn(0, 100), m.getBoolean("muted")),
                 (0 until rs.length()).map { i ->
@@ -74,9 +88,24 @@ data class MixerState(val master: MixerChannel, val rows: List<MixerRow>, val no
                     MixerRow(r.getString("key"), r.getString("name"), r.getInt("volume").coerceIn(0, 100), r.getBoolean("muted"), r.getBoolean("active"))
                 },
                 o.optBoolean("noDevice", false),
+                if (o.isNull("device")) null else o.optString("device"),
+                if (ps == null) emptyList() else (0 until ps.length()).mapNotNull { i ->
+                    val r = ps.optJSONObject(i) ?: return@mapNotNull null
+                    val id = r.optString("id")
+                    val name = r.optString("name")
+                    if (id.isEmpty() || name.isEmpty()) null else MixerPresetInfo(id, name, r.optString("device"))
+                },
             )
         }
     }
+}
+
+/** PC に保存された音量プリセット 1 件。[device] は選ぶと切り替わる再生デバイスの名前。 */
+data class MixerPresetInfo(val id: String, val name: String, val device: String)
+
+/** 端末が送るプリセットの選択(0x62)。結果は返らず、MixerState が変わるか Reject(forType 0x62)が来る。 */
+data class MixerPreset(val id: String) {
+    fun toJson(): ByteArray = jsonOf("id" to id)
 }
 
 /** 端末が送る音量かミュート(どちらか片方。無い方は書かない)。key は行の key か "master"。 */

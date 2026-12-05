@@ -45,6 +45,9 @@ public sealed record Settings
     public int MixerPollMs { get; init; } = 500;
     public IReadOnlyList<string> MixerPinned { get; init; } = [];
     public IReadOnlyList<string> MixerHidden { get; init; } = [];
+
+    /// <summary>音量プリセット(2026-12-05。MixerPresets.cs)。</summary>
+    public IReadOnlyList<MixerPreset> MixerPresets { get; init; } = [];
     public Dashboard Dashboard { get; init; } = new();
     public IReadOnlyList<MonitorDef> Monitors { get; init; } = [];
     public bool SensorHostEnabled { get; init; }
@@ -80,6 +83,7 @@ public sealed record Settings
             BlockedApps = BlockedApps ?? d.BlockedApps,
             MixerPinned = MixerPinned ?? d.MixerPinned,
             MixerHidden = MixerHidden ?? d.MixerHidden,
+            MixerPresets = MixerPresetLimits.Sanitize(MixerPresets),
             Panel = (Panel ?? d.Panel).Normalize(),
             Dashboard = (Dashboard ?? d.Dashboard).Normalize(),
             Monitors = (Monitors ?? d.Monitors).Where(m => m is not null).ToList(),

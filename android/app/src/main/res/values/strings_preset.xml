@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Mixer volume presets (saved on the PC, picked from the tablet). The Japanese in values-ja/strings_preset.xml is the source; keep the same keys. -->
+<resources>
+    <string name="mixer_output">Output: %1$s</string>
+    <string name="mixer_preset_applying">Switching…</string>
+    <string name="mixer_preset_not_found">Playback device not found</string>
+    <string name="mixer_preset_write_failed">Could not switch the playback device</string>
+</resources>

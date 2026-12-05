@@ -24,8 +24,47 @@ public sealed class CoreAudioDevice : IAudioDevice
             }
         }
 
-        return new AudioSnapshot(true, device.ID, endpoint.MasterVolumeLevelScalar, endpoint.Mute, list);
+        return new AudioSnapshot(true, device.ID, endpoint.MasterVolumeLevelScalar, endpoint.Mute, list, NameOf(device));
     }, AudioSnapshot.None);
+
+    /// <summary>刺さっている(Active の)再生デバイスの一覧(2026-12-05、プリセット)。読めなければ空。</summary>
+    public IReadOnlyList<AudioOutput> Outputs()
+    {
+        try
+        {
+            using var enumerator = new MMDeviceEnumerator();
+            var list = new List<AudioOutput>();
+            foreach (var device in enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active))
+            {
+                using (device)
+                {
+                    list.Add(new AudioOutput(device.ID, NameOf(device)));
+                }
+            }
+
+            return list;
+        }
+        catch (Exception e) when (IsCoreAudioFailure(e))
+        {
+            return [];
+        }
+    }
+
+    /// <summary>既定の再生デバイスを切り替える(非公開の IPolicyConfig。PolicyConfig.cs)。</summary>
+    public bool SetDefault(string deviceId) => PolicyConfig.SetDefault(deviceId);
+
+    // 名前は読めない事がある(ドライバーによる)。読めなければ ""
+    private static string NameOf(MMDevice device)
+    {
+        try
+        {
+            return device.FriendlyName ?? "";
+        }
+        catch (Exception e) when (IsCoreAudioFailure(e))
+        {
+            return "";
+        }
+    }
 
     public void SetMaster(float? volume, bool? muted) => Use(device =>
     {

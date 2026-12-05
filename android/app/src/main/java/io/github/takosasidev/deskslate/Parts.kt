@@ -394,6 +394,12 @@ fun TextKey(text: String, modifier: Modifier, style: TextStyle, color: Color? = 
     }
 }
 
+/** 中身を呼ぶ側が置く鍵(プリセットの名前とデバイス名の 2 行など)。[color] があれば色つき、無ければ暗い鍵。 */
+@Composable
+fun ContentKey(modifier: Modifier, color: Color? = null, enabled: Boolean = true, onClick: () -> Unit, content: @Composable () -> Unit) {
+    KeyCap(if (color == null) darkKey() else tinted(color), modifier, enabled, padding = 12.dp, onClick = onClick, content = content)
+}
+
 /**
  * 押している間だけ効く鍵(パッドの「左」「右」)。指が触れたら [onDown]、離れた・外へ出た・取り消された・押せなくなったら [onUp]
  * (どの終わり方でも 1 回)。押したままの見た目で沈む。

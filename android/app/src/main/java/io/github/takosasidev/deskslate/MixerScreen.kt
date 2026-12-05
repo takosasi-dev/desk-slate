@@ -50,8 +50,61 @@ private val STRIP = 120.dp
 private val KNOB_W = 48.dp
 private val KNOB_H = 28.dp
 
+/** 上にプリセットの列(PC に保存した物がある時だけ。デバイスが無い時も出す)、下にフェーダー。 */
 @Composable
 fun MixerTab(ui: UiState, connector: Connector, modifier: Modifier = Modifier) {
+    val m = ui.mixer
+    if (m == null || m.presets.isEmpty()) {
+        MixerBody(ui, connector, modifier)
+        return
+    }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        PresetRow(ui, m, connector)
+        MixerBody(ui, connector, Modifier.weight(1f).fillMaxWidth())
+    }
+}
+
+/** 高さ 64dp の 1 行: 左に今の出力(断られた時はその文)、右に横へ流れるプリセットの鍵。非常停止中と返事待ちの間は押せない。 */
+@Composable
+private fun PresetRow(ui: UiState, m: MixerState, connector: Connector) {
+    val enabled = !ui.panic && ui.presetPending == null
+    val note = ui.presetRefused?.let { MixerPresets.refusalText(it) }
+    Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        val label = when {
+            note != null -> stringResource(note.id, *note.args)
+            !m.device.isNullOrBlank() -> stringResource(R.string.mixer_output, m.device)
+            else -> null
+        }
+        if (label != null) {
+            Text(
+                label, style = MaterialTheme.typography.titleMedium, color = if (note != null) Palette.Warning else Palette.TextMuted,
+                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp),
+            )
+        }
+        Row(Modifier.weight(1f).fillMaxHeight().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            m.presets.forEach { p ->
+                key(p.id) {
+                    ContentKey(
+                        Modifier.widthIn(min = 140.dp, max = 240.dp).fillMaxHeight(),
+                        color = if (m.device != null && m.device == p.device) Palette.Accent else null,
+                        enabled = enabled, onClick = { connector.mixerPreset(p.id) },
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(p.name, style = MaterialTheme.typography.titleMedium, color = Palette.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                if (ui.presetPending == p.id) stringResource(R.string.mixer_preset_applying) else p.device,
+                                style = MaterialTheme.typography.labelSmall, color = Palette.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MixerBody(ui: UiState, connector: Connector, modifier: Modifier) {
     val m = ui.mixer
     val enabled = !ui.panic
     when {

@@ -47,6 +47,7 @@ internal static partial class Program
             {
                 Strings.UseLanguage(lang);
                 P345Shots(host, lang, outDir);
+                PresetShots(host, fakes, lang, outDir);
             }
 
             foreach (var lang in new[] { "ja", "en" })
