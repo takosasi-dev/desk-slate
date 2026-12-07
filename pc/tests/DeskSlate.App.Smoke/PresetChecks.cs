@@ -218,6 +218,20 @@ internal static partial class Program
         Check(audio.Default.Id == "fake-speakers" && audio.SwitchThread != ui && PresetRowAt(mv, 0).Status == Strings.Get("Mixer_PresetApplied") && TagOf(mv.QuickBox) == "qa",
             "既定が Speakers に切り替わり(別のスレッド)、選んだ物のまま、行ごとの「当てる」にも同じ結果が出る");
 
+        // 元に戻す(2026-12-07): 当てた後だけ出て、押すと当てる前のデバイスへ戻り、消える
+        Layout(view);
+        Check(mv.QuickUndo.Visibility == Visibility.Visible && mv.QuickUndo.IsEnabled && mv.QuickUndo.ActualWidth > 0 && host.Mixer!.Current.CanUndo == true,
+            "当てた後は「元に戻す」が出る(端末へ送る canUndo も真)");
+        mv.QuickUndo.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Check(WaitFor(() => mv.QuickStatus.Text == Strings.Get("Mixer_Undone")) && audio.Default.Id == "fake-headphones" && audio.SwitchThread != ui,
+            $"「元に戻す」で当てる前の Headphones へ戻り(別のスレッド)、「当てる前に戻しました」: {mv.QuickStatus.Text}");
+        Check(mv.QuickUndo.Visibility != Visibility.Visible && host.Mixer!.Current.CanUndo is null, "戻した後は「元に戻す」が消える(1 回だけ)");
+        Await(mv.UndoAsync());
+        Check(mv.QuickStatus.Text == Strings.Get("Mixer_UndoGone") && audio.Default.Id == "fake-headphones", "もう一度は戻せない(文だけ出す)");
+        Pick(mv.QuickBox, "qa");
+        Await(mv.ApplyPresetAsync("qa"));
+        Check(audio.Default.Id == "fake-speakers", "(続きのため)もう一度 Speakers を当てる");
+
         // 失敗の文は赤い側
         audio.FailSwitch = true;
         Pick(mv.QuickBox, "qb");
@@ -246,9 +260,30 @@ internal static partial class Program
         mv.Refresh();
         Check(mv.QuickPanel.Visibility != Visibility.Visible && mv.QuickBox.Items.Count == 0 && TagOf(mv.QuickBox) is null, "最後の 1 つを消すと行も消える");
 
+        // デバイスで自動切り替え(2026-12-07): 既定はオフ。オンにすると、端末も画面の見回りも無くても AppHost が 1 秒ごとに読み、替わったデバイスのプリセットを当てる
+        Layout(view);
+        Check(mv.AutoCheck.IsChecked == false && !host.Settings.MixerAutoPreset && mv.AutoCheck.ActualWidth > 0, "「再生デバイスが替わったら…自動で当てる」が出て、既定はオフ");
+        Await(host.ApplySettingsAsync(host.Settings with { MixerPresets = [desk, night] }));
+        Check(audio.SetDefault("fake-speakers"), "(偽の)既定を Speakers にして");
+        host.RefreshMixer();
+        host.RefreshMixer();
+        mv.SetAutoPreset(true);
+        Check(WaitFor(() => host.Settings.MixerAutoPreset), "チェックで設定 mixerAutoPreset が真になる");
+        mv.Refresh();
+        Check(mv.AutoCheck.IsChecked == true, "描き直してもチェックのまま");
+        audio.Sets.Clear();
+        var switches = audio.Switches.Count;
+        Check(audio.SetDefault("fake-headphones"), "(偽の)既定を Headphones にする(人が替えた)");
+        Check(WaitFor(() => host.Mixer!.Current.CurrentPreset == "qb") && audio.Sets.Contains("master") && audio.Switches.Count == switches + 1,
+            $"1 秒ごとの見回りで気づき、Headphones のプリセットを当てる(既定は切り替え直さない): {host.Mixer!.Current.CurrentPreset}");
+        mv.SetAutoPreset(false);
+        Check(WaitFor(() => !host.Settings.MixerAutoPreset), "オフに戻す");
+        Await(host.ApplySettingsAsync(host.Settings with { MixerPresets = [] }));
+        mv.Refresh();
+
         // 英語
         Strings.UseLanguage("en");
-        Check(Strings.Get("Mixer_QuickLabel") == "Apply a preset" && Strings.Get("Mixer_PresetApply") == "Apply", "英語の文言");
+        Check(Strings.Get("Mixer_QuickLabel") == "Apply a preset" && Strings.Get("Mixer_PresetApply") == "Apply" && Strings.Get("Mixer_Undo") == "Undo" && Strings.Get("Mixer_AutoPreset").StartsWith("When the playback device changes", StringComparison.Ordinal), "英語の文言");
         Strings.UseLanguage("ja");
 
         audio.Reset();

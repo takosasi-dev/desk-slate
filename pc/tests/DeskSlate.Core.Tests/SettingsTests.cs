@@ -6,7 +6,7 @@ namespace DeskSlate.Core.Tests;
 public sealed class SettingsTests : IDisposable
 {
     // 仕様書 §9.2 の JSON をそのまま写した物。既定値と項目の名前の正。allowPowerActions は 2026-11-26 に足した(§12 の記録。§9.2 の JSON にはまだ無い)
-    // allowRemoteEnter・allowClipboardRead・nowPlayingEnabled は 2026-11-29 の目玉の 4 機能で足した(既定 偽・偽・真)。mixerPresets・mixerCurrentPreset は 2026-12-05(既定 空・"")
+    // allowRemoteEnter・allowClipboardRead・nowPlayingEnabled は 2026-11-29 の目玉の 4 機能で足した(既定 偽・偽・真)。mixerPresets・mixerCurrentPreset は 2026-12-05(既定 空・"")、mixerAutoPreset は 2026-12-07(既定 偽)
     private const string SpecDefaults = """
         {
           "schemaVersion": 1, "port": 47816, "usbEnabled": true, "lanEnabled": false, "autoLaunchAndroidApp": true, "adbPath": "",
@@ -15,7 +15,7 @@ public sealed class SettingsTests : IDisposable
           "allowRemoteEnter": false, "allowClipboardRead": false, "nowPlayingEnabled": true,
           "panic": false, "panicHotkey": "Ctrl+Alt+P", "blockedApps": [],
           "panel": { "pages": [], "pageRules": [] },
-          "scriptTimeoutSec": 60, "mixerPollMs": 500, "mixerPinned": [], "mixerHidden": [], "mixerPresets": [], "mixerCurrentPreset": "",
+          "scriptTimeoutSec": 60, "mixerPollMs": 500, "mixerPinned": [], "mixerHidden": [], "mixerPresets": [], "mixerCurrentPreset": "", "mixerAutoPreset": false,
           "dashboard": { "pages": [] }, "monitors": [],
           "sensorHostEnabled": false, "quakeEnabled": false, "quakeBannerSec": 180,
           "scanMode": "type", "scanSuffix": "enter", "scanKeyIntervalMs": 2, "photoDir": "", "photoToClipboard": false,

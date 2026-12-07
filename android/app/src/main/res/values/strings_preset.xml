@@ -6,4 +6,17 @@
     <string name="mixer_preset_applying">Switching…</string>
     <string name="mixer_preset_not_found">Playback device not found</string>
     <string name="mixer_preset_write_failed">Could not switch the playback device</string>
+    <string name="mixer_undo">Undo</string>
+    <string name="mixer_undo_desc">Go back to the playback device and volumes from before the preset</string>
+    <string name="mixer_undo_gone">Could not undo (time ran out, or the earlier playback device is gone)</string>
+    <string name="mixer_save">Save</string>
+    <string name="mixer_save_desc">Save the current volumes as a preset</string>
+    <string name="mixer_save_title">Save current volumes</string>
+    <string name="mixer_save_note">Saves the current playback device and the overall and per-app volumes and mutes on the PC. The saved preset becomes the one in use.</string>
+    <string name="mixer_save_name">Name (up to %1$d characters)</string>
+    <string name="mixer_save_ok">Save</string>
+    <string name="mixer_save_cancel">Cancel</string>
+    <string name="mixer_saving">Saving…</string>
+    <string name="mixer_save_no_device">No playback device, so nothing to save</string>
+    <string name="mixer_preset_full">Up to %1$d presets. Delete one on the PC</string>
 </resources>

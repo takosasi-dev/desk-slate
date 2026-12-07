@@ -114,6 +114,57 @@ class MixerPresetTest {
         assertEquals(R.string.result_failed, MixerPresets.refusalText("something_new").id)
     }
 
+    // ---- 元に戻す(0x63)・端末から保存(0x64)(2026-12-07) ----
+
+    @Test
+    fun undoAndSaveTypesAndJson() {
+        assertEquals(0x63, DsType.MIXER_UNDO)
+        assertEquals(0x64, DsType.MIXER_PRESET_SAVE)
+        assertEquals("{}", String(MixerPresetOps.undoJson(), Charsets.UTF_8))
+        assertEquals("""{"name":"机の\"上\""}""", String(MixerPresetOps.saveJson("机の\"上\""), Charsets.UTF_8))
+    }
+
+    @Test
+    fun undoSaveVectors() {
+        assertArrayEquals(frame("mixer_undo", DsType.MIXER_UNDO), MixerPresetOps.undoJson())
+        assertArrayEquals(frame("mixer_preset_save", DsType.MIXER_PRESET_SAVE), MixerPresetOps.saveJson("机"))
+        val m = MixerState.parse(frame("mixer_state_undo_save", DsType.MIXER_STATE))
+        assertTrue(m.canUndo && m.canSave)
+        assertEquals("p1", m.currentPreset)
+        val r = RejectMsg.parse(frame("reject_mixer_preset_save_full", DsType.REJECT))
+        assertEquals(DsType.MIXER_PRESET_SAVE, r.forType)
+        assertEquals(R.string.mixer_preset_full, MixerPresets.refusalText(MixerPresets.refusalOf(r.forType, r.reason)).id)
+    }
+
+    @Test
+    fun canUndoAndCanSaveAreTrueOnlyWhenTrue() {
+        val base = """{"master":{"volume":1,"muted":false},"rows":[]"""
+        val old = MixerState.parse("$base}".toByteArray())
+        assertFalse(old.canUndo || old.canSave) // 古い PC: 鍵を出さない
+        val m = MixerState.parse("""$base,"canUndo":true,"canSave":true}""".toByteArray())
+        assertTrue(m.canUndo && m.canSave)
+        val odd = MixerState.parse("""$base,"canUndo":"true","canSave":1}""".toByteArray())
+        assertFalse(odd.canUndo || odd.canSave)
+    }
+
+    @Test
+    fun cleanNameTrimsAndCuts() {
+        assertEquals("机の上", MixerPresets.cleanName("  机の\n上 "))
+        assertNull(MixerPresets.cleanName(" \t "))
+        assertEquals("a".repeat(20), MixerPresets.cleanName("a".repeat(30)))
+        // サロゲートの片方で切らない(20 文字目が絵文字の前半)
+        assertEquals("a".repeat(19), MixerPresets.cleanName("a".repeat(19) + "😀"))
+    }
+
+    @Test
+    fun undoAndSaveRefusalsHaveTheirOwnTexts() {
+        assertEquals(R.string.mixer_undo_gone, MixerPresets.refusalText(MixerPresets.refusalOf(DsType.MIXER_UNDO, "not_found")).id)
+        assertEquals(R.string.mixer_save_no_device, MixerPresets.refusalText(MixerPresets.refusalOf(DsType.MIXER_PRESET_SAVE, "not_found")).id)
+        assertEquals(R.string.mixer_preset_full, MixerPresets.refusalText(MixerPresets.refusalOf(DsType.MIXER_PRESET_SAVE, "full")).id)
+        assertEquals(R.string.result_stopped, MixerPresets.refusalText(MixerPresets.refusalOf(DsType.MIXER_UNDO, "panic")).id)
+        assertEquals("not_found", MixerPresets.refusalOf(DsType.MIXER_PRESET, "not_found"))
+    }
+
     @Test
     fun appliedOnlyWhenStateChanges() {
         val a = MixerState(MixerChannel(40, false), emptyList(), device = "A")

@@ -522,7 +522,9 @@ public sealed class DeskHub
                 MessageType.ButtonPress => await ButtonAsync(MessageJson.Deserialize<ButtonPressMsg>(f.Payload.Span), gate, send, ct).ConfigureAwait(false),
                 MessageType.ButtonHold => await HoldAsync(MessageJson.Deserialize<ButtonHoldMsg>(f.Payload.Span), send, ct).ConfigureAwait(false),
                 MessageType.MixerSet => await MixerAsync(MessageJson.Deserialize<MixerSetMsg>(f.Payload.Span), gate, send, ct).ConfigureAwait(false),
-                MessageType.MixerPreset => await MixerPresetAsync(MessageJson.Deserialize<MixerPresetMsg>(f.Payload.Span), gate, send, ct).ConfigureAwait(false),
+                MessageType.MixerPreset => await MixerOpAsync(type, PresetRun(MessageJson.Deserialize<MixerPresetMsg>(f.Payload.Span), gate.Settings), gate, send, ct).ConfigureAwait(false),
+                MessageType.MixerUndo => await MixerOpAsync(type, m => Task.FromResult(m.Undo()), gate, send, ct).ConfigureAwait(false),
+                MessageType.MixerPresetSave => await MixerOpAsync(type, SaveRun(MessageJson.Deserialize<MixerPresetSaveMsg>(f.Payload.Span)), gate, send, ct).ConfigureAwait(false),
                 MessageType.ScanText => await ScanAsync(MessageJson.Deserialize<ScanTextMsg>(f.Payload.Span), gate, send, ct).ConfigureAwait(false),
                 MessageType.PhotoBegin => await PhotoAsync(type, MessageJson.Deserialize<PhotoBeginMsg>(f.Payload.Span), gate, send, ct).ConfigureAwait(false),
                 MessageType.PhotoEnd => await PhotoAsync(type, MessageJson.Deserialize<PhotoEndMsg>(f.Payload.Span), gate, send, ct).ConfigureAwait(false),
@@ -1043,32 +1045,38 @@ public sealed class DeskHub
         return !close;
     }
 
-    /// <summary>プリセットを当てる(0x62、2026-12-05): 門番は MixerSet と同じ。知らない ID・デバイスが無い・切り替えの失敗は Reject(forType 0x62)。</summary>
-    private async Task<bool> MixerPresetAsync(MixerPresetMsg m, GateState gate, FrameSender send, CancellationToken ct)
+    /// <summary>プリセットを当てる(0x62、2026-12-05)。知らない ID は not_found。</summary>
+    private static Func<MixerService, Task<string?>> PresetRun(MixerPresetMsg m, Settings s) =>
+        mixer => Task.FromResult(s.MixerPresets.FirstOrDefault(p => p.Id == m.Id) is { } preset ? mixer.ApplyPreset(preset) : Reasons.NotFound);
+
+    /// <summary>今の音量を保存する(0x64、2026-12-07)。名前はログにも Trace にも出さない。</summary>
+    private static Func<MixerService, Task<string?>> SaveRun(MixerPresetSaveMsg m) => mixer => mixer.SaveNewAsync(m.Name);
+
+    /// <summary>
+    /// ミキサーのプリセットの操作(当てる 0x62・戻す 0x63・保存 0x64): 門番は MixerSet と同じ。結果のメッセージは無く、断った・失敗した時だけ Reject(forType は来た番号)。
+    /// ミキサーが無ければ not_found。
+    /// </summary>
+    private async Task<bool> MixerOpAsync(MessageType type, Func<MixerService, Task<string?>> run, GateState gate, FrameSender send, CancellationToken ct)
     {
         string? reason;
         var verdict = InputGate.Decide(Operation.MixerSet, gate);
         if (verdict != GateVerdict.Allow)
         {
-            reason = Rejected(MessageType.MixerPreset, verdict, out var close);
+            reason = Rejected(type, verdict, out var close);
             if (close)
             {
                 return false;
             }
         }
-        else if (gate.Settings.MixerPresets.FirstOrDefault(p => p.Id == m.Id) is not { } preset || _services.Mixer is not { } mixer)
-        {
-            reason = Reasons.NotFound;
-        }
         else
         {
-            reason = mixer.ApplyPreset(preset);
+            reason = _services.Mixer is { } mixer ? await run(mixer).ConfigureAwait(false) : Reasons.NotFound;
         }
 
-        Trace?.Invoke($"RECV {MessageType.MixerPreset} {reason ?? "allow"}");
-        if (reason is not null && Due(MessageType.MixerPreset, reason))
+        Trace?.Invoke($"RECV {type} {reason ?? "allow"}");
+        if (reason is not null && Due(type, reason))
         {
-            await SendResultAsync(send, MessageType.Reject, new RejectMsg((int)MessageType.MixerPreset, reason), ct).ConfigureAwait(false);
+            await SendResultAsync(send, MessageType.Reject, new RejectMsg((int)type, reason), ct).ConfigureAwait(false);
         }
 
         return true;

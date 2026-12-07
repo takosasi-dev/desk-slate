@@ -79,9 +79,12 @@ public sealed class MixerCurrentPresetTests
 
     private Settings _settings = new();
     private int _writes;
+    private readonly FixedClock _clock = new();
 
     private MixerService Mixer(Live d, IReadOnlyList<TimeSpan>? retry = null) => new(d, () => _settings, _ => { }, retry ?? [])
     {
+        Clock = _clock,
+        Background = work => work(), // 自動で当てる仕事をその場で回す
         Save = change =>
         {
             _settings = change(_settings).Normalize();
@@ -91,6 +94,13 @@ public sealed class MixerCurrentPresetTests
     };
 
     private MixerPreset Saved(string id = "p-ear") => _settings.MixerPresets.Single(p => p.Id == id);
+
+    /// <summary>中身で比べる(Normalize で一覧は作り直される)。</summary>
+    private static void AssertSame(MixerPreset a, MixerPreset b)
+    {
+        Assert.Equal(a with { Apps = [] }, b with { Apps = [] });
+        Assert.Equal(a.Apps, b.Apps);
+    }
 
     private static int VolumeOf(MixerPreset p, string key) => p.Apps.Single(a => a.Key == key).Volume;
 
@@ -301,6 +311,308 @@ public sealed class MixerCurrentPresetTests
         Settle(m);
         Assert.Equal(15, VolumeOf(Saved(p.Id), "discord.exe"));
         Assert.DoesNotContain(d.SessionSets, s => s != "ear-discord");
+    }
+
+    [Fact]
+    public void プリセットを当てるボタンは_今のプリセットの間だけ点く()
+    {
+        var call = Preset("p-call", "通話", "ear", 60, ("discord.exe", 100));
+        _settings = new Settings
+        {
+            MixerPresets = [Ear(), call],
+            Panel = PanelSamples.Of(
+                PanelSamples.Button("ear", new AudioAction { Command = "preset", Preset = "p-ear" }),
+                PanelSamples.Button("call", new AudioAction { Command = "preset", Preset = "p-call" }),
+                PanelSamples.Button("mute", new AudioAction { Command = "preset", Preset = "p-ear" }) with { Live = "mute:master" }, // 状態を持つ Live が先
+                PanelSamples.Button("vol", new AudioAction { Command = "up", Target = "master" })),
+        };
+        var d = new Live();
+        var m = Mixer(d);
+        var x = new DeskServices(Mixer: m);
+
+        Assert.Equal(new Dictionary<string, bool> { ["ear"] = false, ["call"] = false, ["mute"] = false }, LiveValues.Snapshot(_settings, DateTimeOffset.UnixEpoch, x).States);
+        Assert.Null(m.ApplyPreset(Ear()));
+        Assert.Equal(new Dictionary<string, bool> { ["ear"] = true, ["call"] = false, ["mute"] = false }, LiveValues.Snapshot(_settings, DateTimeOffset.UnixEpoch, x).States);
+        Assert.Null(m.ApplyPreset(call));
+        Assert.Equal(new Dictionary<string, bool> { ["ear"] = false, ["call"] = true, ["mute"] = false }, LiveValues.Snapshot(_settings, DateTimeOffset.UnixEpoch, x).States);
+        d.Default = "spk"; // 別のデバイスの間は今のプリセットを出さない
+        Assert.False(LiveValues.Snapshot(_settings, DateTimeOffset.UnixEpoch, x).States["call"]);
+    }
+
+    // ---- 元に戻す(2026-12-07) ----
+
+    [Fact]
+    public void 戻すと当てる前のデバイスと今のプリセットへ戻り_当てたプリセットには書き戻さない_1_回だけ()
+    {
+        _settings = new Settings { MixerPresets = [Ear()] };
+        var d = new Live { Default = "spk" };
+        var m = Mixer(d);
+        m.Refresh();
+        Assert.Null(m.Current.CanUndo);
+        Assert.Equal(Reasons.NotFound, m.Undo()); // まだ何も当てていない
+
+        Assert.Null(m.ApplyPreset(Ear()));
+        Assert.True(m.Current.CanUndo);
+        Settle(m);
+        var ear = Saved();
+
+        Assert.Null(m.Undo());
+        Assert.Equal("spk", d.Default);
+        Assert.Equal(0.9f, d.Master["spk"]);
+        Assert.Null(m.Current.CanUndo);
+        Assert.Null(m.Current.CurrentPreset); // 当てる前は今のプリセットが無かった
+        Settle(m);
+        AssertSame(ear, Saved());
+        Assert.Equal("", _settings.MixerCurrentPreset);
+        Assert.Equal(Reasons.NotFound, m.Undo()); // 2 回目は無い
+        Assert.Equal("spk", d.Default);
+    }
+
+    [Fact]
+    public void 同じデバイスの別のプリセットから戻すと_前のプリセットの音量と今のプリセットに戻る()
+    {
+        var call = Preset("p-call", "通話", "ear", 60, ("discord.exe", 100));
+        _settings = new Settings { MixerPresets = [Ear(), call] };
+        var d = new Live();
+        var m = Mixer(d);
+        Assert.Null(m.ApplyPreset(Ear()));
+        Settle(m);
+        var ear = Saved();
+
+        Assert.Null(m.ApplyPreset(call));
+        Settle(m);
+        Assert.Equal(1f, d.Sessions["ear"].Single().Volume);
+
+        Assert.Null(m.Undo());
+        Assert.Equal(0.8f, d.Sessions["ear"].Single().Volume, 3);
+        Assert.Equal(0.3f, d.Master["ear"], 3);
+        Assert.Equal("p-ear", m.Current.CurrentPreset);
+        Settle(m);
+        AssertSame(ear, Saved());
+        Assert.Equal(100, VolumeOf(Saved("p-call"), "discord.exe")); // 戻した音量を、当てたプリセットに書かない
+        Assert.Equal("p-ear", _settings.MixerCurrentPreset);
+    }
+
+    [Fact]
+    public void 戻せるのは当ててから_60_秒の間だけ()
+    {
+        _settings = new Settings { MixerPresets = [Ear()] };
+        var d = new Live { Default = "spk" };
+        var m = Mixer(d);
+        Assert.Null(m.ApplyPreset(Ear()));
+        _clock.NowUs += (long)MixerService.UndoWindow.TotalMicroseconds - 1;
+        m.Refresh();
+        Assert.True(m.Current.CanUndo);
+        _clock.NowUs += 1;
+        Assert.True(m.Refresh()); // canUndo が消えたので送り直す
+        Assert.Null(m.Current.CanUndo);
+        Assert.Equal(Reasons.NotFound, m.Undo());
+        Assert.Equal("ear", d.Default);
+    }
+
+    [Fact]
+    public async Task 戻した後は_前に当てた分の当て直しをしない()
+    {
+        _settings = new Settings { MixerPresets = [Ear()] };
+        var d = new Live();
+        var m = Mixer(d, retry: [TimeSpan.FromMilliseconds(100)]);
+        Assert.Null(m.ApplyPreset(Ear())); // game.exe の行がまだ無い → 当て直しを待つ
+        Assert.Null(m.Undo());
+        d.Sessions["ear"].Add(new("ear-game", "game.exe", false, 0.4f, false, true));
+        await Task.Delay(400);
+        Assert.Equal(0.4f, d.Sessions["ear"].Single(s => s.Id == "ear-game").Volume);
+    }
+
+    // ---- デバイスで自動切り替え(2026-12-07) ----
+
+    private static MixerPreset Spk(string id = "p-spk", int master = 50) => Preset(id, "スピーカー", "spk", master, ("discord.exe", 20));
+
+    /// <summary>自動切り替えの見回り: AutoSettle の間を空けて 2 回読む。</summary>
+    private void Watch(MixerService m)
+    {
+        m.Refresh();
+        _clock.NowUs += (long)MixerService.AutoSettle.TotalMicroseconds;
+        m.Refresh();
+    }
+
+    [Fact]
+    public void 自動切り替えがオンなら_替わったデバイスが_0_8_秒続いてから_そのデバイスのプリセットを当てる()
+    {
+        _settings = new Settings { MixerPresets = [Ear(), Spk()], MixerAutoPreset = true };
+        var d = new Live();
+        var m = Mixer(d);
+        m.Refresh();
+
+        d.Default = "spk"; // イヤホンを抜いた
+        m.Refresh();
+        _clock.NowUs += (long)MixerService.AutoSettle.TotalMicroseconds - 1;
+        m.Refresh(); // 見回りが重なって続けて読んでも、まだ
+        Assert.Equal(0.9f, d.Master["spk"]);
+        Assert.Empty(d.SessionSets);
+        _clock.NowUs += 1;
+        m.Refresh();
+        Assert.Equal(0.5f, d.Master["spk"], 3);
+        Assert.Equal(0.2f, d.Sessions["spk"].Single(s => s.Id == "spk-discord").Volume, 3);
+        Assert.Equal("p-spk", m.Current.CurrentPreset);
+        Assert.True(m.Current.CanUndo); // 自動で当てた物も戻せる
+
+        d.Default = "ear"; // 挿し直した
+        Watch(m);
+        Assert.Equal(0.3f, d.Master["ear"], 3);
+        Assert.Equal("p-ear", m.Current.CurrentPreset);
+        Assert.Equal("ear", d.Default); // 替わった先のデバイスのプリセットだけ当てる(別のデバイスへは切り替えない)
+    }
+
+    [Fact]
+    public void 自動切り替えは_オフ_起動の最初_ばたつき_非常停止では当てない()
+    {
+        _settings = new Settings { MixerPresets = [Ear(), Spk()] };
+        var d = new Live();
+        var m = Mixer(d);
+        m.Refresh();
+        d.Default = "spk";
+        Watch(m);
+        Watch(m);
+        Assert.Empty(d.SessionSets); // 設定がオフ(既定)
+
+        _settings = _settings with { MixerAutoPreset = true };
+        var started = Mixer(d); // 起動した時の既定が spk で、今のプリセットが無くても当てない
+        Watch(started);
+        Assert.Empty(d.SessionSets);
+
+        d.Default = "ear"; // 一瞬だけ替わって戻った(Bluetooth のばたつき)
+        started.Refresh();
+        d.Default = "spk";
+        Watch(started);
+        Assert.Empty(d.SessionSets);
+
+        _settings = _settings with { Panic = true };
+        d.Default = "ear";
+        Watch(started);
+        Watch(started);
+        Assert.Empty(d.SessionSets);
+    }
+
+    [Fact]
+    public void 今のプリセットのデバイスへ戻っただけなら当てない_同じデバイスに何個かあれば_最後に使った物()
+    {
+        var call = Preset("p-call", "通話", "ear", 60, ("discord.exe", 100));
+        _settings = new Settings { MixerPresets = [Ear(), call], MixerAutoPreset = true };
+        var d = new Live();
+        var m = Mixer(d);
+        m.Refresh();
+        Assert.Null(m.ApplyPreset(call));
+        d.SessionSets.Clear();
+
+        d.Default = "spk"; // スピーカーのプリセットは無い → 何もしない
+        Watch(m);
+        d.Default = "ear"; // 今のプリセット(通話)のデバイスへ戻っただけ
+        Watch(m);
+        Assert.Empty(d.SessionSets);
+        Assert.Equal("p-call", m.Current.CurrentPreset);
+
+        _settings = _settings with { MixerPresets = [Ear(), call, Spk()] };
+        d.Default = "spk";
+        Watch(m);
+        Assert.Equal("p-spk", m.Current.CurrentPreset);
+        d.Default = "ear";
+        Watch(m);
+        Assert.Equal("p-call", m.Current.CurrentPreset); // ear の最初(イヤホン)でなく、ear で最後に使った通話
+        Assert.Equal(1f, d.Sessions["ear"].Single().Volume, 3);
+    }
+
+    [Fact]
+    public void 手で当てた切り替えを_自動切り替えと取り違えない()
+    {
+        _settings = new Settings { MixerPresets = [Ear(), Spk("p-spk1", 50), Spk("p-spk2", 70)], MixerAutoPreset = true };
+        var d = new Live();
+        var m = Mixer(d);
+        m.Refresh();
+        Assert.Null(m.ApplyPreset(Spk("p-spk2", 70))); // 手で spk の 2 つ目を当てた(既定を spk へ切り替える)
+        Watch(m);
+        Watch(m);
+        Assert.Equal("p-spk2", m.Current.CurrentPreset); // 自動が spk の 1 つ目で上書きしない
+        Assert.Equal(0.7f, d.Master["spk"], 3);
+
+        Assert.Null(m.Undo()); // 戻した切り替え(ear へ)でも当てない
+        Watch(m);
+        Watch(m);
+        Assert.Null(m.Current.CurrentPreset);
+        Assert.Equal("ear", d.Default);
+    }
+
+    [Fact]
+    public async Task 当て直しの途中に替わったデバイスも_捨てずに_終わった後に当てる()
+    {
+        _settings = new Settings { MixerPresets = [Ear(), Spk()], MixerAutoPreset = true };
+        var d = new Live { Default = "spk" };
+        var m = Mixer(d, retry: [TimeSpan.FromMilliseconds(150)]);
+        m.Refresh();
+        Assert.Null(m.ApplyPreset(Ear())); // ear へ切り替え。game.exe がまだ無い → 当て直しを待つ
+        d.Default = "spk"; // すぐ抜いた
+        Watch(m);
+        Assert.NotEqual("p-spk", m.Current.CurrentPreset); // 当て直しの途中はまだ当てない
+        Assert.DoesNotContain(d.SessionSets, s => s.StartsWith("spk", StringComparison.Ordinal));
+
+        for (var i = 0; i < 100 && m.Current.CurrentPreset != "p-spk"; i++)
+        {
+            await Task.Delay(20);
+            m.Refresh();
+        }
+
+        Assert.Equal("p-spk", m.Current.CurrentPreset);
+        Assert.Equal(0.5f, d.Master["spk"], 3);
+    }
+
+    // ---- 端末から保存(2026-12-07) ----
+
+    [Fact]
+    public async Task 端末から今の音量を保存すると_足して今のプリセットにする_音量は動かさない()
+    {
+        var d = new Live();
+        var m = Mixer(d);
+        m.Refresh();
+        Assert.True(m.Current.CanSave);
+
+        Assert.Null(await m.SaveNewAsync("  机の\n上  "));
+        var p = Assert.Single(_settings.MixerPresets);
+        Assert.Equal(("机の上", "ear", "ヘッドホン", 30), (p.Name, p.DeviceId, p.DeviceName, p.MasterVolume));
+        Assert.Equal(80, VolumeOf(p, "discord.exe"));
+        Assert.Equal(p.Id, _settings.MixerCurrentPreset);
+        Assert.Equal(p.Id, m.Current.CurrentPreset);
+        Assert.Empty(d.SessionSets);
+
+        d.Turn("ear-discord", 0.25f); // この後の変化は、保存した物に自動で入る
+        Settle(m);
+        Assert.Equal(25, VolumeOf(Saved(p.Id), "discord.exe"));
+
+        Assert.Null(await m.SaveNewAsync(new string('長', 30)));
+        Assert.Equal(new string('長', MixerPresetLimits.MaxName), _settings.MixerPresets[^1].Name); // 20 文字で切る
+    }
+
+    [Fact]
+    public async Task 端末からの保存を断る_空の名前_8_個_デバイスが無い_書く口が無い()
+    {
+        var d = new Live();
+        var m = Mixer(d);
+        Assert.Equal(Reasons.Empty, await m.SaveNewAsync(" \t\n "));
+
+        _settings = new Settings { MixerPresets = [.. Enumerable.Range(0, MixerPresetLimits.MaxPresets).Select(i => Preset($"p{i}", $"n{i}", "ear", 10))] };
+        Assert.Equal(Reasons.Full, await m.SaveNewAsync("9 個目"));
+        Assert.Equal(MixerPresetLimits.MaxPresets, _settings.MixerPresets.Count);
+
+        _settings = new Settings();
+        d.Default = "none";
+        m.Refresh();
+        Assert.Null(m.Current.CanSave);
+        Assert.Equal(Reasons.NotFound, await m.SaveNewAsync("無い"));
+        Assert.Empty(_settings.MixerPresets);
+
+        d.Default = "ear";
+        var noSave = new MixerService(d, () => _settings, _ => { }, []);
+        noSave.Refresh();
+        Assert.Null(noSave.Current.CanSave); // 書く口が無ければ端末に保存の鍵を出させない
+        Assert.Equal(Reasons.WriteFailed, await noSave.SaveNewAsync("書けない"));
     }
 
     [Fact]

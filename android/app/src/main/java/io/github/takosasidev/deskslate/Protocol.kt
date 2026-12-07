@@ -33,6 +33,10 @@ object DsType {
     const val MIXER_SET = 0x61
     /** 端末 → PC。保存したミキサーのプリセットを選ぶ。断られたら Reject(forType 0x62)。 */
     const val MIXER_PRESET = 0x62
+    /** 端末 → PC。直前に当てたプリセットの前へ戻す(中身は {})。断られたら Reject(forType 0x63)。 */
+    const val MIXER_UNDO = 0x63
+    /** 端末 → PC。今の音量に名前を付けてプリセットにする。断られたら Reject(forType 0x64)。 */
+    const val MIXER_PRESET_SAVE = 0x64
     const val DASH_LAYOUT = 0x70
     const val DASH_DATA = 0x71
     const val DASH_ALERT = 0x72
@@ -71,6 +75,10 @@ data class MixerState(
     val presets: List<MixerPresetInfo> = emptyList(),
     /** 今のプリセットの id(PC が最後に当てた・保存した物。無い・古い PC は null)。音量を変えると PC がこのプリセットに自動で保存する。 */
     val currentPreset: String? = null,
+    /** 直前に当てたプリセットの前へ戻せる(当ててから 60 秒の間。古い PC は送らない = 偽)。 */
+    val canUndo: Boolean = false,
+    /** 今の音量をプリセットに保存できる(古い PC は送らない = 偽。この時は保存の鍵を出さない)。 */
+    val canSave: Boolean = false,
 ) {
     companion object {
         const val MASTER = "master"
@@ -98,6 +106,8 @@ data class MixerState(
                     if (id.isEmpty() || name.isEmpty()) null else MixerPresetInfo(id, name, r.optString("device"))
                 },
                 if (o.isNull("currentPreset")) null else o.optString("currentPreset").ifEmpty { null },
+                o.opt("canUndo") == true,
+                o.opt("canSave") == true,
             )
         }
     }
@@ -109,6 +119,14 @@ data class MixerPresetInfo(val id: String, val name: String, val device: String)
 /** 端末が送るプリセットの選択(0x62)。結果は返らず、MixerState が変わるか Reject(forType 0x62)が来る。 */
 data class MixerPreset(val id: String) {
     fun toJson(): ByteArray = jsonOf("id" to id)
+}
+
+/** 端末が送る「元に戻す」(0x63)と「今の音量を保存」(0x64)の中身。結果は返らず、MixerState が変わるか Reject が来る。 */
+object MixerPresetOps {
+    fun undoJson(): ByteArray = jsonOf()
+
+    /** 名前は PC でも確かめる(20 文字まで、空は断る)。 */
+    fun saveJson(name: String): ByteArray = jsonOf("name" to name)
 }
 
 /** 端末が送る音量かミュート(どちらか片方。無い方は書かない)。key は行の key か "master"。 */

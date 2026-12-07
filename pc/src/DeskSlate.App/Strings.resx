@@ -309,6 +309,12 @@
   <data name="Mixer_PresetApplied" xml:space="preserve"><value>当てました</value></data>
   <data name="Mixer_PresetNotFound" xml:space="preserve"><value>再生デバイスが見つかりません(刺さっているか確かめてください)</value></data>
   <data name="Mixer_PresetWriteFailed" xml:space="preserve"><value>再生デバイスを切り替えられませんでした</value></data>
+  <data name="Mixer_Undo" xml:space="preserve"><value>元に戻す</value></data>
+  <data name="Mixer_UndoTip" xml:space="preserve"><value>プリセットを当てる前の再生デバイスと音量に戻します(当ててから 60 秒の間)</value></data>
+  <data name="Mixer_Undone" xml:space="preserve"><value>当てる前に戻しました</value></data>
+  <data name="Mixer_UndoGone" xml:space="preserve"><value>戻せませんでした(60 秒を過ぎたか、前の再生デバイスが見つかりません)</value></data>
+  <data name="Mixer_AutoPreset" xml:space="preserve"><value>再生デバイスが替わったら、そのデバイスのプリセットを自動で当てる</value></data>
+  <data name="Mixer_AutoPresetNote" xml:space="preserve"><value>イヤホンを挿す・抜くなどで Windows の既定の再生デバイスが替わった時に、そのデバイスのプリセットを当てます(何個かあれば、そのデバイスで最後に使った物)。オンの間は、タブレットをつないでいなくても DeskSlate が 1 秒ごとに再生デバイスを見ます。当てた後 60 秒は「元に戻す」で戻せます。</value></data>
   <data name="ScanPad_Sub" xml:space="preserve"><value>端末で読んだバーコードと写真の受け取り方と、パッドの動きを決めます</value></data>
   <data name="Scan_Header" xml:space="preserve"><value>読み取り</value></data>
   <data name="Scan_GroupBarcode" xml:space="preserve"><value>バーコード</value></data>

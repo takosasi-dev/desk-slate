@@ -51,6 +51,9 @@ public sealed record Settings
 
     /// <summary>今のプリセットの ID(最後に当てた・保存した物。無ければ "")。音量を変えるとこのプリセットに自動で保存する(MixerService)。</summary>
     public string MixerCurrentPreset { get; init; } = "";
+
+    /// <summary>既定の再生デバイスが替わったら、そのデバイスのプリセットを自動で当てる(2026-12-07、依頼者の判断。既定 偽)。MixerService。</summary>
+    public bool MixerAutoPreset { get; init; }
     public Dashboard Dashboard { get; init; } = new();
     public IReadOnlyList<MonitorDef> Monitors { get; init; } = [];
     public bool SensorHostEnabled { get; init; }

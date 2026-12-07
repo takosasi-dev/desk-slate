@@ -219,10 +219,11 @@ public partial class MixerView : UserControl
 
         var presets = host.Settings.MixerPresets;
         var current = host.Mixer?.Current.CurrentPreset;
+        AutoCheck.IsChecked = host.Settings.MixerAutoPreset;
 
         // 画面に出る所(名前・デバイス・アプリの数・使用中の印)だけ比べる。今のプリセットは音量を変えるたびに設定の中身が書き換わるので、
         // 一覧の入れ替わりで比べると、押している最中のボタンが木から外れる
-        var drawn = $"{_hasDevice}\n{current}\n" + string.Join("\n", presets.Select(p => $"{p.Id}\t{p.Name}\t{p.DeviceName}\t{p.Apps.Count}"));
+        var drawn = $"{_hasDevice}\n{current}\n{host.Mixer?.Current.CanUndo}\n" + string.Join("\n", presets.Select(p => $"{p.Id}\t{p.Name}\t{p.DeviceName}\t{p.Apps.Count}"));
         if (drawn == _presetsDrawn)
         {
             return;
@@ -300,6 +301,8 @@ public partial class MixerView : UserControl
     private void UpdateQuickState()
     {
         QuickApply.IsEnabled = _quickId is not null && !_applying;
+        QuickUndo.Visibility = _host?.Mixer?.Current.CanUndo == true ? Visibility.Visible : Visibility.Collapsed;
+        QuickUndo.IsEnabled = !_applying;
         var (text, error) = _quickId is { } id && _status.TryGetValue(id, out var st) ? st : ("", false);
         QuickStatus.Text = text;
         QuickStatus.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -321,6 +324,37 @@ public partial class MixerView : UserControl
         {
             _ = ApplyPresetAsync(id);
         }
+    }
+
+    private void OnUndo(object sender, RoutedEventArgs e) => _ = UndoAsync();
+
+    /// <summary>「再生デバイスが替わったら自動で当てる」(mixerAutoPreset)。押した時に設定へ書く。</summary>
+    internal void SetAutoPreset(bool on) => Apply(s => s with { MixerAutoPreset = on });
+
+    private void OnAutoPreset(object sender, RoutedEventArgs e) => SetAutoPreset(AutoCheck.IsChecked == true);
+
+    /// <summary>直前に当てたプリセットの前へ戻す(別のスレッドで)。結果は上の行の文で出す(戻った後の今のプリセットの物として)。</summary>
+    internal async Task UndoAsync()
+    {
+        if (_applying || _host?.Mixer is not { } mixer)
+        {
+            return;
+        }
+
+        _applying = true;
+        UpdateQuickState();
+        string? reason;
+        try
+        {
+            reason = await Task.Run(mixer.Undo);
+        }
+        finally
+        {
+            _applying = false;
+        }
+
+        Refresh(); // 戻った今のプリセットに選びを合わせてから、その行に文を出す
+        SetStatus(_quickId ?? "", Strings.Get(reason switch { null => "Mixer_Undone", Reasons.NotFound => "Mixer_UndoGone", _ => "Mixer_PresetWriteFailed" }), reason is not null);
     }
 
     /// <summary>保存のボタンと、保存できない理由の文(デバイスが無い・8 個まで)。</summary>

@@ -570,7 +570,32 @@ class Connector private constructor(context: Context) {
         sendLater(s, DsType.MIXER_PRESET, MixerPreset(id).toJson()) { clearPresetNote.run() }
     }
 
-    /** Reject(forType 0x62): 「切り替え中」をやめ、理由を 3 秒出す。 */
+    /** 直前に当てたプリセットの前へ戻す(0x63。MixerState の canUndo の間だけ鍵を出す)。返事待ちの印はプリセットと同じ物を使う。 */
+    fun mixerUndo() {
+        val s = gate { it.mixer } ?: return
+        if (ui.presetPending != null) return
+        if (ui.vibrate) buzz()
+        AppLog.i("mixer undo")
+        main.removeCallbacks(clearPresetNote)
+        main.postDelayed(clearPresetNote, PRESET_NOTE_MS)
+        ui = ui.copy(presetPending = MixerPresets.UNDO, presetRefused = null)
+        sendLater(s, DsType.MIXER_UNDO, MixerPresetOps.undoJson()) { clearPresetNote.run() }
+    }
+
+    /** 今の音量に名前を付けて PC に保存する(0x64。MixerState の canSave の間だけ鍵を出す)。名前はログに書かない。 */
+    fun mixerSave(name: String) {
+        val s = gate { it.mixer } ?: return
+        val n = MixerPresets.cleanName(name) ?: return
+        if (ui.presetPending != null) return
+        if (ui.vibrate) buzz()
+        AppLog.i("mixer preset save")
+        main.removeCallbacks(clearPresetNote)
+        main.postDelayed(clearPresetNote, PRESET_NOTE_MS)
+        ui = ui.copy(presetPending = MixerPresets.SAVE, presetRefused = null)
+        sendLater(s, DsType.MIXER_PRESET_SAVE, MixerPresetOps.saveJson(n)) { clearPresetNote.run() }
+    }
+
+    /** Reject(forType 0x62・0x63・0x64): 「切り替え中」をやめ、理由を 3 秒出す。 */
     private fun onPresetRefused(reason: String) {
         main.removeCallbacks(clearPresetNote)
         main.postDelayed(clearPresetNote, PRESET_NOTE_MS)
@@ -999,6 +1024,7 @@ class Connector private constructor(context: Context) {
                         when (r.forType) {
                             DsType.MEDIA_COMMAND -> onMain(my) { onMediaRefused(r.reason) }
                             DsType.MIXER_PRESET -> onMain(my) { onPresetRefused(r.reason) }
+                            DsType.MIXER_UNDO, DsType.MIXER_PRESET_SAVE -> onMain(my) { onPresetRefused(MixerPresets.refusalOf(r.forType, r.reason)) }
                             DsType.TEXT_SEND, DsType.CLIPBOARD_GET -> onMain(my) { onTextRejected(r.forType, r.reason) }
                         }
                     }

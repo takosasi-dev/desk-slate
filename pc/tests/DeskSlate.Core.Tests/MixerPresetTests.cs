@@ -373,4 +373,81 @@ public sealed class MixerPresetTests : IDisposable
         ch.Writer.Complete();
         await run;
     }
+
+    [Fact]
+    public async Task 端末から戻す_戻せる物が無ければ_Reject_0x63_の_not_found()
+    {
+        var d = Two();
+        var clock = new FixedClock();
+        var hub = new DeskHub(new Settings { MixerPresets = [Ear()] }, new SettingsStore(Path.Combine(_dir, "settings.json"), clock), new NoRunners(), new NoRunners(), new FakeKeys(), clock,
+            _ => { }, () => "notepad.exe");
+        hub.Attach(new DeskServices(Mixer: new MixerService(d, () => hub.Settings, _ => { }, []) { Clock = clock }));
+        var ch = Channel.CreateUnbounded<Frame>();
+        var run = hub.RunSessionAsync(Send, ch.Reader, CancellationToken.None);
+        var undo = new Frame((byte)MessageType.MixerUndo, MessageJson.Serialize(new MixerUndoMsg()));
+        Assert.Equal("{}", System.Text.Encoding.UTF8.GetString(undo.Payload.Span));
+
+        ch.Writer.TryWrite(undo);
+        Assert.Equal(0x63, (await Reject(Reasons.NotFound)).ForType);
+
+        var before = d.Default;
+        ch.Writer.TryWrite(new Frame((byte)MessageType.MixerPreset, MessageJson.Serialize(new MixerPresetMsg("p-ear"))));
+        ch.Writer.TryWrite(undo);
+        for (var i = 0; i < 400 && d.Switches.Count < 2; i++)
+        {
+            await Task.Delay(10);
+        }
+
+        Assert.Equal(before, d.Default); // 当てて、戻した
+        ch.Writer.Complete();
+        await run;
+    }
+
+    [Fact]
+    public async Task 端末から保存する_設定に足して今のプリセットにする_断りは_Reject_0x64()
+    {
+        var d = Two();
+        var clock = new FixedClock();
+        var traces = new List<string>();
+        var hub = new DeskHub(new Settings(), new SettingsStore(Path.Combine(_dir, "settings.json"), clock), new NoRunners(), new NoRunners(), new FakeKeys(), clock,
+            _ => { }, () => "notepad.exe");
+        hub.Trace += t =>
+        {
+            lock (traces)
+            {
+                traces.Add(t);
+            }
+        };
+        var mixer = new MixerService(d, () => hub.Settings, _ => { }, []) { Save = hub.UpdateAsync };
+        hub.Attach(new DeskServices(Mixer: mixer));
+        var ch = Channel.CreateUnbounded<Frame>();
+        var run = hub.RunSessionAsync(Send, ch.Reader, CancellationToken.None);
+        Frame F(string name) => new((byte)MessageType.MixerPresetSave, MessageJson.Serialize(new MixerPresetSaveMsg(name)));
+        Assert.Equal("""{"name":"机"}""", System.Text.Encoding.UTF8.GetString(F("机").Payload.Span));
+
+        ch.Writer.TryWrite(F("ひみつの名前"));
+        for (var i = 0; i < 400 && hub.Settings.MixerPresets.Count == 0; i++)
+        {
+            await Task.Delay(10);
+        }
+
+        var p = Assert.Single(hub.Settings.MixerPresets);
+        Assert.Equal(("ひみつの名前", "spk"), (p.Name, p.DeviceId));
+        Assert.Equal(p.Id, hub.Settings.MixerCurrentPreset);
+
+        ch.Writer.TryWrite(F("   "));
+        Assert.Equal(0x64, (await Reject(Reasons.Empty)).ForType);
+        lock (traces)
+        {
+            Assert.DoesNotContain(traces, t => t.Contains("ひみつ", StringComparison.Ordinal)); // 名前はログに出さない
+        }
+
+        await hub.SetPanicAsync(true);
+        ch.Writer.TryWrite(F("止めている間"));
+        await Reject(Reasons.Panic);
+        Assert.Single(hub.Settings.MixerPresets);
+
+        ch.Writer.Complete();
+        await run;
+    }
 }

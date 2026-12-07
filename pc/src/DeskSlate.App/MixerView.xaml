@@ -21,6 +21,14 @@
                                 <TextBlock Text="{local:Str Mixer_PresetApply}" />
                             </StackPanel>
                         </Button>
+                        <!-- 元に戻す(2026-12-07): 当ててから 60 秒の間だけ出す -->
+                        <Button DockPanel.Dock="Right" x:Name="QuickUndo" Style="{StaticResource CompactButton}" Margin="8,0,0,0" Click="OnUndo" Visibility="Collapsed"
+                                ToolTip="{local:Str Mixer_UndoTip}">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource Icon}" FontSize="11" Text="{x:Static local:Glyphs.Undo}" Margin="0,1,6,0" />
+                                <TextBlock Text="{local:Str Mixer_Undo}" />
+                            </StackPanel>
+                        </Button>
                         <TextBlock DockPanel.Dock="Left" Text="{local:Str Mixer_QuickLabel}" VerticalAlignment="Center" Margin="0,0,10,0" />
                         <ComboBox x:Name="QuickBox" SelectionChanged="OnQuickChanged" />
                     </DockPanel>
@@ -52,6 +60,10 @@
                         <TextBox x:Name="PresetNameBox" MaxLength="20" KeyDown="OnPresetNameKey" TextChanged="OnPresetNameChanged" />
                     </DockPanel>
                     <TextBlock x:Name="SaveNote" Style="{StaticResource NoteText}" Margin="0,6,0,0" Visibility="Collapsed" />
+
+                    <!-- デバイスで自動切り替え(2026-12-07、設定 mixerAutoPreset。既定はオフ) -->
+                    <CheckBox x:Name="AutoCheck" Content="{local:Str Mixer_AutoPreset}" Click="OnAutoPreset" Margin="0,12,0,0" />
+                    <TextBlock Style="{StaticResource NoteText}" Text="{local:Str Mixer_AutoPresetNote}" Margin="0,4,0,0" TextWrapping="Wrap" />
 
                     <!-- 名前を変える(この画面の中で。窓は出さない) -->
                     <Border x:Name="RenamePanel" Background="{DynamicResource SurfaceAltBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" CornerRadius="8"

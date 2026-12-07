@@ -309,6 +309,12 @@
   <data name="Mixer_PresetApplied" xml:space="preserve"><value>Applied</value></data>
   <data name="Mixer_PresetNotFound" xml:space="preserve"><value>Playback device not found (check that it is plugged in)</value></data>
   <data name="Mixer_PresetWriteFailed" xml:space="preserve"><value>Could not switch the playback device</value></data>
+  <data name="Mixer_Undo" xml:space="preserve"><value>Undo</value></data>
+  <data name="Mixer_UndoTip" xml:space="preserve"><value>Go back to the playback device and volumes from before the preset (for 60 seconds after applying)</value></data>
+  <data name="Mixer_Undone" xml:space="preserve"><value>Back to how it was before</value></data>
+  <data name="Mixer_UndoGone" xml:space="preserve"><value>Could not undo (more than 60 seconds passed, or the earlier playback device is gone)</value></data>
+  <data name="Mixer_AutoPreset" xml:space="preserve"><value>When the playback device changes, apply that device's preset automatically</value></data>
+  <data name="Mixer_AutoPresetNote" xml:space="preserve"><value>When Windows switches the default playback device (for example when you plug in or unplug earphones), the preset for that device is applied (if there are several, the one you used last on that device). While this is on, DeskSlate checks the playback device every second even without the tablet. For 60 seconds after it applies one, Undo takes you back.</value></data>
   <data name="ScanPad_Sub" xml:space="preserve"><value>How barcodes and photos from the device are received, and how the pad moves.</value></data>
   <data name="Scan_Header" xml:space="preserve"><value>Scanning</value></data>
   <data name="Scan_GroupBarcode" xml:space="preserve"><value>Barcodes</value></data>

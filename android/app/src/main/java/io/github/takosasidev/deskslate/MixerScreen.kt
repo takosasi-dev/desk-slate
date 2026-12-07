@@ -27,11 +27,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -55,6 +61,7 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -69,11 +76,11 @@ private val KNOB_H = 28.dp
 /** PC から値が変わった時に、塗りとつまみが滑る時間(ミリ秒)。 */
 private const val SLIDE_MS = 450
 
-/** 上にプリセットの列(PC に保存した物がある時だけ。デバイスが無い時も出す)、下にフェーダー。 */
+/** 上にプリセットの列(PC に保存した物がある時か、PC が保存を受ける時。デバイスが無い時も出す)、下にフェーダー。 */
 @Composable
 fun MixerTab(ui: UiState, connector: Connector, modifier: Modifier = Modifier) {
     val m = ui.mixer
-    if (m == null || m.presets.isEmpty()) {
+    if (m == null || (m.presets.isEmpty() && !m.canSave)) {
         MixerBody(ui, connector, modifier)
         return
     }
@@ -83,15 +90,21 @@ fun MixerTab(ui: UiState, connector: Connector, modifier: Modifier = Modifier) {
     }
 }
 
-/** 高さ 64dp の 1 行: 左に今の出力(断られた時はその文)、右にプリセットを選ぶ下向きの一覧の鍵(今のプリセットがあれば灯とその名前)。非常停止中と返事待ちの間は押せない。 */
+/**
+ * 高さ 64dp の 1 行: 左に今の出力(断られた時はその文)、右に「元に戻す」(当ててから 60 秒の間)・「保存」(PC が受ける時)・
+ * プリセットを選ぶ下向きの一覧の鍵(プリセットがある時。今のプリセットがあれば灯とその名前)。非常停止中と返事待ちの間は押せない。
+ */
 @Composable
 private fun PresetRow(ui: UiState, m: MixerState, connector: Connector) {
     val pending = ui.presetPending != null
     val enabled = !ui.panic && !pending
     val note = ui.presetRefused?.let { MixerPresets.refusalText(it) }
     var open by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
     // 押せなくなったら(非常停止・返事待ち)開いたままにしない
     if (!enabled && open) open = false
+    if (saving && (ui.panic || !m.canSave)) saving = false
+    if (saving) SaveDialog(m, onSave = { saving = false; connector.mixerSave(it) }, onDismiss = { saving = false })
     Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         val label = when {
             note != null -> stringResource(note.id, *note.args)
@@ -104,11 +117,29 @@ private fun PresetRow(ui: UiState, m: MixerState, connector: Connector) {
                 maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).widthIn(max = 280.dp),
             )
         }
+        if (m.canUndo) {
+            val desc = stringResource(R.string.mixer_undo_desc)
+            TextKey(
+                stringResource(R.string.mixer_undo), Modifier.height(60.dp).widthIn(min = 120.dp).semantics { contentDescription = desc },
+                MaterialTheme.typography.titleMedium, enabled = enabled,
+            ) { connector.mixerUndo() }
+        }
+        if (m.canSave) {
+            val desc = stringResource(R.string.mixer_save_desc)
+            TextKey(
+                stringResource(R.string.mixer_save), Modifier.height(60.dp).widthIn(min = 120.dp).semantics { contentDescription = desc },
+                MaterialTheme.typography.titleMedium, enabled = enabled,
+            ) { saving = true }
+        }
         val choose = stringResource(R.string.mixer_preset_choose)
         // 今のプリセット(PC が最後に当てた・保存した物。音量を変えると PC が自動で保存する)
         val current = m.presets.firstOrNull { it.id == m.currentPreset }
-        val shown = if (pending) stringResource(R.string.mixer_preset_applying) else current?.name ?: choose
-        Box {
+        val shown = when {
+            ui.presetPending == MixerPresets.SAVE -> stringResource(R.string.mixer_saving)
+            pending -> stringResource(R.string.mixer_preset_applying)
+            else -> current?.name ?: choose
+        }
+        if (m.presets.isNotEmpty()) Box {
             ContentKey(
                 Modifier.width(320.dp).height(60.dp).semantics { contentDescription = if (current == null) choose else "$choose: ${current.name}" },
                 enabled = enabled, onClick = { open = true },
@@ -144,6 +175,42 @@ private fun PresetRow(ui: UiState, m: MixerState, connector: Connector) {
             }
         }
     }
+}
+
+/** 「今の音量を保存」の窓: 名前(20 文字まで。最初は今の出力の名前)を入れて保存する。名前はログに書かない。 */
+@Composable
+private fun SaveDialog(m: MixerState, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+    var name by remember { mutableStateOf(MixerPresets.cleanName(m.device.orEmpty()).orEmpty()) }
+    val ok = MixerPresets.cleanName(name) != null
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Palette.Surface,
+        title = { Text(stringResource(R.string.mixer_save_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.mixer_save_note), style = MaterialTheme.typography.bodyLarge, color = Palette.TextMuted)
+                OutlinedTextField(
+                    value = name,
+                    // 打っている途中で切ると日本語の変換が崩れるので、ここでは切らない(送る時に cleanName が 20 文字で切る)
+                    onValueChange = { name = it },
+                    isError = name.length > MixerPresets.MAX_NAME,
+                    label = { Text(stringResource(R.string.mixer_save_name, MixerPresets.MAX_NAME)) },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { if (ok) onSave(name) }),
+                    colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Palette.Bg, unfocusedContainerColor = Palette.Bg, unfocusedBorderColor = Palette.TextMuted),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(name) }, enabled = ok, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.mixer_save_ok)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.mixer_save_cancel)) }
+        },
+    )
 }
 
 @Composable

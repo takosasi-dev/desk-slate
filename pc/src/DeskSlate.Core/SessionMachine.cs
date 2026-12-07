@@ -27,7 +27,7 @@ public sealed class SessionMachine
         SessionState.AwaitingHello => t is MessageType.Hello or MessageType.PairRequest or MessageType.Bye,
         SessionState.Pairing => t is MessageType.Bye,
         // INV-5: 端末からの操作は認証の済んだ間だけ。認証の前に来たら、呼ぶ側が接続を閉じる(AC-6)
-        SessionState.Streaming => t is MessageType.ButtonPress or MessageType.ButtonHold or MessageType.MixerSet or MessageType.MixerPreset or MessageType.ScanText
+        SessionState.Streaming => t is MessageType.ButtonPress or MessageType.ButtonHold or MessageType.MixerSet or MessageType.MixerPreset or MessageType.MixerUndo or MessageType.MixerPresetSave or MessageType.ScanText
             or MessageType.PhotoBegin or MessageType.PhotoChunk or MessageType.PhotoEnd or MessageType.PadInput
             or MessageType.MediaCommand or MessageType.TextSend or MessageType.ClipboardGet
             or MessageType.Pong or MessageType.Bye,

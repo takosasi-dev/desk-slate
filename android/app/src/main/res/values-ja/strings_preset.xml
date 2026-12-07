@@ -6,4 +6,17 @@
     <string name="mixer_preset_applying">切り替え中…</string>
     <string name="mixer_preset_not_found">再生デバイスが見つかりません</string>
     <string name="mixer_preset_write_failed">再生デバイスを切り替えられませんでした</string>
+    <string name="mixer_undo">元に戻す</string>
+    <string name="mixer_undo_desc">プリセットを当てる前の再生デバイスと音量に戻す</string>
+    <string name="mixer_undo_gone">戻せませんでした(時間切れか、前の再生デバイスがありません)</string>
+    <string name="mixer_save">保存</string>
+    <string name="mixer_save_desc">今の音量をプリセットとして保存</string>
+    <string name="mixer_save_title">今の音量を保存</string>
+    <string name="mixer_save_note">今の再生デバイスと、全体・アプリごとの音量とミュートを PC に保存します。保存した物が使用中のプリセットになります。</string>
+    <string name="mixer_save_name">名前(%1$d 文字まで)</string>
+    <string name="mixer_save_ok">保存する</string>
+    <string name="mixer_save_cancel">やめる</string>
+    <string name="mixer_saving">保存しています…</string>
+    <string name="mixer_save_no_device">再生デバイスが無いので保存できません</string>
+    <string name="mixer_preset_full">プリセットは %1$d 個までです。PC で消してください</string>
 </resources>

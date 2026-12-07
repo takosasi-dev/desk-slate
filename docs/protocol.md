@@ -91,9 +91,11 @@ PC 側の実装は `pc\src\DeskSlate.Core`(`FrameCodec.cs` `LinkMessages.cs` `Me
 | 0x59 | NowPlayingArt | PC → 端末 | バイナリ(下の 6)。ジャケットの絵 |
 | 0x5A | MediaCommand | 端末 → PC | `{ command }`。`playPause` `next` `prev` のどれか |
 | 0x5B | ButtonArt | PC → 端末 | バイナリ(下の 6)。ボタンの絵(exe のアイコン) |
-| 0x60 | MixerState | PC → 端末 | `{ master: { volume, muted }, rows: [ { key, name, volume, muted, active } ], noDevice, device?, presets?: [ { id, name, device } ], currentPreset? }` |
+| 0x60 | MixerState | PC → 端末 | `{ master: { volume, muted }, rows: [ { key, name, volume, muted, active } ], noDevice, device?, presets?: [ { id, name, device } ], currentPreset?, canUndo?, canSave? }` |
 | 0x61 | MixerSet | 端末 → PC | `{ key, volume?, muted? }` |
 | 0x62 | MixerPreset | 端末 → PC | `{ id }`。音量プリセットを当てる |
+| 0x63 | MixerUndo | 端末 → PC | `{}`。直前に当てたプリセットの前へ戻す |
+| 0x64 | MixerPresetSave | 端末 → PC | `{ name }`。今の音量を新しいプリセットとして保存する |
 | 0x70 | DashLayout | PC → 端末 | `{ pages: [ { id, name, tiles: [ { id, kind, title, unit? } ] } ] }` |
 | 0x71 | DashData | PC → 端末 | `{ at, tiles: { "<タイルの ID>": { state, value?, text?, since? } } }` |
 | 0x72 | DashAlert | PC → 端末 | `{ tileId, kind, text }` |
@@ -140,7 +142,7 @@ PC が受ける JSON は、必須の項目が無い物と、null を入れた物
 ## 5. 断るときの決まり
 
 - 結果のメッセージを持つ操作(`ButtonPress` `ButtonHold`(最初の `down=true` だけ) `ScanText` `PhotoBegin`/`PhotoEnd` `PadInput` `TextSend` `ClipboardGet`)は、その結果のメッセージ(`ButtonResult` `ScanResult` `PhotoResult` `PadResult` `TextResult` `ClipboardText`)で `reason` を返す。
-- 結果のメッセージを持たない `MixerSet`・`MixerPreset`・`MediaCommand` は、`Reject(forType=0x61)`・`Reject(forType=0x62)`・`Reject(forType=0x5A)` で返す。`MixerPreset` の門番は `MixerSet` と同じ(機能「ミキサー」・非常停止)。`MediaCommand` の門番はメディアのボタンと同じ(機能「パネル」・非常停止・入力を送らないアプリ)。
+- 結果のメッセージを持たない `MixerSet`・`MixerPreset`・`MixerUndo`・`MixerPresetSave`・`MediaCommand` は、`Reject(forType=0x61)`・`Reject(forType=0x62)`・`Reject(forType=0x63)`・`Reject(forType=0x64)`・`Reject(forType=0x5A)` で返す。`MixerPreset`・`MixerUndo`・`MixerPresetSave` の門番は `MixerSet` と同じ(機能「ミキサー」・非常停止)。`MediaCommand` の門番はメディアのボタンと同じ(機能「パネル」・非常停止・入力を送らないアプリ)。
 - `TextSend` と `ClipboardGet` は機能「パッド」の操作。`TextSend(type)` は `allowKeyActions` が要り、入力を送らないアプリの対象。`TextSend(clipboard)` は読み取りのクリップボードと同じく設定なしで、入力を送らないアプリの対象にしない。`ClipboardGet` は `allowClipboardRead` が要り、入力を送らないアプリの対象にしない。
 - `Reject` と `PadResult` は、同じ理由を 1 秒に 1 回までしか送らない。
 - 理由が重なったときは、機能のオフ(`disabled`)→ 非常停止(`panic`)→ キー・文字を打つ・スクリプト・電源の動作のオフ(`disabled`)→ 入力を送らないアプリ(`blocked_app`)の順で、先の物を返す。
@@ -170,6 +172,8 @@ PC が受ける JSON は、必須の項目が無い物と、null を入れた物
 | `hash_mismatch` | 写真の SHA-256 か長さが合わない、またはかたまりの順か大きさが崩れた |
 | `write_failed` | 写真を保存できない、またはクリップボードに書けない |
 | `unknown_key` | 表に無いキーの名前、知らない `MediaCommand` の `command` |
+| `full` | 音量プリセットが 8 個あって、もう保存できない(`MixerPresetSave`) |
+| `empty` | 保存する音量プリセットの名前が空(`MixerPresetSave`) |
 
 ## 6. バイナリのメッセージ
 
@@ -268,8 +272,10 @@ PC が受ける JSON は、必須の項目が無い物と、null を入れた物
 | `monitor:<監視の ID>` | `OK`/`NG` | 異常 |
 | `running:<exe 名>` | 出さない | その exe のプロセスがある(小文字で比べる) |
 | `media` | 曲の題(20 文字まで。無ければ `—`) | 再生中 |
+| (Live なし)音量プリセットを当てるボタン | 出さない | そのプリセットが今のプリセット(`MixerState` の `currentPreset` と同じ) |
 
 - 状態が分からない時は偽を送る。
+- 音量プリセットを当てるボタンに状態を持つ Live も付いている時は、Live の状態を送る。
 - 状態を持つ Live の付いたトグルのボタンは、`PanelLayout` の `label` `color` `icon` に A の見た目を、`onLabel` `onColor` `onIcon` に B の見た目を入れる(B の項目が無ければ書かない)。このボタンの見た目は保存した側(On)によらない。ほかのボタンは `on*` を書かない。
 - 端末は、状態が真のボタンを `on*` があればそれに差し替え、いつも枠を明るく点ける(色だけに頼らない)。
 - 状態を持つ Live の付いたトグルは、次に実行する側を実際の状態で決める(状態が真なら B の側)。状態が分からなければ保存した側で決める。
@@ -320,6 +326,9 @@ PC が受ける JSON は、必須の項目が無い物と、null を入れた物
 - 切り替えの直後はアプリの音がまだ新しいデバイスへ移っていない事があるので、行の無かったアプリには 1.5 秒後と 4 秒後に当て直す(その間に既定が変わったらやめる)。
 - 最後に当てた(端末・PC の画面・パネルのボタンのどれでも)か、PC の画面で保存・上書きしたプリセットが「今のプリセット」になる。PC は `MixerState` の `currentPreset` にその `id` を書く(既定の再生デバイスがそのプリセットの物でない間と、プリセットが無い間は書かない)。端末はその名前をプリセットの鍵に出す。
 - 今のプリセットがある間、PC は全体とアプリの音量・ミュートの変化(端末のフェーダー・PC の音量ミキサーのどちらでも)をそのプリセットに書き戻す。書くのは、読み直した値が前の回と同じになってから(動かしている最中は書かない。`mixerPollMs` の 1〜2 回分の後)。今は行の無いアプリの保存は残し、保存に無かったアプリは足す。当て直しの途中と、既定の再生デバイスが別の物の間は書かない。書き戻しで PC が音量を入れる事は無い(後から起動したアプリは、現れた時の音量をそのまま保存する)。
+- プリセットを当てると(端末・PC の画面・パネルのボタン)、PC は当てる前の既定の再生デバイス・全体と全部の行の音量・ミュート・今のプリセットを覚え、60 秒の間 `MixerState` に `canUndo: true` を書く。端末が `MixerUndo` を送ると(PC の画面の「元に戻す」も同じ)、デバイスを切り替え直してその音量を入れ、今のプリセットも当てる前の物に戻す(戻した音量を、当てたプリセットへ書き戻さない)。戻せるのは 1 回だけで、次に当てると覚え直す。戻せる物が無い・60 秒を過ぎた・前のデバイスが無い時は `not_found`、切り替えられない時は `write_failed`。戻した後は、前に当てた分の当て直しをしない。
+- PC の設定 `mixerAutoPreset`(既定 偽。PC の「ミキサー」の画面のチェック)がオンの間、PC は 1 秒ごとに(端末がつながっていなくても)既定の再生デバイスを読み、替わったデバイスが 0.8 秒以上続いたら(次の読みで)、そのデバイスのプリセットを当てる(当てるのと同じ。`canUndo` も立つ)。当て直しの途中に替わった時は、終わった後の読みで当てる。同じデバイスのプリセットが何個かあれば、この起動の間にそのデバイスで最後に今のプリセットだった物、無ければ一覧の最初の物。デバイスの ID で合う物が無ければ名前で探す。PC が起動して最初の読み・プリセットを当てた・戻した時の切り替え・今のプリセットのデバイスへ戻っただけ・非常停止の間・機能「ミキサー」がオフ・当て直しの途中では当てない。端末へ送る物は増えない。
+- `MixerPresetSave` は PC の画面の「今の音量を保存」と同じ: 今の既定の再生デバイスと全部の行の音量・ミュートを、端末が付けた名前で足し、今のプリセットにする。名前は制御文字と前後の空白を除いて 20 文字で切る。空なら `empty`、8 個ある時は `full`、既定の再生デバイスが無い時は `not_found`。PC は保存できる間(保存の口があって既定の再生デバイスがある間)`MixerState` に `canSave: true` を書き、端末はその間だけ「保存」の鍵を出す。名前は PC のログにも端末のログにも書かない。
 
 ### ダッシュボード
 
@@ -352,6 +361,8 @@ PC が受ける JSON は、必須の項目が無い物と、null を入れた物
 | `MixerState` の `noDevice` | 既定の再生デバイスが無いとき真。このとき `rows` は空で、端末は「再生デバイスがありません」と出す。無ければ偽として読む |
 | ミキサーの `key` | 行は exe 名の小文字。全体の音量は `master`、システム音の行は `system` |
 | `MixerState` の `device`・`presets`・`currentPreset` | 2026-12-05 に足した。どれも無ければ書かない(古い端末は読み飛ばす)。`device` は今の既定の再生デバイスの名前、`currentPreset` は今のプリセットの `id` |
+| `MixerState` の `canUndo`・`canSave` と、`MixerUndo`(0x63)・`MixerPresetSave`(0x64) | 2026-12-07 に足した。`canUndo`・`canSave` は真の時だけ書く。古い PC は書かないので、端末は「元に戻す」「保存」の鍵を出さない(古い PC は知らない番号を読み飛ばす) |
+| 理由 `full`・`empty` | 2026-12-07 に足した(`MixerPresetSave` だけが使う) |
 | 既定の再生デバイスの切り替え | Windows に公開の API が無いので、非公開の `IPolicyConfig`(Windows 7 からある)を使う。無くなったら `write_failed` |
 | `HelloAck` の `touchEnabled` | TabSpan と同じ形のまま残し、いつも `false` |
 | 写真のかたまり | 1 つ 256 KiB まで、`offset` は順。崩れたら(順の飛び・大きすぎ・名乗った長さを超える)その写真を壊れた扱いにして、`PhotoEnd` で `hash_mismatch` を返す。端末は画素を回してから JPEG(長辺 2,560 以下、品質 85)にする(EXIF の向きに頼らない) |

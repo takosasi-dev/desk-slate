@@ -39,8 +39,7 @@ public sealed class MixerService : IAudioSessions
         var s = settings();
         if (s.MixerPresets.FirstOrDefault(p => p.Id == s.MixerCurrentPreset) is { } current)
         {
-            _presetId = current.Id; // 前の起動で使っていた物を続ける
-            _presetDevice = current.DeviceId;
+            Remember(current.Id, current.DeviceId); // 前の起動で使っていた物を続ける
         }
 
         _current = Build(_snapshot, s, null, out _all);
@@ -62,16 +61,169 @@ public sealed class MixerService : IAudioSessions
     /// <summary>設定を書き換える口(App は DeskHub.UpdateAsync)。無ければ今のプリセットを覚えるだけで、書き戻さない。</summary>
     public Func<Func<Settings, Settings>, Task>? Save { get; init; }
 
+    // ----- 元に戻す(2026-12-07): プリセットを当てた直後の 1 回だけ、当てる前のデバイス・音量・今のプリセットへ戻す -----
+
+    /// <summary>当ててから戻せる間。過ぎたら戻せない(MixerState の canUndo が消える)。</summary>
+    public static readonly TimeSpan UndoWindow = TimeSpan.FromSeconds(60);
+
+    public IClock Clock { get; init; } = SystemClock.Instance;
+
+    /// <summary>当てる前の状態。Levels は当てる前のデバイスと全部の行の音量(プリセットの形)。</summary>
+    private sealed record UndoPoint(MixerPreset Levels, string? PresetId, string PresetDevice, long AtUs);
+
+    private UndoPoint? _undo;
+
+    /// <summary>当てる・戻すたびに増やす。前の当て直し(RetryAsync)が、後から当てた・戻した音量を上書きしないように比べる。</summary>
+    private int _applyGen;
+
+    /// <summary>戻せるか。_lock の中で呼ぶ。</summary>
+    private bool CanUndo => _undo is { } u && Clock.NowUs - u.AtUs < (long)UndoWindow.TotalMicroseconds;
+
+    /// <summary>直前に当てたプリセットの前へ戻す(1 回だけ)。成功なら null、戻せる物が無い・デバイスが無ければ not_found、切り替えられなければ write_failed。</summary>
+    public string? Undo()
+    {
+        UndoPoint? u;
+        lock (_lock)
+        {
+            u = CanUndo ? _undo : null;
+        }
+
+        return u is null ? Reasons.NotFound : Put(u.Levels, u);
+    }
+
+    /// <summary>
+    /// 端末から(MixerPresetSave 0x64、2026-12-07): 今の音量を新しいプリセットにして足し、今のプリセットにする(PC の画面の「今の音量を保存」と同じ)。
+    /// 成功なら null。名前が空(制御文字と前後の空白を除いて)は empty、8 個ある時は full、デバイスが無い時は not_found、書く口が無い時は write_failed。
+    /// </summary>
+    public async Task<string?> SaveNewAsync(string name)
+    {
+        var clean = MixerPresetLimits.Trim(new string([.. name.Where(c => !char.IsControl(c))]).Trim()).Trim();
+        if (clean.Length == 0)
+        {
+            return Reasons.Empty;
+        }
+
+        if (Save is null)
+        {
+            return Reasons.WriteFailed;
+        }
+
+        if (_settings().MixerPresets.Count >= MixerPresetLimits.MaxPresets)
+        {
+            return Reasons.Full;
+        }
+
+        if (Capture(clean) is not { } preset)
+        {
+            return Reasons.NotFound;
+        }
+
+        var added = false;
+        await Save(s =>
+        {
+            added = s.MixerPresets.Count < MixerPresetLimits.MaxPresets; // 読んでから書くまでの間に PC の画面で足したかもしれない
+            return added ? s with { MixerPresets = [.. s.MixerPresets, preset], MixerCurrentPreset = preset.Id } : s;
+        }).ConfigureAwait(false);
+        if (!added)
+        {
+            return Reasons.Full;
+        }
+
+        _log("プリセット: 端末から保存した"); // 名前は書かない
+        SetCurrent(preset);
+        return null;
+    }
+
     /// <summary>PC の画面で今の状態から作った・上書きしたプリセットを、今のプリセットにする。</summary>
     public void SetCurrent(MixerPreset preset)
     {
         lock (_lock)
         {
-            _presetId = preset.Id;
-            _presetDevice = preset.DeviceId;
+            Remember(preset.Id, preset.DeviceId);
         }
 
         Refresh();
+    }
+
+    /// <summary>今のプリセットを替える。デバイスごとに最後の物も覚える(自動で当てる物を選ぶため)。_lock の中で呼ぶ。</summary>
+    private void Remember(string? id, string device)
+    {
+        _presetId = id;
+        _presetDevice = device;
+        if (id is not null && device.Length > 0)
+        {
+            _lastByDevice[device] = id;
+        }
+    }
+
+    // ----- デバイスで自動切り替え(2026-12-07、依頼者の判断。設定 mixerAutoPreset、既定 偽) -----
+    // 既定の再生デバイスが替わり、同じデバイスを AutoSettle(0.8 秒)の間続けて読めたら(Bluetooth のばたつきでは当てない)、そのデバイスのプリセットを当てる。
+    // 同じデバイスのプリセットが何個かあれば、そのデバイスで最後に今のプリセットだった物(この起動の間)、無ければ一覧の最初の物。
+    // 当てないのは: 起動して最初の読み・自分で当てた・戻した切り替え・今のプリセットのデバイスへ戻っただけ・非常停止の間・機能「ミキサー」がオフ・当て直しの途中。
+    // ponytail: 読むのは Refresh の時だけ(端末がつないでいる間・PC の画面が出ている間・設定がオンの間の AppHost の見回り)。OS の知らせ(IMMNotificationClient)は使わない
+
+    /// <summary>落ち着いたと見た既定のデバイス("" は無し)。null は起動してまだ読んでいない。</summary>
+    private string? _seenDevice;
+
+    /// <summary>替わったと読めたデバイスと、初めて読めた時刻(AutoSettle の後も同じなら当てる)。</summary>
+    private string? _nextDevice;
+
+    private long _nextSinceUs;
+
+    /// <summary>替わったデバイスがこの間続いたら当てる(Bluetooth のばたつき・見回りが何本も重なった時に、数 ms で決めない)。</summary>
+    public static readonly TimeSpan AutoSettle = TimeSpan.FromMilliseconds(800);
+
+    private readonly Dictionary<string, string> _lastByDevice = new(StringComparer.Ordinal);
+
+    /// <summary>自動で当てている最中なら 1(同時に 1 本だけ)。</summary>
+    private int _autoBusy;
+
+    /// <summary>自動で当てる仕事を回す口(既定は別のスレッド: PC の画面の見回りは UI のスレッドから来るが、当てるのは COM を呼ぶ。テストはその場で回す)。</summary>
+    public Action<Action> Background { get; init; } = work => _ = Task.Run(work);
+
+    /// <summary>今読んだ状態から、自動で当てるプリセットを決める(無ければ null)。_lock の中で、_snapshot を読んだ後に呼ぶ。</summary>
+    private MixerPreset? AutoTarget(Settings s)
+    {
+        var now = _snapshot.HasDevice ? _snapshot.DeviceId : "";
+        if (_seenDevice is null)
+        {
+            _seenDevice = now; // 起動して最初の読みでは当てない
+            return null;
+        }
+
+        if (now == _seenDevice)
+        {
+            _nextDevice = null;
+            return null;
+        }
+
+        if (now != _nextDevice)
+        {
+            _nextDevice = now; // 1 回目。AutoSettle の後も同じなら当てる
+            _nextSinceUs = Clock.NowUs;
+            return null;
+        }
+
+        if (Clock.NowUs - _nextSinceUs < (long)AutoSettle.TotalMicroseconds || _settling > 0 || Volatile.Read(ref _autoBusy) != 0)
+        {
+            return null; // まだ落ち着いていない・当て直しや自動の当ての途中: 捨てずに次の読みへ回す
+        }
+
+        _seenDevice = now;
+        _nextDevice = null;
+        if (!s.MixerAutoPreset || s.Panic || !s.Features.Mixer || now.Length == 0
+            || (_presetId is { } id && _presetDevice == now && s.MixerPresets.Any(p => p.Id == id)))
+        {
+            return null;
+        }
+
+        var mine = s.MixerPresets.Where(p => p.DeviceId == now).ToList();
+        if (mine.Count == 0 && _snapshot.DeviceName.Length > 0)
+        {
+            mine = [.. s.MixerPresets.Where(p => p.DeviceName == _snapshot.DeviceName)]; // Bluetooth を組み直して ID が変わった
+        }
+
+        return _lastByDevice.TryGetValue(now, out var last) && mine.FirstOrDefault(p => p.Id == last) is { } l ? l : mine.FirstOrDefault();
     }
 
     /// <summary>端末と画面に「今のプリセット」として見せる ID。プリセットが消えた・既定のデバイスが別の物の間は null。_lock の中で呼ぶ。</summary>
@@ -210,11 +362,17 @@ public sealed class MixerService : IAudioSessions
     {
         bool changed;
         Func<Settings, Settings>? save;
+        MixerPreset? auto;
         lock (_lock)
         {
             _snapshot = _device.Read();
             var s = _settings();
-            var next = Build(_snapshot, s, ShownPreset(_snapshot, s), out _all);
+            auto = AutoTarget(s);
+            var next = Build(_snapshot, s, ShownPreset(_snapshot, s), out _all) with
+            {
+                CanUndo = CanUndo ? true : null,
+                CanSave = Save is not null && _snapshot.HasDevice ? true : null,
+            };
             var json = MessageJson.Serialize(next);
             changed = !json.AsSpan().SequenceEqual(_currentJson); // record の == は一覧の中身を比べないので、送る形の JSON で比べる
             _current = next;
@@ -225,6 +383,22 @@ public sealed class MixerService : IAudioSessions
         if (save is not null)
         {
             _ = Save!(save); // _lock の外で(設定の知らせを受けた側がここへ戻って来ても詰まらない)。保存の失敗は書く側がログに残す
+        }
+
+        if (auto is not null && Interlocked.CompareExchange(ref _autoBusy, 1, 0) == 0)
+        {
+            Background(() =>
+            {
+                try
+                {
+                    _log("プリセット: 再生デバイスが替わったので自動で当てる");
+                    ApplyPreset(auto);
+                }
+                finally
+                {
+                    Volatile.Write(ref _autoBusy, 0);
+                }
+            });
         }
 
         if (changed)
@@ -278,17 +452,22 @@ public sealed class MixerService : IAudioSessions
                 return null;
             }
 
-            return new MixerPreset
-            {
-                Id = Guid.NewGuid().ToString("N")[..12],
-                Name = MixerPresetLimits.Trim(name.Trim()),
-                DeviceId = _snapshot.DeviceId,
-                DeviceName = _snapshot.DeviceName,
-                MasterVolume = Percent(_snapshot.MasterVolume),
-                MasterMuted = _snapshot.MasterMuted,
-                Apps = _all.Take(MixerPresetLimits.MaxApps).Select(r => new MixerPresetApp { Key = r.Key, Volume = r.Volume, Muted = r.Muted }).ToList(),
-            };
+            return LevelsOf(_snapshot) with { Id = Guid.NewGuid().ToString("N")[..12], Name = MixerPresetLimits.Trim(name.Trim()) };
         }
+    }
+
+    /// <summary>読んだ状態のデバイスと全部の行(隠した行も、64 行まで)の音量。ID と名前は空。_lock の中で呼ぶ。</summary>
+    private MixerPreset LevelsOf(AudioSnapshot snap)
+    {
+        Build(snap, _settings(), null, out var rows);
+        return new MixerPreset
+        {
+            DeviceId = snap.DeviceId,
+            DeviceName = snap.DeviceName,
+            MasterVolume = Percent(snap.MasterVolume),
+            MasterMuted = snap.MasterMuted,
+            Apps = rows.Take(MixerPresetLimits.MaxApps).Select(r => new MixerPresetApp { Key = r.Key, Volume = r.Volume, Muted = r.Muted }).ToList(),
+        };
     }
 
     /// <summary>
@@ -296,7 +475,10 @@ public sealed class MixerService : IAudioSessions
     /// 成功なら null、デバイスが無ければ not_found、切り替えられなければ write_failed(この時は何も変えていない)。
     /// 行がまだ無いアプリ(切り替え直後で音が移っていない)は、retryDelays の後に当て直す(その間に既定が変わったらやめる)。
     /// </summary>
-    public string? ApplyPreset(MixerPreset preset)
+    public string? ApplyPreset(MixerPreset preset) => Put(preset, null);
+
+    /// <summary>ApplyPreset と Undo の中身。undoing が null なら当てる(戻せる点を残す)、あれば戻す(今のプリセットも当てる前の物へ)。</summary>
+    private string? Put(MixerPreset preset, UndoPoint? undoing)
     {
         var outputs = _device.Outputs();
         var target = outputs.FirstOrDefault(o => o.Id == preset.DeviceId);
@@ -313,9 +495,16 @@ public sealed class MixerService : IAudioSessions
 
         List<MixerPresetApp> missing;
         bool retry;
+        int gen;
         lock (_lock)
         {
-            var snap = _device.Read();
+            if (undoing is not null && !ReferenceEquals(_undo, undoing))
+            {
+                return Reasons.NotFound; // 待つ間に別の物を当てた・もう戻した
+            }
+
+            var before = _device.Read();
+            var snap = before;
             if (snap.DeviceId != target.Id)
             {
                 if (!_device.SetDefault(target.Id) || (snap = _device.Read()).DeviceId != target.Id)
@@ -325,9 +514,24 @@ public sealed class MixerService : IAudioSessions
                 }
             }
 
-            // 音量を入れる前に今のプリセットを替える(同じデバイスの別のプリセットから替えた時、入れた音量が前のプリセットに書き戻されない)
-            _presetId = preset.Id;
-            _presetDevice = target.Id;
+            // 音量を入れる前に今のプリセットを替える(同じデバイスの別のプリセットから替えた時、入れた音量が前のプリセットに書き戻されない。
+            // 戻す時は当てる前の今のプリセットへ戻す。戻した音量が、当てたばかりのプリセットへ書き戻されない)
+            if (undoing is null)
+            {
+                _undo = before.HasDevice ? new UndoPoint(LevelsOf(before), _presetId, _presetDevice, Clock.NowUs) : null;
+                Remember(preset.Id, target.Id);
+            }
+            else
+            {
+                _undo = null;
+                Remember(undoing.PresetId, undoing.PresetDevice);
+            }
+
+            // 自分で切り替えたデバイスを、自動切り替えの「人が替えた」と取り違えない
+            _seenDevice = target.Id;
+            _nextDevice = null;
+
+            gen = ++_applyGen;
             _device.SetMaster(preset.MasterVolume / 100f, preset.MasterMuted);
             missing = ApplyApps(snap, preset.Apps);
             retry = missing.Count > 0 && _retryDelays.Count > 0;
@@ -337,10 +541,10 @@ public sealed class MixerService : IAudioSessions
             }
         }
 
-        _log($"プリセット: 当てた(アプリ {(preset.Apps.Count - missing.Count).ToString(CultureInfo.InvariantCulture)}/{preset.Apps.Count.ToString(CultureInfo.InvariantCulture)})");
+        _log($"プリセット: {(undoing is null ? "当てた" : "当てる前に戻した")}(アプリ {(preset.Apps.Count - missing.Count).ToString(CultureInfo.InvariantCulture)}/{preset.Apps.Count.ToString(CultureInfo.InvariantCulture)})");
         if (retry)
         {
-            _ = RetryAsync(target.Id, missing);
+            _ = RetryAsync(target.Id, missing, gen);
         }
 
         Refresh();
@@ -370,7 +574,7 @@ public sealed class MixerService : IAudioSessions
     }
 
     // IAudioDevice の本物は Core Audio の失敗を自分で捨てる(CoreAudioDevice.Use)ので、ここでは受けない
-    private async Task RetryAsync(string deviceId, List<MixerPresetApp> missing)
+    private async Task RetryAsync(string deviceId, List<MixerPresetApp> missing, int gen)
     {
         try
         {
@@ -380,9 +584,9 @@ public sealed class MixerService : IAudioSessions
                 lock (_lock)
                 {
                     var snap = _device.Read();
-                    if (snap.DeviceId != deviceId)
+                    if (snap.DeviceId != deviceId || gen != _applyGen)
                     {
-                        return; // 人が別のデバイスへ切り替えた
+                        return; // 人が別のデバイスへ切り替えた・後から別の物を当てた(戻した)
                     }
 
                     missing = ApplyApps(snap, missing);

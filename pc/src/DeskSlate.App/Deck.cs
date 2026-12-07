@@ -46,7 +46,9 @@ internal static class Glyphs
     public const string Switch = "";
     public const string Next = "";
 
-    public const string Hide = "";
+    public const string Undo = "";
+
+    public const string Hide ="";
     public const string Mute = "";
     public const string Camera = "";
 

@@ -43,6 +43,10 @@ public enum MessageType : byte
 
     // 音量プリセット(2026-12-05)。端末 → PC。断った時は Reject(forType 0x62)
     MixerPreset = 0x62,
+
+    // 元に戻す・端末から保存(2026-12-07)。端末 → PC。断った時は Reject(forType 0x63・0x64)
+    MixerUndo = 0x63,
+    MixerPresetSave = 0x64,
     DashLayout = 0x70,
     DashData = 0x71,
     DashAlert = 0x72,
@@ -79,6 +83,8 @@ public static class Reasons
     public const string HashMismatch = "hash_mismatch";
     public const string WriteFailed = "write_failed";
     public const string UnknownKey = "unknown_key";
+    public const string Full = "full";
+    public const string Empty = "empty";
 }
 
 public sealed record RejectMsg(int ForType, string Reason);
@@ -149,14 +155,24 @@ public sealed record MixerPresetInfo(string Id, string Name, string Device);
 /// <param name="Device">今の既定の再生デバイスの名前(2026-12-05)。分からなければ書かない。</param>
 /// <param name="Presets">音量プリセット(2026-12-05)。1 つも無ければ書かない。</param>
 /// <param name="CurrentPreset">今のプリセットの ID(2026-12-05)。最後に当てた・保存した物で、今の既定の再生デバイスがそのプリセットの物の時だけ書く。</param>
+/// <param name="CanUndo">直前に当てたプリセットの前へ MixerUndo で戻せる(2026-12-07。当ててから 60 秒の間)。真の時だけ書く。</param>
+/// <param name="CanSave">MixerPresetSave で今の音量を保存できる(2026-12-07。保存の口があって、既定の再生デバイスがある)。真の時だけ書く。</param>
 public sealed record MixerStateMsg(MixerMaster Master, IReadOnlyList<MixerRow> Rows, bool NoDevice = false,
-    string? Device = null, IReadOnlyList<MixerPresetInfo>? Presets = null, string? CurrentPreset = null);
+    string? Device = null, IReadOnlyList<MixerPresetInfo>? Presets = null, string? CurrentPreset = null,
+    bool? CanUndo = null, bool? CanSave = null);
 
 public sealed record MixerSetMsg(string Key, int? Volume = null, bool? Muted = null);
 
 /// <summary>プリセットを当てる(0x62、端末 → PC)。門番は MixerSet と同じ。うまくいけば MixerState が変わるだけで、結果のメッセージは無い。
 /// 知らない ID・デバイスが見つからない時は not_found、切り替えに失敗した時は write_failed を Reject で返す。</summary>
 public sealed record MixerPresetMsg(string Id);
+
+/// <summary>直前に当てたプリセットの前へ戻す(0x63、端末 → PC。中身は {})。門番は MixerSet と同じ。うまくいけば MixerState が変わるだけ。戻せる物が無ければ not_found。</summary>
+public sealed record MixerUndoMsg;
+
+/// <summary>今の音量を新しいプリセットにして今のプリセットにする(0x64、端末 → PC)。門番は MixerSet と同じ。名前は 20 文字まで。
+/// 名前が空は empty、8 個ある時は full、デバイスが無い時は not_found を Reject で返す。</summary>
+public sealed record MixerPresetSaveMsg(string Name);
 
 public sealed record DashTile(string Id, string Kind, string Title, string? Unit = null);
 

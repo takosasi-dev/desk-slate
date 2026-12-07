@@ -87,15 +87,49 @@ object MixerView {
     fun muted(pc: MixerState, key: String): Boolean? = if (key == MixerState.MASTER) pc.master.muted else pc.rows.firstOrNull { it.key == key }?.muted
 }
 
-/** プリセットの選択(0x62)まわりの決まり。 */
+/** プリセットの選択(0x62)・元に戻す(0x63)・保存(0x64)まわりの決まり。 */
 object MixerPresets {
-    /** Reject(forType 0x62)の理由の文。not_found は知らない id と、プリセットの再生デバイスが挿さっていない時の両方。 */
+    /** 返事待ちの印(presetPending)のうち、選んだプリセットの id でない物。 */
+    const val UNDO = "#undo"
+    const val SAVE = "#save"
+
+    /** 名前の上限(PC と同じ 20 文字。UTF-16 の数)。 */
+    const val MAX_NAME = 20
+
+    /** 断りの理由のうち、端末で言い分ける物(元に戻す・保存の not_found)。 */
+    const val UNDO_GONE = "undo_gone"
+    const val SAVE_NO_DEVICE = "save_no_device"
+
+    /** 元に戻す・保存の Reject の理由を、文を選ぶための理由にする(not_found の意味がそれぞれ違う)。 */
+    fun refusalOf(forType: Int, reason: String): String = when {
+        reason != "not_found" -> reason
+        forType == DsType.MIXER_UNDO -> UNDO_GONE
+        forType == DsType.MIXER_PRESET_SAVE -> SAVE_NO_DEVICE
+        else -> reason
+    }
+
+    /** 送る名前: 前後の空白と制御文字を除き、20 文字で切る(サロゲートの片方で切らない)。空なら null(送らない)。 */
+    fun cleanName(name: String): String? {
+        val t = name.filterNot { it.isISOControl() }.trim()
+        if (t.isEmpty()) return null
+        if (t.length <= MAX_NAME) return t
+        val n = if (Character.isHighSurrogate(t[MAX_NAME - 1])) MAX_NAME - 1 else MAX_NAME
+        return t.substring(0, n).trim().ifEmpty { null }
+    }
+
+    /** Reject の理由の文。not_found は知らない id と、プリセットの再生デバイスが挿さっていない時の両方。 */
     fun refusalText(reason: String): UiText = when (reason) {
         "not_found" -> UiText(R.string.mixer_preset_not_found)
         "write_failed" -> UiText(R.string.mixer_preset_write_failed)
+        "full" -> UiText(R.string.mixer_preset_full, MAX_PRESETS)
+        UNDO_GONE -> UiText(R.string.mixer_undo_gone)
+        SAVE_NO_DEVICE -> UiText(R.string.mixer_save_no_device)
         "disabled", "panic" -> UiText(R.string.result_stopped)
         else -> UiText(R.string.result_failed)
     }
+
+    /** PC が持てるプリセットの数(PC の MixerPresetLimits.MaxPresets と同じ)。 */
+    const val MAX_PRESETS = 8
 
     /**
      * 選んだ後の「切り替え中」をやめる時か: 前と違う MixerState が来た(PC は変わらない時も周期で送るので、同じ中身は数えない。

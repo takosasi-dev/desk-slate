@@ -36,6 +36,7 @@ public sealed class AppHost : IAsyncDisposable
     private readonly Dictionary<string, string> _knownMonitorStates = []; // 監視の対象ごとの、最後に分かった状態(ok・bad。unknown は覚えない)
     private readonly Lock _monitorLock = new();
     private readonly Task _dashLoop;
+    private readonly Task _mixerWatch;
     private IDisposable? _hotKey;
     private CancellationTokenSource _adbStop = new();
     private Task _adbLoop = Task.CompletedTask;
@@ -142,6 +143,7 @@ public sealed class AppHost : IAsyncDisposable
         // Phase 3〜5 の部品(押す口は DeskHub.Keys = 押したままを覚え、非常停止で離す口)。つないだ直後の 1 回を逃さないよう、待ち受けより先に付ける
         Mixer = new MixerService(audio, () => _hub.Settings, Log.Write) { Save = _hub.UpdateAsync };
         Mixer.Changed += () => Changed?.Invoke();
+        _mixerWatch = Task.Run(() => WatchMixerAsync(_stop.Token));
         var pad = new PadTranslator(_hub.Keys, () => _hub.Settings, _clock);
         var scan = new ScanService(_hub.Keys, clipboard, () => _hub.Settings, Log.Write) { Slot = Runner.Slot };
         _photo = new PhotoReceiver(() => _hub.Settings, clipboard, _clock, Log.Write, OnPhotoSaved);
@@ -289,6 +291,33 @@ public sealed class AppHost : IAsyncDisposable
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             Log.Write($"ダッシュボードの見回りが止まった: {ex.GetType().Name}"); // 終了を止めない
+        }
+    }
+
+    /// <summary>
+    /// デバイスで自動切り替え(mixerAutoPreset、既定 偽)がオンの間だけ、端末も PC のミキサーの画面も無くても 1 秒ごとにミキサーを読み直す
+    /// (既定の再生デバイスが替わったのに気づくため。今のプリセットへの書き戻しもこの間は動く)。オフの間は何もしない。
+    /// </summary>
+    private async Task WatchMixerAsync(CancellationToken ct)
+    {
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(1), ct).ConfigureAwait(false);
+                if (Settings is { MixerAutoPreset: true, Features.Mixer: true })
+                {
+                    Mixer?.Refresh();
+                }
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // 終了
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Log.Write($"ミキサーの見回りが止まった: {ex.GetType().Name}"); // 終了を止めない
         }
     }
 
@@ -569,6 +598,7 @@ public sealed class AppHost : IAsyncDisposable
         await _server.DisposeAsync().ConfigureAwait(false); // Bye(shutdown)
         _photo?.Dispose(); // 途中の写真の .part を消す
         await _dashLoop.ConfigureAwait(false); // _stop で止まる(地震の接続も閉じる)
+        await _mixerWatch.ConfigureAwait(false);
         Dashboard.Dispose();
         await _adbLoop.ConfigureAwait(false);
         if (Watcher is { } w)

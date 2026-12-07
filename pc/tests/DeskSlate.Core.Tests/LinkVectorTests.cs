@@ -63,6 +63,8 @@ public class VectorTests
             MessageType.MixerState => MessageJson.Serialize(MessageJson.Deserialize<MixerStateMsg>(payload)),
             MessageType.MixerSet => MessageJson.Serialize(MessageJson.Deserialize<MixerSetMsg>(payload)),
             MessageType.MixerPreset => MessageJson.Serialize(MessageJson.Deserialize<MixerPresetMsg>(payload)),
+            MessageType.MixerUndo => MessageJson.Serialize(MessageJson.Deserialize<MixerUndoMsg>(payload)),
+            MessageType.MixerPresetSave => MessageJson.Serialize(MessageJson.Deserialize<MixerPresetSaveMsg>(payload)),
             MessageType.ScanText => MessageJson.Serialize(MessageJson.Deserialize<ScanTextMsg>(payload)),
             MessageType.ScanResult => MessageJson.Serialize(MessageJson.Deserialize<ScanResultMsg>(payload)),
             MessageType.PhotoBegin => MessageJson.Serialize(MessageJson.Deserialize<PhotoBeginMsg>(payload)),

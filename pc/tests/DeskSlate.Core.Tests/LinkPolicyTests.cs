@@ -66,7 +66,7 @@ public class SessionMachineTests
     [InlineData(SessionState.Pairing, new[] { MessageType.Bye })]
     [InlineData(SessionState.Streaming, new[]
     {
-        MessageType.ButtonPress, MessageType.ButtonHold, MessageType.MixerSet, MessageType.MixerPreset, MessageType.ScanText, MessageType.PhotoBegin, MessageType.PhotoChunk, MessageType.PhotoEnd,
+        MessageType.ButtonPress, MessageType.ButtonHold, MessageType.MixerSet, MessageType.MixerPreset, MessageType.MixerUndo, MessageType.MixerPresetSave, MessageType.ScanText, MessageType.PhotoBegin, MessageType.PhotoChunk, MessageType.PhotoEnd,
         MessageType.PadInput, MessageType.MediaCommand, MessageType.TextSend, MessageType.ClipboardGet, MessageType.Pong, MessageType.Bye,
     })]
     [InlineData(SessionState.Closed, new MessageType[0])]
@@ -83,8 +83,8 @@ public class SessionMachineTests
         Assert.Equal(state, m.State);
         // 接続の 10 個 + DeskSlate の 31 個(仕様書 §9.3、2026-11-26 に PC から端末へ送る ButtonLive・ShowTab、2026-11-27 に端末から送る ButtonHold、
         // 2026-11-29 に PC から端末へ送る NowPlaying・NowPlayingArt・ButtonArt・TextResult・ClipboardText と端末から送る MediaCommand・TextSend・ClipboardGet、
-        // 2026-12-05 に端末から送る MixerPreset を足した)
-        Assert.Equal(41, All.Length);
+        // 2026-12-05 に端末から送る MixerPreset、2026-12-07 に MixerUndo・MixerPresetSave を足した)
+        Assert.Equal(43, All.Length);
         foreach (var t in All)
         {
             Assert.True(accepted.Contains(t) == m.Accepts(t), $"{state} で {t}");
