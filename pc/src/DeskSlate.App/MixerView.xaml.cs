@@ -1,84 +1,230 @@
-// P4 ミキサー(画面設計書 §3.4・FR-13〜FR-15): MixerService.AllRows を、隠した物を除いて 固定の並び → 音を出している → 名前順 に並べて出す(端末と同じ順)。
-// 「先頭に固定」「隠す」「戻す」は mixerPinned・mixerHidden を書き換えるだけ(音量はここでは変えない)。出ている間は mixerPollMs ごとに描き直す。
-// Smoke と --shots は ShowRows に作り物の行を渡して写す(本物の音のセッションに触らない)。
-using System.Globalization;
+// P4 ミキサーの操作卓(FR-13〜FR-15): MixerService の状態を卓に出し、動かした音量・消音・出力先を書く。アプリの並びは Core が決めた順のまま。
+// 音の口(COM)は別のスレッドから呼び、書くのは押した順に 1 つずつ。読み直し(mixerPollMs)と音の高さ(80 ms)は、画面が見えている間だけ。
+// Smoke と --shots は ShowRows に作り物の行を渡して写す(本物の音のセッションに触らない)。音量プリセットは MixerView.Presets.cs。
+using System.Collections.Concurrent;
 using System.IO;
 using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 using DeskSlate.Core;
 
 namespace DeskSlate.App;
 
-/// <summary>P4 の 1 行(画面に出す形)。Present = 今その exe の音のセッションがある(固定しただけの物は偽)。Meter は音量の灯 12 個。</summary>
-public sealed record MixerViewRow(string Key, string Name, string Sub, string VolumeText, IReadOnlyList<bool> Meter, bool Muted, bool Active, bool Pinned, bool Present);
-
 /// <summary>「隠しているアプリ」の 1 行。</summary>
-public sealed record MixerHiddenRow(string Key, string Name);
+public sealed class MixerHiddenRow(string key, string name)
+{
+    public string Key { get; } = key;
 
-/// <summary>音量プリセットの 1 行(画面に出す形)。Detail = デバイスの名前とアプリの数。Status は当てた結果の文(無ければ "")。CanOverwrite = 今の音量で上書きできる(再生デバイスがある)。
-/// Current = 今のプリセット(音量を変えると自動で保存される物。「使用中」の印を出す)。</summary>
-public sealed record MixerPresetRow(string Id, string Name, string Detail, string Status, bool StatusError, bool CanOverwrite, bool Current = false);
+    public string Name { get; } = name;
+
+    public string UnhideName => Strings.Format("Mixer_UnhideOf", Name);
+}
 
 public partial class MixerView : UserControl
 {
-    internal const int MeterSegments = 12;
-
     private readonly DispatcherTimer _poll = new();
+    private readonly DispatcherTimer _fall = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(33) };
+    private readonly Dictionary<string, MixerStrip> _strips = new(StringComparer.Ordinal); // Key → チャンネル(並びが変わっても使い回す)
+    private readonly Dictionary<string, ImageSource?> _arts = new(StringComparer.Ordinal); // 絵の印 → 絵
+    private readonly MeterBoard _board = new();
     private AppHost? _host;
+    private Window? _window;
     private IReadOnlyList<MixerAppRow> _rows = [];
     private bool _hasDevice;
-    private (IReadOnlyList<MixerAppRow> Rows, bool Device, string Pinned, string Hidden, bool On)? _drawn;
-
-    // 音量プリセット: 当てた結果の文(プリセットの Id ごと)・名前を変えている最中の Id・当てている最中か
-    private readonly Dictionary<string, (string Text, bool Error)> _status = [];
-    private string? _presetsDrawn;
-    private string? _currentShown;
-    private string? _renaming;
-    private bool _applying;
+    private bool _known; // 1 回は読んだ(読む前に「再生デバイスがありません」と出さない)
+    private bool _reading;
+    private bool _metering;
+    private string? _hiddenDrawn;
 
     public MixerView()
     {
         InitializeComponent();
-        _poll.Tick += (_, _) =>
-        {
-            _host?.RefreshMixer();
-            Refresh();
-        };
-        IsVisibleChanged += (_, _) =>
-        {
-            if (IsVisible && _host is { } host)
-            {
-                _poll.Interval = TimeSpan.FromMilliseconds(host.Settings.MixerPollMs);
-                host.RefreshMixer();
-                Refresh();
-                _poll.Start();
-            }
-            else
-            {
-                _poll.Stop();
-            }
-        };
+        MasterSlot.Child = Master;
+        MicSlot.Child = Mic;
+        Master.Write += Write;
+        Mic.Write += Write;
+        PresetList.ItemsSource = _cards;
+        PresetList.Tag = double.NaN;
+        _poll.Tick += (_, _) => _ = ReadAsync();
+        _fall.Tick += (_, _) => StepMeters(Environment.TickCount64);
+        IsVisibleChanged += (_, _) => Watch();
+        AddHandler(PreviewKeyDownEvent, new KeyEventHandler(OnEscape), handledEventsToo: true); // Esc は窓が先に受ける(欄を離れるだけ)。欄のやめる・閉じるはここで
     }
+
+    /// <summary>全体(左に止める)。</summary>
+    internal MixerStrip Master { get; } = new(StripKind.Master, MixerService.MasterKey);
+
+    /// <summary>マイク(右に止める)。</summary>
+    internal MixerStrip Mic { get; } = new(StripKind.Mic, MixerService.MicKey);
+
+    /// <summary>間のアプリ(並んでいる順)。</summary>
+    internal IEnumerable<MixerStrip> Strips => Apps.Children.Cast<MixerStrip>();
+
+    private MixerService? Mixer => _host?.Mixer;
 
     internal void Attach(AppHost host)
     {
         _host = host;
         Refresh();
+        Watch();
     }
 
-    /// <summary>部品の今の行で描き直す。ミキサーの部品が無い(合流まで)なら、前に渡された行のまま描き直す。</summary>
-    internal void Refresh()
+    // ----- 見えている間だけ、読み直しと音の高さを回す -----
+
+    /// <summary>最小化しても IsVisible は真のままなので、見えている間は窓の知らせも聞く。</summary>
+    private void Watch()
     {
-        if (_host?.Mixer is { } mixer)
+        if (_window is not null)
         {
-            ShowRows(mixer.AllRows, mixer.HasDevice);
+            _window.StateChanged -= OnWindowState;
+        }
+
+        _window = IsVisible ? Window.GetWindow(this) : null;
+        if (_window is not null)
+        {
+            _window.StateChanged += OnWindowState;
+        }
+
+        SetLive(IsVisible && _window?.WindowState != WindowState.Minimized);
+    }
+
+    private void OnWindowState(object? sender, EventArgs e) => SetLive(IsVisible && _window?.WindowState != WindowState.Minimized);
+
+    /// <summary>見えていて、読み直しと音の高さを回している。</summary>
+    internal bool Live { get; private set; }
+
+    /// <summary>画面が見え始めた・見えなくなった(窓なしの確かめは直に呼ぶ)。</summary>
+    internal void SetLive(bool live)
+    {
+        if (live == Live || _host is not { } host)
+        {
+            return;
+        }
+
+        Live = live;
+        if (live)
+        {
+            _poll.Interval = TimeSpan.FromMilliseconds(host.Settings.MixerPollMs);
+            _poll.Start();
+            Refresh(); // 離れている間に変わった設定の分。音の方は読めてから
+            _ = ReadAsync();
+            _ = MeterAsync();
         }
         else
         {
-            Redraw();
+            _poll.Stop();
+            PushPeaks(null, smooth: false); // 戻って来た時に、前の高さから始めない
         }
+    }
+
+    /// <summary>別のスレッドで読み直してから描く。前の読みが長引いていれば飛ばす。</summary>
+    private async Task ReadAsync()
+    {
+        if (_reading || _host is not { } host)
+        {
+            return;
+        }
+
+        _reading = true;
+        try
+        {
+            await Task.Run(host.RefreshMixer);
+        }
+        finally
+        {
+            _reading = false;
+        }
+
+        _known = true;
+        Refresh();
+    }
+
+    /// <summary>音の高さを読み続ける。画面を離れたら口を閉じる(端末が読んでいれば、そちらがまた開く)。</summary>
+    private async Task MeterAsync()
+    {
+        if (_metering || Mixer is not { } mixer)
+        {
+            return; // 離れてすぐ戻った時は、前の回しがそのまま続く
+        }
+
+        _metering = true;
+        try
+        {
+            while (Live)
+            {
+                var peaks = await Task.Run(mixer.ReadPeaks);
+                if (Live)
+                {
+                    PushPeaks(peaks, Motion.Enabled);
+                }
+
+                await Task.Delay(Motion.Enabled ? 80 : 250);
+            }
+        }
+        finally
+        {
+            _metering = false;
+            await Task.Run(mixer.CloseMeter);
+        }
+    }
+
+    /// <summary>読めたピークを柱へ(null は底)。smooth なら下がりをゆっくり見せ、偽(Windows の設定で動きを切っている)なら届いた高さをそのまま。</summary>
+    internal void PushPeaks(IReadOnlyDictionary<string, float>? peaks, bool smooth)
+    {
+        _board.Push(Strips.Prepend(Master).ToDictionary(s => s.Key, s => Meter.Height(peaks?.GetValueOrDefault(s.Key) ?? 0, s.Muted ? 0 : s.Volume)));
+        if (smooth)
+        {
+            StepMeters(Environment.TickCount64);
+        }
+        else
+        {
+            _board.Snap();
+            _fall.Stop();
+            ShowLevels();
+        }
+    }
+
+    /// <summary>柱を今の時刻まで進める。全部が着いたら、次に届くまで描き直さない。</summary>
+    internal void StepMeters(long now)
+    {
+        _board.Advance(now);
+        ShowLevels();
+        _fall.IsEnabled = !_board.Still;
+    }
+
+    /// <summary>柱が下がっている途中(描き直しの時計が動いている)。</summary>
+    internal bool Falling => _fall.IsEnabled;
+
+    private void ShowLevels()
+    {
+        foreach (var s in Strips.Prepend(Master))
+        {
+            s.Level(_board.Shown(s.Key));
+        }
+    }
+
+    // ----- 描く -----
+
+    /// <summary>部品の今の状態で描き直す。出ていない間は描かない(出る時に描く)。切り替えの間も読まない(Core が鍵を持っていて画面が止まる。終わったらまた来る)。</summary>
+    internal void Refresh()
+    {
+        if (Visibility != Visibility.Visible || Switching)
+        {
+            return;
+        }
+
+        if (Mixer is { } mixer)
+        {
+            _rows = mixer.AllRows;
+            _hasDevice = mixer.HasDevice;
+            _known |= _hasDevice;
+        }
+
+        Redraw();
     }
 
     /// <summary>行を渡して描く(確かめは作り物の行を渡す)。</summary>
@@ -86,8 +232,11 @@ public partial class MixerView : UserControl
     {
         _rows = rows;
         _hasDevice = hasDevice;
+        _known = true;
         Redraw();
     }
+
+    private static Visibility Show(bool on) => on ? Visibility.Visible : Visibility.Collapsed;
 
     private void Redraw()
     {
@@ -96,62 +245,135 @@ public partial class MixerView : UserControl
             return;
         }
 
-        RedrawPresets();
-
-        // 中身が前回と同じなら描き直さない(mixerPollMs ごとに行の部品を入れ替えると、押している最中のスイッチが木から外れる)
         var s = host.Settings;
-        (IReadOnlyList<MixerAppRow> Rows, bool Device, string Pinned, string Hidden, bool On) drawn =
-            (_rows, _hasDevice, string.Join('\n', s.MixerPinned), string.Join('\n', s.MixerHidden), s.Features.Mixer);
-        if (_drawn is { } d && d.Rows.SequenceEqual(drawn.Rows) && (d.Device, d.Pinned, d.Hidden, d.On) == (drawn.Device, drawn.Pinned, drawn.Hidden, drawn.On))
+        var state = Mixer?.Current;
+        FeatureOff.Visibility = Show(!s.Features.Mixer);
+        DrawOutputs(state);
+
+        MasterSlot.Visibility = Show(_hasDevice);
+        if (_hasDevice && state is not null)
+        {
+            Master.Show(new MixerAppRow(MixerService.MasterKey, Strings.Get("Mixer_Master"), state.Master.Volume, state.Master.Muted, true, false, false), present: true, state.Device ?? "");
+        }
+
+        MicSlot.Visibility = Show(state?.Mic is not null);
+        if (state?.Mic is { } mic)
+        {
+            Mic.Show(new MixerAppRow(MixerService.MicKey, Strings.Get("Mixer_Mic"), 0, mic.Muted, true, false, false), present: true, "");
+        }
+
+        var apps = _hasDevice ? Arrange(_rows, s.MixerPinned, s.MixerHidden) : [];
+        DrawApps(apps);
+        Rail.Visibility = _hasDevice ? Visibility.Visible : Visibility.Hidden; // 高さは残す(デバイスが替わる間に、下の札が跳ねない)
+        NoDevicePanel.Visibility = Show(_known && !_hasDevice);
+        EmptyPanel.Visibility = Show(_hasDevice && apps.Count == 0);
+        LimitText.Text = Strings.Format("Mixer_Limit", MixerService.MaxRows);
+        LimitText.Visibility = Show(apps.Count(a => a.Present) > MixerService.MaxRows);
+
+        DrawHidden(s.MixerHidden);
+        RedrawPresets();
+    }
+
+    /// <summary>
+    /// 卓に出すアプリ: 隠した物を除き、固定した物を mixerPinned の順で先に、ほかは Core が決めた並びのまま(端末と同じ)。
+    /// 固定したのに今セッションの無い exe も Present = 偽 で出す(固定を外せるように)。
+    /// </summary>
+    internal static List<(MixerAppRow Row, bool Present)> Arrange(IReadOnlyList<MixerAppRow> rows, IReadOnlyList<string> pinned, IReadOnlyList<string> hidden)
+    {
+        var shown = rows.Where(r => !Has(hidden, r.Key)).ToList();
+        var first = pinned.Where(p => !Has(hidden, p)).Select(p => p.ToLowerInvariant()).Distinct().Select(p => shown.Find(r => Same(r.Key, p)) is { } r
+            ? (r with { Pinned = true }, true)
+            : (new MixerAppRow(p, NameOf(p, rows), 0, false, false, true, false), false));
+        return [.. first, .. shown.Where(r => !Has(pinned, r.Key)).Select(r => (r with { Pinned = false }, true))];
+    }
+
+    private void DrawApps(List<(MixerAppRow Row, bool Present)> apps)
+    {
+        List<string> want = [.. apps.Select(a => a.Row.Key)];
+        if (Strips.Any(s => s.Busy))
+        {
+            // 触れている間は、並べ替えず外しもしない(指の下のつまみが別のアプリの物に替わる)。増えた物は後ろへ。離した後の読み直しで直る
+            want = [.. Strips.Select(s => s.Key).Union(want)];
+        }
+
+        foreach (var key in want.Where(k => !_strips.ContainsKey(k)))
+        {
+            _strips[key] = NewStrip(key);
+        }
+
+        foreach (var (row, present) in apps)
+        {
+            _strips[row.Key].Show(row, present, row.Key == MixerService.SystemKey ? Strings.Get("Mixer_SystemSub") : row.Key, ArtOf(row.Art));
+        }
+
+        Place([.. want.Select(k => _strips[k])]);
+    }
+
+    private MixerStrip NewStrip(string key)
+    {
+        var strip = new MixerStrip(StripKind.App, key) { Margin = new Thickness(0, 0, 8, 0) };
+        strip.Write += Write;
+        strip.PinChanged += on => SetPinned(key, on);
+        strip.HideChosen += () => SetHidden(key, true);
+        return strip;
+    }
+
+    /// <summary>卓の並びを want にする。フォーカスのあるチャンネルは木から外さない(外すと、どこを触っていたか分からなくなる)。それが消えた時は隣へ。</summary>
+    private void Place(List<MixerStrip> want)
+    {
+        List<MixerStrip> now = [.. Strips];
+        if (now.SequenceEqual(want))
         {
             return;
         }
 
-        _drawn = drawn;
-        FeatureOff.Visibility = s.Features.Mixer ? Visibility.Collapsed : Visibility.Visible;
-        var rows = _hasDevice ? Arrange(_rows, s.MixerPinned, s.MixerHidden) : [];
-        RowList.ItemsSource = rows;
-        NoDevicePanel.Visibility = _hasDevice ? Visibility.Collapsed : Visibility.Visible;
-        EmptyPanel.Visibility = _hasDevice && rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        LimitText.Visibility = rows.Count > MixerService.MaxRows ? Visibility.Visible : Visibility.Collapsed;
-        LimitText.Text = Strings.Format("Mixer_Limit", MixerService.MaxRows);
-        var hidden = s.MixerHidden.Select(k => new MixerHiddenRow(k, NameOf(k, _rows))).ToList();
-        HiddenList.ItemsSource = hidden;
-        HiddenNone.Visibility = hidden.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    /// <summary>
-    /// 端末と同じ並び(FR-13・FR-15): 隠した物を除き、固定した物を mixerPinned の順で先に、次に音を出している物、次に名前順。
-    /// 固定したのに今セッションが無い exe も出す(固定を外せるように)。端末に送るのは上から 16 行(MixerService が絞る)。
-    /// </summary>
-    internal static List<MixerViewRow> Arrange(IReadOnlyList<MixerAppRow> rows, IReadOnlyList<string> pinned, IReadOnlyList<string> hidden)
-    {
-        var shown = rows.Where(r => !Has(hidden, r.Key)).Select(r => (Row: r, Present: true)).ToList();
-        foreach (var p in pinned.Where(p => !Has(hidden, p) && !rows.Any(r => Same(r.Key, p))))
+        var held = Focused is { } focused ? now.Find(s => s.IsAncestorOf(focused)) : null;
+        var kept = held is not null && want.Contains(held) ? held : null;
+        now.Where(s => s != kept).ToList().ForEach(Apps.Children.Remove);
+        for (var i = 0; i < want.Count; i++)
         {
-            shown.Add((new MixerAppRow(p, NameOf(p, rows), 0, false, false, true, false), false));
+            if (want[i] != kept)
+            {
+                Apps.Children.Insert(i, want[i]);
+            }
         }
 
-        int PinIndex(string key)
+        foreach (var gone in now.Except(want))
         {
-            var i = pinned.ToList().FindIndex(p => Same(p, key));
-            return i < 0 ? int.MaxValue : i;
+            _strips.Remove(gone.Key);
         }
 
-        return shown
-            .OrderBy(x => PinIndex(x.Row.Key))
-            .ThenBy(x => x.Row.Active ? 0 : 1)
-            .ThenBy(x => x.Row.Name, StringComparer.OrdinalIgnoreCase)
-            .Select(x => ViewOf(x.Row, Has(pinned, x.Row.Key), x.Present))
-            .ToList();
+        if (held is not null && kept is null)
+        {
+            MoveFocus((want.Count == 0 ? Master : want[Math.Min(now.IndexOf(held), want.Count - 1)]).FirstStop);
+        }
     }
 
-    private static MixerViewRow ViewOf(MixerAppRow r, bool pinned, bool present)
+    private ImageSource? ArtOf(string? mark)
     {
-        var lit = present ? (int)Math.Round(Math.Clamp(r.Volume, 0, 100) / 100.0 * MeterSegments) : 0;
-        var sub = !present ? $"{r.Key}  {Strings.Get("Mixer_NotRunning")}" : r.Key == MixerService.SystemKey ? Strings.Get("Mixer_SystemSub") : r.Key;
-        return new MixerViewRow(r.Key, r.Name, sub, present ? r.Volume.ToString(CultureInfo.InvariantCulture) : "-",
-            [.. Enumerable.Range(0, MeterSegments).Select(i => i < lit)], r.Muted, r.Active, pinned, present);
+        if (mark is null)
+        {
+            return null;
+        }
+
+        if (!_arts.TryGetValue(mark, out var art))
+        {
+            _arts[mark] = art = MixerDesk.Decode(Mixer?.ArtPng(mark));
+        }
+
+        return art;
+    }
+
+    private void DrawHidden(IReadOnlyList<string> hidden)
+    {
+        var rows = hidden.Select(k => new MixerHiddenRow(k, NameOf(k, _rows))).ToList();
+        var drawn = string.Join('\n', rows.Select(r => $"{r.Key}\t{r.Name}"));
+        if (drawn != _hiddenDrawn) // 同じなら触らない(押している最中の「戻す」が木から外れる)
+        {
+            _hiddenDrawn = drawn;
+            HiddenList.ItemsSource = rows;
+            HiddenNone.Visibility = Show(rows.Count == 0);
+        }
     }
 
     /// <summary>行の表示名。今の行にあればその名前、システム音は決まった文言、ほかは exe 名から拡張子を除いた物。</summary>
@@ -162,6 +384,128 @@ public partial class MixerView : UserControl
     private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
     private static bool Has(IReadOnlyList<string> list, string key) => list.Any(x => Same(x, key));
+
+    // ----- 動かす: 音の口へ書くのは 1 本の列で(押した順に届き、前の値が後の値に勝たない) -----
+
+    private Task _writes = Task.CompletedTask;
+    private ConcurrentDictionary<string, MixerSetMsg> _newest = new(); // Key → 最後に動かした音量(切り替えるたびに新しくする)
+
+    private Task<T> Queue<T>(Func<T> work)
+    {
+        var next = _writes.ContinueWith(_ => work(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+        _writes = next;
+        return next;
+    }
+
+    /// <summary>出力先を切り替える・プリセットを当てる・戻す。前に動かした音量は、この後で同じ物を動かしても飛ばさない(前の出力先に入らなくなる)。</summary>
+    private Task<string?> Switch(Func<string?> work)
+    {
+        _newest = new();
+        return Queue(work);
+    }
+
+    /// <summary>チャンネルで動かした音量・消音を書く。音の口が遅くて溜まった間の音量は飛ばす(離した後に、音量が遅れて動き続けない)。</summary>
+    private void Write(MixerSetMsg set)
+    {
+        if (Mixer is not { } mixer)
+        {
+            return;
+        }
+
+        var newest = _newest;
+        if (set.Volume is not null)
+        {
+            newest[set.Key] = set;
+        }
+
+        _ = Queue(() =>
+        {
+            if (set.Volume is null || ReferenceEquals(newest[set.Key], set))
+            {
+                mixer.Apply(set);
+            }
+
+            return true;
+        });
+    }
+
+    // 出力先: 選びは Current.Output に合わせる。読み直しで合わせた時の SelectionChanged は _outputSync で見分け、切り替えを走らせない
+    private string? _outputsDrawn;
+    private bool _outputSync;
+    private int _switching;
+
+    /// <summary>出力先の切り替えか、プリセットを当てている・戻している途中(Core が鍵を持って音の口を待っている。この間に読むと画面が止まる)。</summary>
+    private bool Switching => _switching > 0 || _applying;
+
+    private void DrawOutputs(MixerStateMsg? state)
+    {
+        var outputs = _hasDevice ? state?.Outputs ?? [] : [];
+        OutputPanel.Visibility = Show(outputs.Count > 0);
+        if (OutputBox.IsDropDownOpen || _switching > 0)
+        {
+            return; // 選んでいる最中・切り替えている最中
+        }
+
+        _outputSync = true;
+        try
+        {
+            var drawn = string.Join('\n', outputs.Select(o => $"{o.Id}\t{o.Name}"));
+            if (drawn != _outputsDrawn)
+            {
+                _outputsDrawn = drawn;
+                OutputBox.Items.Clear();
+                foreach (var o in outputs)
+                {
+                    OutputBox.Items.Add(ItemOf(o.Id, o.Name));
+                }
+            }
+
+            OutputBox.SelectedItem = OutputBox.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == state?.Output);
+            OutputBox.ToolTip = (OutputBox.SelectedItem as ComboBoxItem)?.Content;
+        }
+        finally
+        {
+            _outputSync = false;
+        }
+    }
+
+    /// <summary>選びの項目。中身は文字のまま(部品にすると、閉じた欄には部品の写しが出て、一度も開いていない間は空に見える)。</summary>
+    private ComboBoxItem ItemOf(string id, string text) => new() { Tag = id, Content = text, ContentTemplate = (DataTemplate)Resources["OneLine"] };
+
+    private void OnOutputChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_outputSync && OutputBox.SelectedItem is ComboBoxItem { Tag: string id })
+        {
+            _ = SetOutputAsync(id);
+        }
+    }
+
+    /// <summary>出力先を切り替える。できなければ理由を棚の下に出し、選びは本当の出力先へ戻る。続けて選んだら、最後の物の結果だけを見せる。</summary>
+    internal async Task SetOutputAsync(string id)
+    {
+        if (Mixer is not { } mixer)
+        {
+            return;
+        }
+
+        _switching++;
+        UpdateSaveState();
+        string? reason;
+        try
+        {
+            reason = await Switch(() => mixer.SetOutput(id));
+        }
+        finally
+        {
+            _switching--;
+        }
+
+        if (_switching == 0)
+        {
+            Refresh();
+            SetStatus(ShelfStatus, reason switch { null => "", Reasons.NotFound => Strings.Get("Mixer_PresetNotFound"), _ => Strings.Get("Mixer_PresetWriteFailed") }, reason is not null);
+        }
+    }
 
     private static IReadOnlyList<string> With(IReadOnlyList<string> list, string key, bool on) =>
         on ? (Has(list, key) ? list : [.. list, key]) : [.. list.Where(x => !Same(x, key))];
@@ -176,376 +520,72 @@ public partial class MixerView : UserControl
     {
         if (_host is { } host)
         {
-            _ = host.ApplySettingsAsync(change(host.Settings));
+            _ = host.ApplySettingsAsync(change);
             Redraw();
-        }
-    }
-
-    private void OnPin(object sender, RoutedEventArgs e)
-    {
-        if (sender is CheckBox { Tag: string key } c)
-        {
-            SetPinned(key, c.IsChecked == true);
-        }
-    }
-
-    private void OnHide(object sender, RoutedEventArgs e)
-    {
-        if (sender is CheckBox { Tag: string key } c && c.IsChecked == true)
-        {
-            SetHidden(key, true);
         }
     }
 
     private void OnUnhide(object sender, RoutedEventArgs e)
     {
-        if (sender is Button { Tag: string key })
+        if (sender is Button { DataContext: MixerHiddenRow row })
         {
-            SetHidden(key, false);
-        }
-    }
+            var at = HiddenList.Items.IndexOf(row);
+            SetHidden(row.Key, false);
+            HiddenList.UpdateLayout();
 
-    // ----- 音量プリセット(2026-12-05): 保存・名前の変更・削除は設定(mixerPresets)を書き換えるだけ。当てるのは MixerService.ApplyPreset(COM を呼ぶので別のスレッド) -----
-
-    private bool CanSave => _hasDevice && !string.IsNullOrWhiteSpace(PresetNameBox.Text)
-        && (_host?.Settings.MixerPresets.Count ?? 0) < MixerPresetLimits.MaxPresets;
-
-    private void RedrawPresets()
-    {
-        if (_host is not { } host)
-        {
-            return;
-        }
-
-        var presets = host.Settings.MixerPresets;
-        var current = host.Mixer?.Current.CurrentPreset;
-        AutoCheck.IsChecked = host.Settings.MixerAutoPreset;
-
-        // 画面に出る所(名前・デバイス・アプリの数・使用中の印)だけ比べる。今のプリセットは音量を変えるたびに設定の中身が書き換わるので、
-        // 一覧の入れ替わりで比べると、押している最中のボタンが木から外れる
-        var drawn = $"{_hasDevice}\n{current}\n{host.Mixer?.Current.CanUndo}\n" + string.Join("\n", presets.Select(p => $"{p.Id}\t{p.Name}\t{p.DeviceName}\t{p.Apps.Count}"));
-        if (drawn == _presetsDrawn)
-        {
-            return;
-        }
-
-        _presetsDrawn = drawn;
-        PresetList.ItemsSource = presets.Select(p =>
-        {
-            var (text, error) = _status.TryGetValue(p.Id, out var st) ? st : ("", false);
-            var device = p.DeviceName.Length > 0 ? p.DeviceName : Strings.Get("Mixer_PresetDeviceUnknown");
-            return new MixerPresetRow(p.Id, p.Name, $"{device}   {Strings.Format("Mixer_PresetApps", p.Apps.Count)}", text, error, _hasDevice, p.Id == current);
-        }).ToList();
-        PresetNone.Visibility = presets.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        if (_renaming is { } r && !presets.Any(p => p.Id == r))
-        {
-            EndRename();
-        }
-
-        RedrawQuick(presets);
-        UpdateSaveState();
-    }
-
-    // 手早く当てる(上の 1 行): 選びの項目は文字のまま("名前 (デバイス名)"、Tag = Id)。選んだ物は Id で覚え、名前の変更や並びの変わりでも残す
-    private string? _quickKey;
-    private string? _quickId;
-    private bool _quickSync;
-
-    private static string QuickText(MixerPreset p) => p.DeviceName.Length > 0 ? $"{p.Name} ({p.DeviceName})" : p.Name;
-
-    private void RedrawQuick(IReadOnlyList<MixerPreset> presets)
-    {
-        QuickPanel.Visibility = presets.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-        _quickSync = true; // 項目の入れ替えで出る SelectionChanged を、人の選びと取り違えない
-        try
-        {
-            var key = string.Join("\n", presets.Select(p => p.Id + "\t" + QuickText(p)));
-            if (key != _quickKey)
+            // 押したボタンは消える: 次の「戻す」へ。最後の 1 つなら、卓に戻ったチャンネルへ
+            if (HiddenList.Items.Count > 0 && HiddenList.ItemContainerGenerator.ContainerFromIndex(Math.Min(at, HiddenList.Items.Count - 1)) is ContentPresenter next)
             {
-                _quickKey = key;
-                QuickBox.Items.Clear();
-                foreach (var p in presets)
-                {
-                    QuickBox.Items.Add(new ComboBoxItem { Tag = p.Id, Content = QuickText(p) });
-                }
+                next.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
             }
-
-            // 今のプリセットが替わったら(端末やボタンから当てた時も)、選びをそれに合わせる
-            var current = _host?.Mixer?.Current.CurrentPreset;
-            if (current != _currentShown)
+            else if (_strips.TryGetValue(row.Key, out var strip))
             {
-                _currentShown = current;
-                _quickId = current ?? _quickId;
+                MoveFocus(strip.FirstStop);
             }
-
-            // 選んだ物が消えた(または最初)なら、今の既定のデバイスのプリセット(いくつかあれば最初の物)。無ければ空
-            if (!presets.Any(p => p.Id == _quickId))
-            {
-                _quickId = _hasDevice ? presets.FirstOrDefault(p => p.DeviceId == CurrentDeviceId())?.Id : null;
-            }
-
-            QuickBox.SelectedItem = QuickBox.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == _quickId);
         }
-        finally
-        {
-            _quickSync = false;
-        }
-
-        UpdateQuickState();
     }
 
-    /// <summary>今の既定の再生デバイスの ID(ミキサーが最後に読んだ物)。無ければ null。</summary>
-    private string? CurrentDeviceId() => _host?.Mixer?.DeviceId;
+    // ----- 棚の形・車輪・フォーカス -----
 
-    /// <summary>「当てる」の押せる・押せない(選んでいない・当てている間は押せない)と、選んだ物の結果の文。</summary>
-    private void UpdateQuickState()
+    /// <summary>棚: 幅があれば 1 段、狭ければプリセットの組を 2 段目へ。</summary>
+    private void OnBodySized(object sender, SizeChangedEventArgs e)
     {
-        QuickApply.IsEnabled = _quickId is not null && !_applying;
-        QuickUndo.Visibility = _host?.Mixer?.Current.CanUndo == true ? Visibility.Visible : Visibility.Collapsed;
-        QuickUndo.IsEnabled = !_applying;
-        var (text, error) = _quickId is { } id && _status.TryGetValue(id, out var st) ? st : ("", false);
-        QuickStatus.Text = text;
-        QuickStatus.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        QuickStatus.SetResourceReference(TextBlock.ForegroundProperty, error ? "DangerBrush" : "AccentBrush");
+        var wide = Body.ActualWidth >= 700;
+        OutputPanel.Width = wide ? 206 : double.NaN;
+        Grid.SetColumnSpan(OutputPanel, wide ? 1 : 2);
+        Grid.SetRow(QuickPanel, wide ? 0 : 1);
+        Grid.SetColumn(QuickPanel, wide ? 1 : 0);
+        Grid.SetColumnSpan(QuickPanel, wide ? 1 : 3);
+        QuickPanel.Margin = wide ? new Thickness(0, 0, 14, 0) : new Thickness(0, 10, 0, 0);
     }
 
-    private void OnQuickChanged(object sender, SelectionChangedEventArgs e)
+    /// <summary>卓の上の車輪は、ページの巻きへ回す(音量は動かさない)。Shift を押していれば卓を横へ。</summary>
+    private void OnRailWheel(object sender, MouseWheelEventArgs e)
     {
-        if (!_quickSync)
+        e.Handled = true;
+        if (Keyboard.Modifiers == ModifierKeys.Shift)
         {
-            _quickId = (QuickBox.SelectedItem as ComboBoxItem)?.Tag as string;
-            UpdateQuickState();
+            Rail.ScrollToHorizontalOffset(Rail.HorizontalOffset - e.Delta);
+        }
+        else
+        {
+            (VisualTreeHelper.GetParent(Rail) as UIElement)?.RaiseEvent(new MouseWheelEventArgs(e.MouseDevice, e.Timestamp, e.Delta) { RoutedEvent = MouseWheelEvent, Source = Rail });
         }
     }
 
-    private void OnApplyQuick(object sender, RoutedEventArgs e)
+    /// <summary>この画面の中で、フォーカスのある部品。</summary>
+    private Visual? Focused => FocusManager.GetFocusedElement(FocusManager.GetFocusScope(this)) is Visual v && IsAncestorOf(v) ? v : null;
+
+    private void MoveFocus(UIElement to)
     {
-        if (_quickId is { } id)
+        // ほかのアプリを使っている間は触らない(音のアプリが閉じただけで、こちらの窓が動いて見える)
+        if (Window.GetWindow(this) is not { IsActive: false } && !to.Focus())
         {
-            _ = ApplyPresetAsync(id);
+            FocusManager.SetFocusedElement(FocusManager.GetFocusScope(to), to);
         }
     }
 
-    private void OnUndo(object sender, RoutedEventArgs e) => _ = UndoAsync();
-
-    /// <summary>「再生デバイスが替わったら自動で当てる」(mixerAutoPreset)。押した時に設定へ書く。</summary>
-    internal void SetAutoPreset(bool on) => Apply(s => s with { MixerAutoPreset = on });
-
-    private void OnAutoPreset(object sender, RoutedEventArgs e) => SetAutoPreset(AutoCheck.IsChecked == true);
-
-    /// <summary>直前に当てたプリセットの前へ戻す(別のスレッドで)。結果は上の行の文で出す(戻った後の今のプリセットの物として)。</summary>
-    internal async Task UndoAsync()
-    {
-        if (_applying || _host?.Mixer is not { } mixer)
-        {
-            return;
-        }
-
-        _applying = true;
-        UpdateQuickState();
-        string? reason;
-        try
-        {
-            reason = await Task.Run(mixer.Undo);
-        }
-        finally
-        {
-            _applying = false;
-        }
-
-        Refresh(); // 戻った今のプリセットに選びを合わせてから、その行に文を出す
-        SetStatus(_quickId ?? "", Strings.Get(reason switch { null => "Mixer_Undone", Reasons.NotFound => "Mixer_UndoGone", _ => "Mixer_PresetWriteFailed" }), reason is not null);
-    }
-
-    /// <summary>保存のボタンと、保存できない理由の文(デバイスが無い・8 個まで)。</summary>
-    private void UpdateSaveState()
-    {
-        SaveButton.IsEnabled = CanSave;
-        var full = (_host?.Settings.MixerPresets.Count ?? 0) >= MixerPresetLimits.MaxPresets;
-        SaveNote.Text = !_hasDevice ? Strings.Get("Mixer_PresetNoDevice") : full ? Strings.Format("Mixer_PresetFull", MixerPresetLimits.MaxPresets) : "";
-        SaveNote.Visibility = SaveNote.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    private void SetStatus(string id, string text, bool error)
-    {
-        _status.Clear();
-        _status[id] = (text, error);
-        _presetsDrawn = null; // 文だけ変わるので、同じ一覧でも描き直す
-        RedrawPresets();
-    }
-
-    /// <summary>今の既定のデバイスと音量に名前を付けて保存する。保存したら true。</summary>
-    internal bool SavePreset()
-    {
-        if (_host?.Mixer is not { } mixer || !CanSave)
-        {
-            return false;
-        }
-
-        if (mixer.Capture(PresetNameBox.Text.Trim()) is not { } preset)
-        {
-            SaveNote.Text = Strings.Get("Mixer_PresetNoDevice"); // 読んだ時にはデバイスが無かった
-            SaveNote.Visibility = Visibility.Visible;
-            return false;
-        }
-
-        PresetNameBox.Clear();
-        Apply(s => s.MixerPresets.Count >= MixerPresetLimits.MaxPresets ? s : s with { MixerPresets = [.. s.MixerPresets, preset], MixerCurrentPreset = preset.Id });
-        mixer.SetCurrent(preset); // 保存した物が今のプリセット(この後の音量の変化はこれに自動で保存される)
-        Redraw();
-        return true;
-    }
-
-    /// <summary>プリセットの中身(デバイス・全体・アプリの音量)を今の状態で置き換える。Id と名前は残す。置き換えたら true。</summary>
-    internal bool OverwritePreset(string id)
-    {
-        if (_host?.Mixer is not { } mixer || !_hasDevice || _host.Settings.MixerPresets.FirstOrDefault(p => p.Id == id) is not { } existing)
-        {
-            return false;
-        }
-
-        if (mixer.Capture(existing.Name) is not { } now)
-        {
-            SetStatus(id, Strings.Get("Mixer_PresetNoDevice"), true); // 読んだ時にはデバイスが無かった
-            return false;
-        }
-
-        var replaced = now with { Id = existing.Id, Name = existing.Name };
-        Apply(s => s with { MixerPresets = [.. s.MixerPresets.Select(p => p.Id == id ? replaced : p)], MixerCurrentPreset = id });
-        mixer.SetCurrent(replaced);
-        SetStatus(id, Strings.Get("Mixer_PresetOverwritten"), false);
-        return true;
-    }
-
-    /// <summary>プリセットを当てる(別のスレッドで)。結果は行の中に文で出す。当てている間の 2 回目は無視する。</summary>
-    internal async Task ApplyPresetAsync(string id)
-    {
-        if (_applying || _host?.Mixer is not { } mixer || _host.Settings.MixerPresets.FirstOrDefault(p => p.Id == id) is not { } preset)
-        {
-            return;
-        }
-
-        _applying = true;
-        string? reason;
-        try
-        {
-            SetStatus(id, Strings.Get("Mixer_PresetApplying"), false);
-            reason = await Task.Run(() => mixer.ApplyPreset(preset));
-        }
-        finally
-        {
-            _applying = false;
-        }
-
-        SetStatus(id, Strings.Get(reason switch { null => "Mixer_PresetApplied", Reasons.NotFound => "Mixer_PresetNotFound", _ => "Mixer_PresetWriteFailed" }), reason is not null);
-        Refresh();
-    }
-
-    internal void BeginRename(string id)
-    {
-        if (_host?.Settings.MixerPresets.FirstOrDefault(p => p.Id == id) is not { } preset)
-        {
-            return;
-        }
-
-        _renaming = id;
-        RenameBox.Text = preset.Name;
-        RenamePanel.Visibility = Visibility.Visible;
-        RenameBox.Focus();
-        RenameBox.SelectAll();
-    }
-
-    /// <summary>名前を変えて閉じる。空の名前は受けず、開いたまま。</summary>
-    internal bool CommitRename()
-    {
-        var name = MixerPresetLimits.Trim(RenameBox.Text.Trim());
-        if (_renaming is not { } id || name.Length == 0)
-        {
-            return false;
-        }
-
-        EndRename();
-        Apply(s => s with { MixerPresets = [.. s.MixerPresets.Select(p => p.Id == id ? p with { Name = name } : p)] });
-        return true;
-    }
-
-    private void EndRename()
-    {
-        _renaming = null;
-        RenamePanel.Visibility = Visibility.Collapsed;
-    }
-
-    internal void DeletePreset(string id)
-    {
-        _status.Remove(id);
-        if (_renaming == id)
-        {
-            EndRename();
-        }
-
-        Apply(s => s with { MixerPresets = [.. s.MixerPresets.Where(p => p.Id != id)] });
-    }
-
-    private void OnSavePreset(object sender, RoutedEventArgs e) => SavePreset();
-
-    private void OnPresetNameChanged(object sender, TextChangedEventArgs e) => UpdateSaveState();
-
-    private void OnPresetNameKey(object sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.Enter)
-        {
-            SavePreset();
-            e.Handled = true;
-        }
-    }
-
-    private void OnApplyPreset(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button { Tag: string id })
-        {
-            _ = ApplyPresetAsync(id);
-        }
-    }
-
-    private void OnOverwritePreset(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button { Tag: string id })
-        {
-            OverwritePreset(id);
-        }
-    }
-
-    private void OnRenamePreset(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button { Tag: string id })
-        {
-            BeginRename(id);
-        }
-    }
-
-    private void OnDeletePreset(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button { Tag: string id })
-        {
-            DeletePreset(id);
-        }
-    }
-
-    private void OnRenameOk(object sender, RoutedEventArgs e) => CommitRename();
-
-    private void OnRenameCancel(object sender, RoutedEventArgs e) => EndRename();
-
-    private void OnRenameKey(object sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.Enter)
-        {
-            CommitRename();
-            e.Handled = true;
-        }
-        else if (e.Key == Key.Escape)
-        {
-            EndRename();
-            e.Handled = true;
-        }
-    }
+    /// <summary>結果の文を読み上げソフトに伝える(押した所から離れた所に出るため)。</summary>
+    private void Announce(string text) =>
+        UIElementAutomationPeer.FromElement(this)?.RaiseNotificationEvent(AutomationNotificationKind.ActionCompleted, AutomationNotificationProcessing.MostRecent, text, "mixer");
 }

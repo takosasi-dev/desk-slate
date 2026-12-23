@@ -8,10 +8,19 @@
     <string name="mixer_master">全体</string>
     <string name="mixer_mute">消音</string>
     <string name="mixer_muted">消音中</string>
+    <string name="mixer_mute_desc">%1$s を消音</string>
+    <string name="mixer_unmute_desc">%1$s の消音を解く</string>
+    <string name="mixer_volume_desc">%1$s の音量</string>
+    <string name="mixer_silent">音を出していません</string>
+    <string name="mixer_mic">マイク</string>
+    <string name="mixer_mic_on">入</string>
+    <string name="settings_section_mixer">ミキサー</string>
+    <string name="settings_meters">音の高さを動かして見せる</string>
+    <string name="settings_meters_note">ミキサーを出している間だけ、アプリごとの音の高さを PC から受け取ります</string>
 
     <string name="pad_touchpad">タッチパッド</string>
     <string name="pad_numpad">テンキー</string>
     <string name="pad_left">左</string>
     <string name="pad_right">右</string>
-    <string name="pad_hint">1 本の指でなぞるとカーソル、2 本の指でスクロール。タップで左クリック、2 本の指のタップで右クリック</string>
+    <string name="pad_hint">1 本の指でなぞるとカーソル、2 本の指でスクロール\nタップで左クリック、2 本の指のタップで右クリック</string>
 </resources>

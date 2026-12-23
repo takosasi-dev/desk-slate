@@ -1,0 +1,104 @@
+// パネルの編集の決まりのうち、画面を持たない物: ボタンとページの写し(ID は必ず新しくする)・貼る先・動かす・消す・切り替えの決まりを足す。
+// どれもパネルを受けて直したパネルを返すだけ。保存と「元に戻す」は PanelEditor が持つ。
+// 写したスクリプトの承認は保つ: 場所も引数も SHA-256 も同じ物で、実行の直前に中身を照合し直すので(INV-6)、写した事で新しく動くようになる物は無い。
+using System.IO;
+using DeskSlate.Core;
+
+namespace DeskSlate.App;
+
+internal static class PanelEdit
+{
+    public static string NewId() => Guid.NewGuid().ToString();
+
+    /// <summary>ボタンの写し。トグルは A の側から始める(押した事が無い)。</summary>
+    public static PanelButtonDef Copy(PanelButtonDef b, int row, int col) =>
+        b with { Id = NewId(), Row = row, Col = col, Action = b.Action is ToggleAction t ? t with { On = false } : b.Action };
+
+    /// <summary>置く先: そのマスが空いていればそこ、塞がっていれば次の空のマス(右へ、次の行へ。端まで行ったら頭から)。空きが無ければ null。</summary>
+    public static (int Row, int Col)? FreeSlot(PanelPageDef page, int row, int col)
+    {
+        var taken = page.Buttons.Select(b => (b.Row * page.Cols) + b.Col).ToHashSet();
+        var (count, from) = (page.Rows * page.Cols, (row * page.Cols) + col);
+        var at = Enumerable.Range(0, count).Select(i => (from + i) % count).Where(i => !taken.Contains(i)).DefaultIfEmpty(-1).First();
+        return at < 0 ? null : (at / page.Cols, at % page.Cols);
+    }
+
+    public static Panel ReplacePage(Panel panel, string pageId, Func<PanelPageDef, PanelPageDef> change) =>
+        panel with { Pages = [.. panel.Pages.Select(p => p.Id == pageId ? change(p) : p)] };
+
+    public static Panel AddButton(Panel panel, string pageId, PanelButtonDef button) => ReplacePage(panel, pageId, p => p with { Buttons = [.. p.Buttons, button] });
+
+    public static Panel RemoveButton(Panel panel, string pageId, string id) => ReplacePage(panel, pageId, p => p with { Buttons = [.. p.Buttons.Where(b => b.Id != id)] });
+
+    /// <summary>まだ登録できない動作のボタンに、保存しておく仮の動作: 自分のページへ移る(端末で押しても何も起きない)。</summary>
+    public static ButtonAction Blank(string pageId) => new PageAction { PageId = pageId };
+
+    public static bool IsBlank(ButtonAction saved, string pageId) => saved is PageAction p && p.PageId == pageId;
+
+    /// <summary>ページの写し(ボタンの並びは元と同じ順)。ID は全部新しく、自分のページへ移るボタンは写しのページへ向ける。</summary>
+    public static PanelPageDef CopyPage(PanelPageDef page, string name)
+    {
+        var id = NewId();
+        return page with { Id = id, Name = name, Buttons = [.. page.Buttons.Select(b => Retarget(Copy(b, b.Row, b.Col), page.Id, id))] };
+    }
+
+    /// <summary>from のページへ移る動作を(トグル・マルチの中も、長く押した時も)to へ向ける。</summary>
+    public static PanelButtonDef Retarget(PanelButtonDef b, string from, string to) =>
+        b with { Action = Retarget(b.Action, from, to), LongAction = b.LongAction is { } l ? Retarget(l, from, to) : null };
+
+    private static ButtonAction Retarget(ButtonAction action, string from, string to) => action switch
+    {
+        PageAction p when p.PageId == from => p with { PageId = to },
+        ToggleAction t => t with { A = Retarget(t.A, from, to), B = Retarget(t.B, from, to) },
+        MultiAction m => m with { Steps = [.. m.Steps.Select(s => s with { Action = Retarget(s.Action, from, to) })] },
+        _ => action,
+    };
+
+    /// <summary>ページを消す。そのページへの切り替えの決まりも外す。</summary>
+    public static Panel RemovePage(Panel panel, string pageId) =>
+        panel with { Pages = [.. panel.Pages.Where(p => p.Id != pageId)], PageRules = [.. panel.PageRules.Where(r => r.PageId != pageId)] };
+
+    public static Panel MovePage(Panel panel, int from, int to) => panel with { Pages = Move(panel.Pages, from, to) };
+
+    public static List<T> Move<T>(IEnumerable<T> items, int from, int to)
+    {
+        var list = items.ToList();
+        var item = list[from];
+        list.RemoveAt(from);
+        list.Insert(to, item);
+        return list;
+    }
+
+    /// <summary>exe が前面に来たらこのページを出す決まり。同じ exe の決まりは置き換える(1 つの exe は 1 つのページ)。</summary>
+    public static Panel PutRule(Panel panel, string exe, string pageId) =>
+        panel with { PageRules = [.. panel.PageRules.Where(r => r.Exe != exe), new PageRule { Exe = exe, PageId = pageId }] };
+
+    /// <summary>
+    /// エクスプローラーから落とした物(ファイル・フォルダ・http か https のアドレス)の動作。exe はアプリ(動いていれば前へ出す)、ほかはそのまま開く。
+    /// .ps1・.bat・.cmd は未承認の「スクリプト」にする(「開く」は承認なしで動くので、落としただけで動く物を作らない)。
+    /// ショートカット(.lnk)はそのファイルとして開く(引数や作業フォルダを、作った人の決めた通りに使う)。受けられない物は null。
+    /// </summary>
+    public static ButtonAction? ActionOf(string text)
+    {
+        text = text.Trim();
+        return PanelRules.IsHttpUrl(text) ? Uri.TryCreate(text, UriKind.Absolute, out _) ? new OpenAction { Kind = "url", Target = text } : null
+            : Directory.Exists(text) ? new OpenAction { Kind = "folder", Target = text }
+            : !File.Exists(text) ? null
+            : IsScript(text) ? new ScriptAction { Path = text }
+            : text.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? new OpenAction { Kind = "app", Target = text, FocusIfRunning = true }
+            : new OpenAction { Kind = "file", Target = text };
+    }
+
+    /// <summary>「スクリプト」で動かす方が安全なファイル(中身が変わると動かなくなる)。</summary>
+    public static bool IsScript(string path) => Path.GetExtension(path).ToLowerInvariant() is ".ps1" or ".bat" or ".cmd";
+
+    /// <summary>決めた物の名前(ラベルの案): ファイルとスクリプトは拡張子を取った名前、フォルダは名前、アドレスはサイトの名前。</summary>
+    public static string NameOf(ButtonAction action) => PanelEditor.TrimLabel(action switch
+    {
+        OpenAction { Kind: "url" } o => Uri.TryCreate(o.Target, UriKind.Absolute, out var uri) ? uri.Host : o.Target,
+        OpenAction { Kind: "folder" } o => Path.GetFileName(Path.TrimEndingDirectorySeparator(o.Target)) is { Length: > 0 } name ? name : o.Target,
+        OpenAction o => Path.GetFileNameWithoutExtension(o.Target),
+        ScriptAction s => Path.GetFileNameWithoutExtension(s.Path),
+        _ => "",
+    });
+}

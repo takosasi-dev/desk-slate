@@ -15,21 +15,53 @@ namespace DeskSlate.App.Smoke;
 internal static partial class Program
 {
     /// <summary>写真の窓の幅(MainWindow の Width と MinWidth)。</summary>
-    private const int W = 1040, NarrowW = 820;
+    private const int W = 1040, NarrowW = 720;
 
-    private static void RunShots(string outDir)
+    /// <param name="only">"mixer" なら、ミキサーの卓の写真だけ。"panel" なら、パネルの編集の写真だけ(直しては見る時に、全部を待たない)。</param>
+    private static void RunShots(string outDir, string? only)
     {
         Directory.CreateDirectory(outDir);
         var paths = DeskSlate.Link.DataPaths.Resolve();
-        File.WriteAllText(paths.Settings, $$"""{ "schemaVersion": 1, "port": {{FreePort()}} }""");
         var app = new App();
         app.InitializeComponent();
         Pump();
+        foreach (var lang in only == "panel" ? [] : new[] { "ja", "en" })
+        {
+            Strings.UseLanguage(lang);
+            if (only is null or "mixer")
+            {
+                MixerDeskShots(lang, outDir);
+            }
+
+            if (only is null or "status")
+            {
+                StatusShots(lang, outDir);
+            }
+        }
+
+        if (only is "mixer" or "status") // status = 状態の画面と、窓の収まり
+        {
+            Strings.UseLanguage("ja");
+            return;
+        }
+
+        File.WriteAllText(paths.Settings, $$"""{ "schemaVersion": 1, "port": {{FreePort()}} }"""); // 卓の写真が書いた設定を持ち越さない
         var fakes = new Fakes();
         var host = NewHost(fakes);
         try
         {
             WaitFor(() => host.AdbMissing); // 帯(adb が見つからない)が出た形を写す
+            foreach (var lang in new[] { "ja", "en" })
+            {
+                Strings.UseLanguage(lang);
+                EditorShots(host, lang, outDir, Path.GetDirectoryName(paths.Settings)!);
+            }
+
+            if (only == "panel")
+            {
+                return;
+            }
+
             foreach (var lang in new[] { "ja", "en" })
             {
                 Strings.UseLanguage(lang);
@@ -54,6 +86,8 @@ internal static partial class Program
             {
                 Strings.UseLanguage(lang);
                 P67Shots(host, lang, outDir);
+                DashShots(host, lang, outDir);
+                ExtShots(host, fakes, lang, outDir);
             }
 
             foreach (var lang in new[] { "ja", "en" })
@@ -195,7 +229,8 @@ internal static partial class Program
     private static void GlyphShot(string outDir)
     {
         var grid = new System.Windows.Controls.Primitives.UniformGrid { Columns = 7 };
-        foreach (var (name, glyph) in Glyphs.All())
+        var dash = typeof(DashKinds).GetFields().Where(f => f.IsLiteral).Select(f => (f.Name, (string)f.GetRawConstantValue()!));
+        foreach (var (name, glyph) in Glyphs.All().Concat(dash))
         {
             var sp = new StackPanel { Margin = new Thickness(6) };
             foreach (var font in new[] { "Segoe Fluent Icons", "Segoe MDL2 Assets" })
@@ -235,6 +270,13 @@ internal static partial class Program
         stage.UpdateLayout();
         Pump();
         stage.UpdateLayout();
+        if (height is null && Math.Ceiling(stage.DesiredSize.Height) != h)
+        {
+            h = Math.Ceiling(stage.DesiredSize.Height); // 幅で形の変わる所(ミキサーの棚)は、1 回並べた後に高さが決まる
+            stage.Arrange(new Rect(0, 0, width, h));
+            stage.UpdateLayout();
+        }
+
         var bmp = new RenderTargetBitmap((int)width, (int)h, 96, 96, PixelFormats.Pbgra32);
         bmp.Render(stage);
         var enc = new PngBitmapEncoder();

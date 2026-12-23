@@ -23,7 +23,7 @@ public sealed class LogRow(string time, string label, string result, bool ok, st
     public override string ToString() => $"{Time} {Label} {Result}";
 }
 
-/// <summary>入力を送らないアプリの 1 行。文字列をそのまま並べると、描き直しの後に同じ名前の行の「外す」が UI オートメーションから消える。</summary>
+/// <summary>入力を送らないアプリと、今動いているアプリの 1 行。文字列をそのまま並べると、描き直しの後に同じ名前の行の「外す」が UI オートメーションから消える。</summary>
 public sealed class BlockedRow(string exe)
 {
     public string Exe { get; } = exe;
@@ -74,7 +74,7 @@ public partial class SafetyView : UserControl
         PowerActionsCheck.IsChecked = s.AllowPowerActions;
         RemoteEnterCheck.IsChecked = s.AllowRemoteEnter;
         ClipboardReadCheck.IsChecked = s.AllowClipboardRead;
-        BlockedList.ItemsSource = s.BlockedApps.Select(x => new BlockedRow(x)).ToList();
+        FieldKit.Fill(BlockedList, s.BlockedApps.Select(x => new BlockedRow(x)).ToList(), r => r.Exe, BlockedBox);
         BlockedNone.Visibility = s.BlockedApps.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         ForegroundText.Text = Strings.Format("Safety_Foreground", host.ForegroundExe ?? Strings.Get("Safety_Unknown"));
         ShowLog(host.Runner.Recent);
@@ -83,8 +83,8 @@ public partial class SafetyView : UserControl
     /// <summary>実行の記録(新しい順)。時刻・ボタンのラベル・結果・出力の先頭。</summary>
     internal void ShowLog(IReadOnlyList<ExecRecord> records)
     {
-        LogList.ItemsSource = records.Select(r => new LogRow(r.At.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture),
-            r.Label.Length > 0 ? r.Label : Strings.Get("Btn_NoLabel"), PanelEditor.ResultText(r.Result, r.Detail), r.Result == "ok", r.OutputHead.Trim())).ToList();
+        FieldKit.Fill(LogList, records.Select(r => new LogRow(r.At.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture),
+            r.Label.Length > 0 ? r.Label : Strings.Get("Btn_NoLabel"), PanelEditor.ResultText(r.Result, r.Detail), r.Result == "ok", r.OutputHead.Trim())).ToList(), r => (r.ToString(), r.Output));
         LogNone.Visibility = records.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         LogClearButton.IsEnabled = records.Count > 0;
     }
@@ -125,9 +125,9 @@ public partial class SafetyView : UserControl
             return;
         }
 
-        await host.ApplySettingsAsync(host.Settings with { PanicHotkey = hotkey }).ConfigureAwait(true);
-        HotkeyText.Text = Strings.Get(host.HotKeyFailed ? "Hotkey_Failed" : "Set_Saved");
-        HotkeyText.Foreground = (Brush)FindResource(host.HotKeyFailed ? "WarningBrush" : "AccentBrush");
+        await host.ApplySettingsAsync(s => s with { PanicHotkey = hotkey }).ConfigureAwait(true);
+        HotkeyText.Text = Strings.Get(host.HotKeyFailed ? "Hotkey_Failed" : host.SaveFailed ? "Set_NotSaved" : "Set_Saved");
+        HotkeyText.Foreground = (Brush)FindResource(host.HotKeyFailed || host.SaveFailed ? "WarningBrush" : "AccentBrush");
     }
 
     // ----- 動作の種類 -----
@@ -164,7 +164,7 @@ public partial class SafetyView : UserControl
         Refresh(); // スイッチは設定の値で描く(オンは確かめの後)
         if (!on)
         {
-            _ = host.ApplySettingsAsync(Change(host.Settings));
+            _ = host.ApplySettingsAsync(Change);
             Refresh();
             return;
         }
@@ -179,7 +179,7 @@ public partial class SafetyView : UserControl
         };
         _ask(new Confirmation(glyph, Strings.Get(title), Strings.Get(body), Strings.Get("Allow_Ok"), input =>
             {
-                _ = host.ApplySettingsAsync(Change(host.Settings));
+                _ = host.ApplySettingsAsync(Change);
                 Refresh();
             }));
     }
@@ -210,7 +210,7 @@ public partial class SafetyView : UserControl
             return;
         }
 
-        _ = host.ApplySettingsAsync(host.Settings with { BlockedApps = [.. host.Settings.BlockedApps, exe] });
+        _ = host.ApplySettingsAsync(s => s with { BlockedApps = [.. s.BlockedApps, exe] });
         Refresh();
     }
 
@@ -218,7 +218,7 @@ public partial class SafetyView : UserControl
     {
         if (_host is { } host && sender is Button { Tag: string exe })
         {
-            _ = host.ApplySettingsAsync(host.Settings with { BlockedApps = host.Settings.BlockedApps.Where(x => x != exe).ToList() });
+            _ = host.ApplySettingsAsync(s => s with { BlockedApps = s.BlockedApps.Where(x => x != exe).ToList() });
             Refresh();
         }
     }
@@ -233,12 +233,16 @@ public partial class SafetyView : UserControl
             return;
         }
 
-        RunningList.ItemsSource = host.RunningExeNames().Except(host.Settings.BlockedApps, StringComparer.OrdinalIgnoreCase).ToList();
+        FieldKit.Fill(RunningList, host.RunningExeNames().Except(host.Settings.BlockedApps, StringComparer.OrdinalIgnoreCase).Select(x => new BlockedRow(x)).ToList(), r => r.Exe, RunningClose);
         RunningPanel.Visibility = Visibility.Visible;
         Motion.Appear(RunningPanel);
     }
 
-    private void OnHideRunning(object sender, RoutedEventArgs e) => RunningPanel.Visibility = Visibility.Collapsed;
+    private void OnHideRunning(object sender, RoutedEventArgs e)
+    {
+        FieldKit.LeaveFor(RunningPanel, RunningButton);
+        RunningPanel.Visibility = Visibility.Collapsed;
+    }
 
     private void OnPickRunning(object sender, RoutedEventArgs e)
     {

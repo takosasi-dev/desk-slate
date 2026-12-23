@@ -18,7 +18,6 @@
   <data name="State_Connected" xml:space="preserve"><value>Connected</value></data>
   <data name="State_Stopped" xml:space="preserve"><value>Device input is stopped</value></data>
   <data name="State_Problem" xml:space="preserve"><value>There is a problem</value></data>
-  <data name="Main_Device" xml:space="preserve"><value>Device:</value></data>
   <data name="Main_NoDevice" xml:space="preserve"><value>Not connected</value></data>
   <data name="Main_Disconnect" xml:space="preserve"><value>Disconnect</value></data>
   <data name="Problem_Port" xml:space="preserve"><value>Port {0} cannot be used. Change the port in Settings.</value></data>
@@ -52,7 +51,6 @@
   <data name="Pair_Done" xml:space="preserve"><value>Paired.</value></data>
   <data name="Pair_Denied" xml:space="preserve"><value>Not paired.</value></data>
   <data name="Pair_TimedOut" xml:space="preserve"><value>Timed out. Press "Add device" again.</value></data>
-  <data name="Settings_Header" xml:space="preserve"><value>Settings</value></data>
   <data name="Set_Port" xml:space="preserve"><value>Port</value></data>
   <data name="Set_Usb" xml:space="preserve"><value>Connect over USB (adb)</value></data>
   <data name="Set_Lan" xml:space="preserve"><value>Also connect over LAN</value></data>
@@ -76,7 +74,6 @@
   <data name="Tray_Connected" xml:space="preserve"><value>DeskSlate: Connected to {0}</value></data>
   <data name="Tray_Stopped" xml:space="preserve"><value>DeskSlate: Input stopped</value></data>
   <data name="Tray_Problem" xml:space="preserve"><value>DeskSlate: There is a problem</value></data>
-  <data name="Main_Route" xml:space="preserve"><value>Route:</value></data>
   <data name="Route_Usb" xml:space="preserve"><value>USB</value></data>
   <data name="Route_Lan" xml:space="preserve"><value>LAN</value></data>
   <data name="Devices_EmptyHint" xml:space="preserve"><value>Press "Add device" to pair a device connected over USB.</value></data>
@@ -87,21 +84,131 @@
   <data name="Nav_Panel" xml:space="preserve"><value>Panel</value></data>
   <data name="Nav_Safety" xml:space="preserve"><value>Safety</value></data>
   <data name="Nav_Settings" xml:space="preserve"><value>Settings</value></data>
-  <data name="Status_Sub" xml:space="preserve"><value>Connection, emergency stop, features shown on the device, and paired devices.</value></data>
-  <data name="Settings_Sub" xml:space="preserve"><value>How to connect, startup, and language.</value></data>
+  <data name="Status_Sub" xml:space="preserve"><value>Connection, emergency stop, recent actions, features shown on the device, and paired devices.</value></data>
+  <data name="Status_Rtt" xml:space="preserve"><value>Response {0} ms</value></data>
+  <data name="Status_Since" xml:space="preserve"><value>Connected for {0}</value></data>
+  <data name="Status_UnderMinute" xml:space="preserve"><value>under 1 min</value></data>
+  <data name="Status_Minutes" xml:space="preserve"><value>{0} min</value></data>
+  <data name="Status_Hours" xml:space="preserve"><value>{0} h {1} min</value></data>
+  <data name="Status_Last" xml:space="preserve"><value>Last connected: {0} ({1})</value></data>
+  <data name="Status_Next_Usb" xml:space="preserve"><value>Connecting over USB is off. Turn it on under Settings.</value></data>
+  <data name="Status_Next_Adb" xml:space="preserve"><value>adb was not found, so USB cannot connect. Install Android SDK Platform-Tools.</value></data>
+  <data name="Status_Next_Allow" xml:space="preserve"><value>On the device, tap Allow on the "Allow USB debugging?" message.</value></data>
+  <data name="Status_Next_Pair" xml:space="preserve"><value>Connect the device by USB, then press "Add device" below.</value></data>
+  <data name="Status_Next_Open" xml:space="preserve"><value>Open DeskSlate on the device to connect.</value></data>
+  <data name="Recent_Header" xml:space="preserve"><value>Recent actions</value></data>
+  <data name="Recent_None" xml:space="preserve"><value>Use the device, and the results appear here.</value></data>
+  <data name="Recent_Times" xml:space="preserve"><value>{0} times</value></data>
+  <data name="Recent_connected_usb" xml:space="preserve"><value>Connected over USB</value></data>
+  <data name="Recent_connected_lan" xml:space="preserve"><value>Connected over LAN</value></data>
+  <data name="Recent_disconnected" xml:space="preserve"><value>Disconnected</value></data>
+  <data name="Recent_panic_on" xml:space="preserve"><value>Input stopped</value></data>
+  <data name="Recent_panic_off" xml:space="preserve"><value>Input resumed</value></data>
+  <data name="Recent_master_volume" xml:space="preserve"><value>Master volume</value></data>
+  <data name="Recent_master_mute" xml:space="preserve"><value>Master mute</value></data>
+  <data name="Recent_master_unmute" xml:space="preserve"><value>Master unmute</value></data>
+  <data name="Recent_volume" xml:space="preserve"><value>Volume</value></data>
+  <data name="Recent_mute" xml:space="preserve"><value>Mute</value></data>
+  <data name="Recent_unmute" xml:space="preserve"><value>Unmute</value></data>
+  <data name="Recent_mic_mute" xml:space="preserve"><value>Mic mute</value></data>
+  <data name="Recent_mic_unmute" xml:space="preserve"><value>Mic unmute</value></data>
+  <data name="Recent_preset" xml:space="preserve"><value>Preset</value></data>
+  <data name="Recent_preset_undo" xml:space="preserve"><value>Undo preset</value></data>
+  <data name="Recent_preset_save" xml:space="preserve"><value>Save preset</value></data>
+  <data name="Recent_output" xml:space="preserve"><value>Playback device</value></data>
+  <data name="Recent_scan" xml:space="preserve"><value>Scan</value></data>
+  <data name="Recent_photo" xml:space="preserve"><value>Photo</value></data>
+  <data name="Recent_text" xml:space="preserve"><value>Text typed on the device</value></data>
+  <data name="Recent_clip_set" xml:space="preserve"><value>Put on the PC clipboard</value></data>
+  <data name="Recent_clip_get" xml:space="preserve"><value>Show the PC clipboard</value></data>
+  <data name="Recent_media" xml:space="preserve"><value>Playback control</value></data>
+  <data name="Recent_button_unknown" xml:space="preserve"><value>Button</value></data>
+  <data name="Recent_Why_disabled" xml:space="preserve"><value>Off on the PC</value></data>
+  <data name="Recent_Why_blocked_app" xml:space="preserve"><value>Not sent to this app</value></data>
+  <data name="Recent_Why_launch_failed" xml:space="preserve"><value>Could not start</value></data>
+  <data name="Recent_Why_unknown_key" xml:space="preserve"><value>Unknown key</value></data>
+  <data name="Recent_Why_not_typable" xml:space="preserve"><value>The text is empty or has characters that cannot be typed</value></data>
+  <data name="Recent_Why_not_typable_scan" xml:space="preserve"><value>Cannot be typed</value></data>
+  <data name="Recent_Why_too_long" xml:space="preserve"><value>Too long</value></data>
+  <data name="Recent_Why_too_large" xml:space="preserve"><value>Too large</value></data>
+  <data name="Recent_Why_busy_typed" xml:space="preserve"><value>Still typing the previous text</value></data>
+  <data name="Recent_Why_write_failed" xml:space="preserve"><value>Could not save</value></data>
+  <data name="Recent_Why_write_failed_typed" xml:space="preserve"><value>Could not write to the clipboard</value></data>
+  <data name="Recent_Why_write_failed_device" xml:space="preserve"><value>Could not switch the playback device</value></data>
+  <data name="Recent_Why_write_failed_button" xml:space="preserve"><value>Could not switch the playback device</value></data>
+  <data name="Recent_Why_write_failed_mic" xml:space="preserve"><value>Could not switch the microphone</value></data>
+  <data name="Recent_Why_not_found_device" xml:space="preserve"><value>Playback device not found</value></data>
+  <data name="Recent_Why_not_found_preset_undo" xml:space="preserve"><value>Could not undo (time ran out, or the earlier playback device is gone)</value></data>
+  <data name="Recent_Why_not_found_preset_save" xml:space="preserve"><value>No playback device, so nothing to save</value></data>
+  <data name="Recent_Why_not_found_clip_get" xml:space="preserve"><value>The PC clipboard has no text</value></data>
+  <data name="Recent_Why_full" xml:space="preserve"><value>Up to 8 presets</value></data>
+  <data name="Recent_Why_empty" xml:space="preserve"><value>The name is empty</value></data>
+  <data name="Recent_Why_cut_user" xml:space="preserve"><value>Disconnected on the PC</value></data>
+  <data name="Recent_Why_cut_unpaired" xml:space="preserve"><value>Unpaired on the PC</value></data>
+  <data name="Recent_Why_cut_settings" xml:space="preserve"><value>Connection settings were changed</value></data>
+  <data name="Recent_Why_cut_lost" xml:space="preserve"><value>The device closed, or it can no longer be reached</value></data>
+  <data name="Recent_Hint_panic" xml:space="preserve"><value>Press "Resume input" to accept input again.</value></data>
+  <data name="Recent_Hint_disabled" xml:space="preserve"><value>Turn it on under Features, or allow it on the Safety page.</value></data>
+  <data name="Recent_Hint_blocked_app" xml:space="preserve"><value>An app listed on the Safety page as never receiving input was in front.</value></data>
+  <data name="Recent_Hint_not_approved" xml:space="preserve"><value>Select this button on the Panel page and approve its script.</value></data>
+  <data name="Recent_Hint_unknown_button" xml:space="preserve"><value>The device updates its layout by itself. Press again.</value></data>
+  <data name="Recent_Hint_busy_button" xml:space="preserve"><value>Press again after the previous action ends.</value></data>
+  <data name="Recent_Hint_timeout" xml:space="preserve"><value>It ran past the time limit, so it was stopped.</value></data>
+  <data name="Recent_Hint_exit_code" xml:space="preserve"><value>See its output in the run history on the Safety page.</value></data>
+  <data name="Recent_Hint_button" xml:space="preserve"><value>Check this button's action on the Panel page.</value></data>
+  <data name="Recent_Hint_not_found_app" xml:space="preserve"><value>The app has closed or is not playing sound.</value></data>
+  <data name="Recent_Hint_full" xml:space="preserve"><value>Delete one on the Mixer page to save another.</value></data>
+  <data name="Settings_Sub" xml:space="preserve"><value>How to connect, startup, language, and backups of your settings.</value></data>
+  <data name="Set_Version" xml:space="preserve"><value>Version</value></data>
+  <data name="Backup_Header" xml:space="preserve"><value>Backups</value></data>
+  <data name="Backup_Note" xml:space="preserve"><value>DeskSlate backs up your settings by itself: when it starts (once a day, and after an update), and just before a restore or a panel import. It keeps the latest 10.</value></data>
+  <data name="Backup_None" xml:space="preserve"><value>No backups yet</value></data>
+  <data name="Backup_Counts" xml:space="preserve"><value>Pages {0}, buttons {1}, tiles {2}, monitors {3}, presets {4}</value></data>
+  <data name="Backup_Bad" xml:space="preserve"><value>Cannot be read</value></data>
+  <data name="Backup_Restore" xml:space="preserve"><value>Restore</value></data>
+  <data name="Backup_Title" xml:space="preserve"><value>Restore the backup from {0}?</value></data>
+  <data name="Backup_Body" xml:space="preserve"><value>Your layouts and preferences are replaced with the ones from that time. The current settings are backed up first, so you can press "Undo" after the restore.</value></data>
+  <data name="Backup_Back" xml:space="preserve"><value>Restored</value></data>
+  <data name="Backup_BackList" xml:space="preserve"><value>Panel, dashboard, monitors, mixer pins, hidden apps and presets, scanner, pad</value></data>
+  <data name="Backup_Kept" xml:space="preserve"><value>Kept</value></data>
+  <data name="Backup_KeptList" xml:space="preserve"><value>Emergency stop, settings on the Safety page, connection, features, quakes and sensors, photo folder, language, paired devices</value></data>
+  <data name="Backup_ScriptNote" xml:space="preserve"><value>All script approvals are removed. Approve them again on the Panel page before you use them. The "In use" mark of the volume preset is removed too, so volume changes are not saved until you apply a preset again.</value></data>
+  <data name="Backup_Ok" xml:space="preserve"><value>Restore</value></data>
+  <data name="Backup_Done" xml:space="preserve"><value>Restored the backup from {0}.</value></data>
+  <data name="Backup_Undone" xml:space="preserve"><value>Went back to the layouts from before the restore (script approvals stay removed).</value></data>
+  <data name="Backup_Unreadable" xml:space="preserve"><value>This backup cannot be read. Nothing was changed.</value></data>
+  <data name="Backup_NoUndo" xml:space="preserve"><value>The current settings could not be backed up first, so nothing was restored.</value></data>
   <data name="Set_HotkeyMoved" xml:space="preserve"><value>The emergency stop hotkey is on the Safety page.</value></data>
-  <data name="Panel_Sub" xml:space="preserve"><value>Build the buttons shown on the device. Only labels, colors, and symbols (or the app icon picture) are sent; what a button does and the exe location stay on this PC.</value></data>
+  <data name="Set_Address" xml:space="preserve"><value>Address of this PC</value></data>
+  <data name="Set_AddressNote" xml:space="preserve"><value>If the tablet cannot find the PC, enter this in "Enter the address manually" in the tablet's settings.</value></data>
+  <data name="Set_Hidden" xml:space="preserve"><value>Another app is using UDP port 47816, so the tablet cannot find this PC by itself. It still connects if you enter the address above on the tablet.</value></data>
+  <data name="Set_StartupFailed" xml:space="preserve"><value>Could not write the Windows registration, so nothing was changed.</value></data>
+  <data name="Set_NoAddress" xml:space="preserve"><value>Not connected to a network</value></data>
+  <data name="Set_PortNote" xml:space="preserve"><value>If you change it, a connected tablet drops once and reconnects by itself.</value></data>
+  <data name="Set_Folders" xml:space="preserve"><value>Open folder</value></data>
+  <data name="Set_DataFolder" xml:space="preserve"><value>Settings and backups</value></data>
+  <data name="Set_LogFolder" xml:space="preserve"><value>Logs</value></data>
+  <data name="Mon_Why_timeout" xml:space="preserve"><value>There was no answer within the time limit.</value></data>
+  <data name="Mon_Why_refused" xml:space="preserve"><value>The target refused the connection. Nothing seems to be listening on that port.</value></data>
+  <data name="Mon_Why_dns" xml:space="preserve"><value>The name could not be looked up. Check the host name and this PC's network.</value></data>
+  <data name="Mon_Why_tls" xml:space="preserve"><value>The certificate could not be verified.</value></data>
+  <data name="Mon_Why_unreachable" xml:space="preserve"><value>The target could not be reached.</value></data>
+  <data name="Mon_Why_missing" xml:space="preserve"><value>The file is not there. Check whether it has moved.</value></data>
+  <data name="Mon_Why_stale" xml:space="preserve"><value>The file has not been updated within the time you set.</value></data>
+  <data name="Mon_Why_status" xml:space="preserve"><value>The status code was outside 200–399.</value></data>
+  <data name="Mon_Why_bad_target" xml:space="preserve"><value>The target is not written correctly. Fix it with Edit.</value></data>
+  <data name="Mon_Why_error" xml:space="preserve"><value>The check could not be completed.</value></data>
+  <data name="Panel_Sub" xml:space="preserve"><value>Build the buttons shown on the device. Only labels, colors, and symbols (including app icons and small copies of your pictures) are sent; what a button does and the exe location stay on this PC.</value></data>
   <data name="Safety_Sub" xml:space="preserve"><value>Decide what the device is allowed to do on this PC.</value></data>
   <data name="Banner_Panic" xml:space="preserve"><value>Input from the device is stopped.</value></data>
   <data name="Banner_Resume" xml:space="preserve"><value>Resume</value></data>
   <data name="Banner_OpenSettings" xml:space="preserve"><value>Open settings</value></data>
   <data name="Banner_Unapproved" xml:space="preserve"><value>{0} script(s) need approval.</value></data>
-  <data name="Banner_OpenPanel" xml:space="preserve"><value>Open panel</value></data>
+  <data name="Banner_OpenPanel" xml:space="preserve"><value>Show button</value></data>
   <data name="Banner_Blocked" xml:space="preserve"><value>{0} is in front, so keys and mouse input are not sent.</value></data>
   <data name="Confirm_Cancel" xml:space="preserve"><value>Cancel</value></data>
   <data name="Confirm_Delete" xml:space="preserve"><value>Delete {0}?</value></data>
   <data name="Confirm_DeleteOk" xml:space="preserve"><value>Delete</value></data>
-  <data name="Confirm_DeletePageBody" xml:space="preserve"><value>Its {0} button(s) are deleted too, and the switching rules to this page are removed.</value></data>
   <data name="Panel_NoPages" xml:space="preserve"><value>No pages yet</value></data>
   <data name="Panel_NoPagesHint" xml:space="preserve"><value>Create a page and a button grid appears on the device.</value></data>
   <data name="Panel_AddPage" xml:space="preserve"><value>Add page</value></data>
@@ -110,15 +217,10 @@
   <data name="Panel_Page" xml:space="preserve"><value>Page</value></data>
   <data name="Panel_Rename" xml:space="preserve"><value>Rename</value></data>
   <data name="Panel_DeletePage" xml:space="preserve"><value>Delete</value></data>
-  <data name="Panel_GridHint" xml:space="preserve"><value>Click an empty cell to add a button. Drag a button to move it (it swaps with a button already there). Select one and press Delete to remove it.</value></data>
-  <data name="Panel_NoSelection" xml:space="preserve"><value>Select a button on the grid to edit its label, color, and action here.</value></data>
-  <data name="Panel_Selected" xml:space="preserve"><value>Selected button</value></data>
-  <data name="Panel_EmptyTip" xml:space="preserve"><value>Click to add a button</value></data>
   <data name="Panel_Overflow" xml:space="preserve"><value>{0} button(s) would fall outside. Move or delete them first.</value></data>
   <data name="Panel_Export" xml:space="preserve"><value>Export</value></data>
   <data name="Panel_Import" xml:space="preserve"><value>Import</value></data>
-  <data name="Panel_FileNote" xml:space="preserve"><value>Saves pages, buttons, actions, and switching rules as one JSON file. Importing replaces the current panel and marks every script as unapproved.</value></data>
-  <data name="File_Header" xml:space="preserve"><value>File</value></data>
+  <data name="Panel_FileNote" xml:space="preserve"><value>Saves pages, buttons, your pictures, actions, and switching rules as one JSON file. Importing replaces the current panel and marks every script as unapproved.</value></data>
   <data name="Field_Label" xml:space="preserve"><value>Label</value></data>
   <data name="Field_Color" xml:space="preserve"><value>Color</value></data>
   <data name="Field_Icon" xml:space="preserve"><value>Symbol</value></data>
@@ -127,7 +229,7 @@
   <data name="Field_Target" xml:space="preserve"><value>Target</value></data>
   <data name="Field_Browse" xml:space="preserve"><value>Browse</value></data>
   <data name="Field_Args" xml:space="preserve"><value>Arguments</value></data>
-  <data name="Field_ArgsNote" xml:space="preserve"><value>Separate with spaces. Wrap values containing spaces in "".</value></data>
+  <data name="Field_ArgsNote" xml:space="preserve"><value>Separate with spaces. Use "" around values with spaces.</value></data>
   <data name="Field_Media" xml:space="preserve"><value>Media key</value></data>
   <data name="Field_Path" xml:space="preserve"><value>Location</value></data>
   <data name="Kind_Off" xml:space="preserve"><value>This kind of action is turned off on the Safety page.</value></data>
@@ -135,6 +237,157 @@
   <data name="Kind_keys" xml:space="preserve"><value>Keys</value></data>
   <data name="Kind_media" xml:space="preserve"><value>Media</value></data>
   <data name="Kind_script" xml:space="preserve"><value>Script</value></data>
+  <!-- パネルの編集(動作の一覧・下絵・ページ・知らせ) -->
+  <data name="Act_openApp" xml:space="preserve"><value>Open app</value></data>
+  <data name="ActLine_openApp" xml:space="preserve"><value>Start a program, or bring it to the front</value></data>
+  <data name="ActYomi_openApp" xml:space="preserve"><value>launch run start program software game exe</value></data>
+  <data name="Act_openFile" xml:space="preserve"><value>Open file</value></data>
+  <data name="ActLine_openFile" xml:space="preserve"><value>Open in its usual app. Shortcuts too</value></data>
+  <data name="ActYomi_openFile" xml:space="preserve"><value>document shortcut lnk</value></data>
+  <data name="Act_openFolder" xml:space="preserve"><value>Open folder</value></data>
+  <data name="ActLine_openFolder" xml:space="preserve"><value>Show it in File Explorer</value></data>
+  <data name="ActYomi_openFolder" xml:space="preserve"><value>directory explorer</value></data>
+  <data name="Act_openUrl" xml:space="preserve"><value>Open web page</value></data>
+  <data name="ActLine_openUrl" xml:space="preserve"><value>Open an http or https address</value></data>
+  <data name="ActYomi_openUrl" xml:space="preserve"><value>url site link browser address</value></data>
+  <data name="Act_keys" xml:space="preserve"><value>Press keys</value></data>
+  <data name="ActLine_keys" xml:space="preserve"><value>A shortcut such as Ctrl+C, up to 4 in a row</value></data>
+  <data name="ActYomi_keys" xml:space="preserve"><value>shortcut hotkey keyboard combination</value></data>
+  <data name="Act_hold" xml:space="preserve"><value>Hold a key</value></data>
+  <data name="ActLine_hold" xml:space="preserve"><value>Held until you let go (push to talk)</value></data>
+  <data name="ActYomi_hold" xml:space="preserve"><value>push to talk ptt press keyboard</value></data>
+  <data name="Act_text" xml:space="preserve"><value>Type text</value></data>
+  <data name="ActLine_text" xml:space="preserve"><value>Types a set phrase into the app in front</value></data>
+  <data name="ActYomi_text" xml:space="preserve"><value>snippet phrase input string</value></data>
+  <data name="Act_mute" xml:space="preserve"><value>Mute</value></data>
+  <data name="ActLine_mute" xml:space="preserve"><value>Silence everything, or one app</value></data>
+  <data name="ActYomi_mute" xml:space="preserve"><value>silent sound volume off</value></data>
+  <data name="Act_volUp" xml:space="preserve"><value>Volume up</value></data>
+  <data name="ActLine_volUp" xml:space="preserve"><value>For everything, or one app</value></data>
+  <data name="ActYomi_volUp" xml:space="preserve"><value>louder sound raise</value></data>
+  <data name="Act_volDown" xml:space="preserve"><value>Volume down</value></data>
+  <data name="ActLine_volDown" xml:space="preserve"><value>For everything, or one app</value></data>
+  <data name="ActYomi_volDown" xml:space="preserve"><value>quieter sound lower</value></data>
+  <data name="Act_mic" xml:space="preserve"><value>Mute mic</value></data>
+  <data name="ActLine_mic" xml:space="preserve"><value>Turn the default microphone off and on</value></data>
+  <data name="ActYomi_mic" xml:space="preserve"><value>microphone silent recording</value></data>
+  <data name="Act_preset" xml:space="preserve"><value>Volume preset</value></data>
+  <data name="ActLine_preset" xml:space="preserve"><value>Apply a saved set of volumes</value></data>
+  <data name="ActYomi_preset" xml:space="preserve"><value>mixer set scene</value></data>
+  <data name="Act_playPause" xml:space="preserve"><value>Play/pause</value></data>
+  <data name="ActLine_playPause" xml:space="preserve"><value>Pause or resume the current track or video</value></data>
+  <data name="ActYomi_playPause" xml:space="preserve"><value>stop resume music video media</value></data>
+  <data name="Act_next" xml:space="preserve"><value>Next track</value></data>
+  <data name="ActLine_next" xml:space="preserve"><value>Go to the next track or video</value></data>
+  <data name="ActYomi_next" xml:space="preserve"><value>skip music media</value></data>
+  <data name="Act_prev" xml:space="preserve"><value>Previous track</value></data>
+  <data name="ActLine_prev" xml:space="preserve"><value>Go back to the previous track or video</value></data>
+  <data name="ActYomi_prev" xml:space="preserve"><value>back music media</value></data>
+  <data name="Act_page" xml:space="preserve"><value>Go to page</value></data>
+  <data name="ActLine_page" xml:space="preserve"><value>Switch the page shown on the tablet</value></data>
+  <data name="ActYomi_page" xml:space="preserve"><value>switch change move panel</value></data>
+  <data name="Act_tab" xml:space="preserve"><value>Open a tab</value></data>
+  <data name="ActLine_tab" xml:space="preserve"><value>Show the mixer, the dashboard and so on</value></data>
+  <data name="ActYomi_tab" xml:space="preserve"><value>mixer dashboard scan pad tablet</value></data>
+  <data name="Act_panic" xml:space="preserve"><value>Emergency stop</value></data>
+  <data name="ActLine_panic" xml:space="preserve"><value>Stop everything the tablet can do</value></data>
+  <data name="ActYomi_panic" xml:space="preserve"><value>panic halt safety block</value></data>
+  <data name="Act_script" xml:space="preserve"><value>Run script</value></data>
+  <data name="ActLine_script" xml:space="preserve"><value>.ps1 .bat .cmd .exe, only after you approve it</value></data>
+  <data name="ActYomi_script" xml:space="preserve"><value>batch powershell execute command</value></data>
+  <data name="Act_lock" xml:space="preserve"><value>Lock screen</value></data>
+  <data name="ActLine_lock" xml:space="preserve"><value>Lock this PC</value></data>
+  <data name="ActYomi_lock" xml:space="preserve"><value>away secure</value></data>
+  <data name="Act_sleep" xml:space="preserve"><value>Sleep</value></data>
+  <data name="ActLine_sleep" xml:space="preserve"><value>Put this PC to sleep</value></data>
+  <data name="ActYomi_sleep" xml:space="preserve"><value>suspend power standby</value></data>
+  <data name="Act_toggle" xml:space="preserve"><value>Toggle</value></data>
+  <data name="ActLine_toggle" xml:space="preserve"><value>Two actions, in turn on each press</value></data>
+  <data name="ActYomi_toggle" xml:space="preserve"><value>switch alternate on off</value></data>
+  <data name="Act_multi" xml:space="preserve"><value>Multi action</value></data>
+  <data name="ActLine_multi" xml:space="preserve"><value>Up to 8 actions in order with one press</value></data>
+  <data name="ActYomi_multi" xml:space="preserve"><value>sequence steps batch combine</value></data>
+  <data name="ActGroup_open" xml:space="preserve"><value>Open</value></data>
+  <data name="ActGroup_input" xml:space="preserve"><value>Keys and text</value></data>
+  <data name="ActGroup_audio" xml:space="preserve"><value>Sound and mic</value></data>
+  <data name="ActGroup_media" xml:space="preserve"><value>Playback</value></data>
+  <data name="ActGroup_screen" xml:space="preserve"><value>Screens and pages</value></data>
+  <data name="ActGroup_script" xml:space="preserve"><value>Script</value></data>
+  <data name="ActGroup_power" xml:space="preserve"><value>Power</value></data>
+  <data name="ActGroup_combo" xml:space="preserve"><value>Combine</value></data>
+  <data name="Live_SampleSong" xml:space="preserve"><value>Song title</value></data>
+  <data name="Look_Header" xml:space="preserve"><value>Look</value></data>
+  <data name="Look_Off" xml:space="preserve"><value>When off</value></data>
+  <data name="Look_Lit" xml:space="preserve"><value>When lit</value></data>
+  <data name="Cell_At" xml:space="preserve"><value>row {0}, column {1}</value></data>
+  <data name="Cell_Empty" xml:space="preserve"><value>Empty slot</value></data>
+  <data name="Cell_EmptyTip" xml:space="preserve"><value>Press to choose an action to put here</value></data>
+  <data name="Tip_Enter" xml:space="preserve"><value>To the fields</value></data>
+  <data name="Tip_Move" xml:space="preserve"><value>Move</value></data>
+  <data name="Tip_Arrows" xml:space="preserve"><value>Arrows</value></data>
+  <data name="Tip_CopyDrag" xml:space="preserve"><value>Place a copy</value></data>
+  <data name="Tip_Drag" xml:space="preserve"><value>Drag</value></data>
+  <data name="Tip_Copy" xml:space="preserve"><value>Copy</value></data>
+  <data name="Tip_Cut" xml:space="preserve"><value>Cut</value></data>
+  <data name="Tip_Paste" xml:space="preserve"><value>Paste</value></data>
+  <data name="Tip_Pages" xml:space="preserve"><value>Next page</value></data>
+  <data name="Btn_Copy" xml:space="preserve"><value>Duplicate</value></data>
+  <data name="Paste_Full" xml:space="preserve"><value>This page has no empty slot. Add a row or a column, or paste on another page</value></data>
+  <data name="Page_Blank" xml:space="preserve"><value>Blank page</value></data>
+  <data name="Page_More" xml:space="preserve"><value>Page options</value></data>
+  <data name="Page_CopyName" xml:space="preserve"><value>Copy of {0}</value></data>
+  <data name="Page_Deleted" xml:space="preserve"><value>Deleted "{0}"</value></data>
+  <data name="Page_AppsMore" xml:space="preserve"><value>{0} +{1}</value></data>
+  <data name="Page_Auto" xml:space="preserve"><value>Shown for: {0}</value></data>
+  <data name="Page_Settings" xml:space="preserve"><value>Page settings</value></data>
+  <data name="Field_PageName" xml:space="preserve"><value>Name</value></data>
+  <data name="Undo_Short" xml:space="preserve"><value>Undo</value></data>
+  <data name="Panel_AddShort" xml:space="preserve"><value>Page</value></data>
+  <data name="Panel_More" xml:space="preserve"><value>Export and import</value></data>
+  <data name="Slot_Title" xml:space="preserve"><value>Create here</value></data>
+  <data name="Slot_FromApp" xml:space="preserve"><value>Create from an open app</value></data>
+  <data name="Slot_FromAppNote" xml:space="preserve"><value>This makes a button that opens the app, or brings it to the front if it is running. Apps whose location cannot be read, such as those run as administrator, cannot be chosen</value></data>
+  <data name="Gallery_Header" xml:space="preserve"><value>Actions</value></data>
+  <data name="Gallery_Note" xml:space="preserve"><value>Choose one to put it in an empty slot, or drag it to the board</value></data>
+  <data name="Gallery_Filter" xml:space="preserve"><value>Find an action</value></data>
+  <data name="Gallery_None" xml:space="preserve"><value>Nothing matches "{0}"</value></data>
+  <data name="Gallery_Off" xml:space="preserve"><value>Off on this PC</value></data>
+  <data name="Field_Change" xml:space="preserve"><value>Change</value></data>
+  <data name="Label_Left" xml:space="preserve"><value>{0} left</value></data>
+  <data name="Label_Over" xml:space="preserve"><value>{0} too many</value></data>
+  <data name="Icon_Filter" xml:space="preserve"><value>Find a symbol</value></data>
+  <data name="Draft_NoteNew" xml:space="preserve"><value>This button is not saved yet. Fix the item shown in red to save everything. Until then, pressing it does nothing.</value></data>
+  <data name="Draft_Fix" xml:space="preserve"><value>Take me there</value></data>
+  <data name="Drop_Refused" xml:space="preserve"><value>Only files, folders and http or https addresses can be dropped here</value></data>
+  <data name="Rule_Moved" xml:space="preserve"><value>Moved the rule for {0} from "{1}"</value></data>
+  <data name="Rule_Orphan" xml:space="preserve"><value>Its page no longer exists</value></data>
+  <data name="Approve_Args" xml:space="preserve"><value>Arguments</value></data>
+  <data name="Approve_Stale" xml:space="preserve"><value>It changed while you were checking, so it was not approved. Please check it again</value></data>
+  <data name="Long_Header" xml:space="preserve"><value>When held down</value></data>
+  <data name="Long_None" xml:space="preserve"><value>Nothing</value></data>
+  <data name="Long_Action" xml:space="preserve"><value>Another action</value></data>
+  <data name="Long_Only" xml:space="preserve"><value>Long press only</value></data>
+  <data name="Long_OnlyNote" xml:space="preserve"><value>A short press does nothing. This prevents accidental presses.</value></data>
+  <data name="Long_Choices" xml:space="preserve"><value>Toggles and hold keys cannot be chosen here</value></data>
+  <data name="Long_Mark" xml:space="preserve"><value>Long press: {0}</value></data>
+  <data name="Btn_TryLong" xml:space="preserve"><value>Try long press</value></data>
+  <data name="Try_Short" xml:space="preserve"><value>Press: {0}</value></data>
+  <data name="Try_Long" xml:space="preserve"><value>Long press: {0}</value></data>
+  <data name="Picture_Choose" xml:space="preserve"><value>Choose picture…</value></data>
+  <data name="Picture_ChooseNote" xml:space="preserve"><value>Turns a png, jpg or similar picture into a small symbol. You can also drop one from File Explorer onto the key above or a button in the layout</value></data>
+  <data name="Picture_Remove" xml:space="preserve"><value>Remove</value></data>
+  <data name="Picture_Own" xml:space="preserve"><value>Your picture</value></data>
+  <data name="Picture_Reading" xml:space="preserve"><value>Reading the picture…</value></data>
+  <data name="Picture_Unreadable" xml:space="preserve"><value>The picture could not be read. Use a png, jpg or similar file up to 32 MB.</value></data>
+  <data name="Picture_NotSaved" xml:space="preserve"><value>The picture could not be saved</value></data>
+  <data name="Picture_Missing" xml:space="preserve"><value>The picture file is missing</value></data>
+  <data name="Drop_AsSymbol" xml:space="preserve"><value>Use as symbol</value></data>
+  <data name="Drop_AsButton" xml:space="preserve"><value>Make a button</value></data>
+  <data name="Import_Press" xml:space="preserve"><value>Press</value></data>
+  <data name="Import_Long" xml:space="preserve"><value>Long press</value></data>
+  <data name="Import_Lost" xml:space="preserve"><value>Removed</value></data>
+  <data name="Import_NoPictures" xml:space="preserve"><value>Imported, but {0} of your pictures could not be added, so those symbols are left out</value></data>
+  <!-- /パネルの編集 -->
   <data name="Open_app" xml:space="preserve"><value>App</value></data>
   <data name="Open_file" xml:space="preserve"><value>File</value></data>
   <data name="Open_folder" xml:space="preserve"><value>Folder</value></data>
@@ -176,7 +429,7 @@
   <data name="Keys_Armed" xml:space="preserve"><value>Press a key combination</value></data>
   <data name="Keys_RemoveLast" xml:space="preserve"><value>Remove last</value></data>
   <data name="Keys_Clear" xml:space="preserve"><value>Clear</value></data>
-  <data name="Keys_Note" xml:space="preserve"><value>One press sends these in order, top to bottom (up to 4).</value></data>
+  <data name="Keys_Note" xml:space="preserve"><value>One press sends these in order (up to 4).</value></data>
   <data name="Script_Approve" xml:space="preserve"><value>Approve</value></data>
   <data name="Script_Approved" xml:space="preserve"><value>Approved {0}</value></data>
   <data name="Script_Changed" xml:space="preserve"><value>The contents changed (approve it again).</value></data>
@@ -225,6 +478,7 @@
   <data name="Result_disabled" xml:space="preserve"><value>This kind of action is off</value></data>
   <data name="Result_unknown_button" xml:space="preserve"><value>Layout changed</value></data>
   <data name="Result_launch_failed" xml:space="preserve"><value>Could not start</value></data>
+  <data name="Result_long_press" xml:space="preserve"><value>Press and hold to run</value></data>
   <data name="Result_Other" xml:space="preserve"><value>Failed ({0})</value></data>
   <data name="Page_New" xml:space="preserve"><value>Page {0}</value></data>
   <data name="Rename_Title" xml:space="preserve"><value>Rename page</value></data>
@@ -239,9 +493,11 @@
   <data name="Approve_Note" xml:space="preserve"><value>Have you read its contents yourself? If the contents change after approval, it will not run.</value></data>
   <data name="Export_Done" xml:space="preserve"><value>Exported ({0})</value></data>
   <data name="Export_Failed" xml:space="preserve"><value>Could not export</value></data>
+  <data name="Export_Drafts" xml:space="preserve"><value>Buttons with a draft ({0}) were exported as they work now</value></data>
   <data name="Import_Failed" xml:space="preserve"><value>This file could not be read</value></data>
   <data name="Import_Title" xml:space="preserve"><value>Import panel</value></data>
-  <data name="Import_Body" xml:space="preserve"><value>The current panel ({0} page(s)) is replaced by the imported one ({1} page(s)). Every script action becomes unapproved.</value></data>
+  <data name="Import_Body" xml:space="preserve"><value>The current panel ({0} page(s), {1} button(s)) is replaced by the imported one ({2} page(s), {3} button(s)).
+Every script action becomes unapproved.</value></data>
   <data name="Import_Ok" xml:space="preserve"><value>Replace</value></data>
   <data name="Import_Done" xml:space="preserve"><value>Imported</value></data>
   <data name="Safety_ActionsHeader" xml:space="preserve"><value>Kinds of action</value></data>
@@ -271,16 +527,15 @@
   <data name="Nav_Mixer" xml:space="preserve"><value>Mixer</value></data>
   <data name="Nav_ScanPad" xml:space="preserve"><value>Scan and pad</value></data>
   <data name="Feature_OffNote" xml:space="preserve"><value>This feature is turned off on the Status page, so the device does not show it.</value></data>
-  <data name="Mixer_Sub" xml:space="preserve"><value>Choose the order of the rows on the device's mixer. Volumes are changed on the device.</value></data>
-  <data name="Mixer_Header" xml:space="preserve"><value>Current audio sessions</value></data>
-  <data name="Mixer_Pin" xml:space="preserve"><value>Pin to top</value></data>
+  <data name="Mixer_Sub" xml:space="preserve"><value>Change volumes and mute here too. The order matches the mixer on the device.</value></data>
+  <data name="Mixer_Pin" xml:space="preserve"><value>Pin to the front</value></data>
   <data name="Mixer_Hide" xml:space="preserve"><value>Hide</value></data>
   <data name="Mixer_NoDevice" xml:space="preserve"><value>No playback device</value></data>
   <data name="Mixer_NoDeviceNote" xml:space="preserve"><value>Choose an output device in the Windows sound settings and it will appear here.</value></data>
   <data name="Mixer_NoRows" xml:space="preserve"><value>No apps are playing sound</value></data>
-  <data name="Mixer_NotRunning" xml:space="preserve"><value>not running</value></data>
+  <data name="Mixer_NotRunning" xml:space="preserve"><value>Not running</value></data>
   <data name="Mixer_Muted" xml:space="preserve"><value>Muted</value></data>
-  <data name="Mixer_Limit" xml:space="preserve"><value>The device shows the first {0} rows.</value></data>
+  <data name="Mixer_Limit" xml:space="preserve"><value>The device shows the first {0} running apps.</value></data>
   <data name="Mixer_HiddenHeader" xml:space="preserve"><value>Hidden apps</value></data>
   <data name="Mixer_HiddenNone" xml:space="preserve"><value>No apps are hidden.</value></data>
   <data name="Mixer_Unhide" xml:space="preserve"><value>Show again</value></data>
@@ -289,7 +544,7 @@
   <data name="Mixer_PresetHeader" xml:space="preserve"><value>Volume presets</value></data>
   <data name="Mixer_PresetNote" xml:space="preserve"><value>When you change earphones or speakers, bring back the playback device and volumes together. You can also apply them from the tablet's mixer. The preset marked "In use" is saved automatically when you change a volume.</value></data>
   <data name="Mixer_PresetName" xml:space="preserve"><value>Name</value></data>
-  <data name="Mixer_PresetSave" xml:space="preserve"><value>Save current volumes</value></data>
+  <data name="Mixer_PresetSave" xml:space="preserve"><value>Save current volumes...</value></data>
   <data name="Mixer_PresetNoDevice" xml:space="preserve"><value>There is no playback device, so nothing can be saved.</value></data>
   <data name="Mixer_PresetFull" xml:space="preserve"><value>You can keep up to {0} presets. Delete one you no longer need.</value></data>
   <data name="Mixer_PresetNone" xml:space="preserve"><value>No presets saved yet. Give the current playback device and volumes a name to save them.</value></data>
@@ -297,9 +552,9 @@
   <data name="Mixer_PresetDeviceUnknown" xml:space="preserve"><value>Unnamed device</value></data>
   <data name="Mixer_QuickLabel" xml:space="preserve"><value>Apply a preset</value></data>
   <data name="Mixer_PresetApply" xml:space="preserve"><value>Apply</value></data>
-  <data name="Mixer_PresetOverwrite" xml:space="preserve"><value>Overwrite</value></data>
+  <data name="Mixer_PresetOverwrite" xml:space="preserve"><value>Overwrite with current volumes</value></data>
   <data name="Mixer_PresetCurrent" xml:space="preserve"><value>In use</value></data>
-  <data name="Mixer_PresetOverwritten" xml:space="preserve"><value>Overwritten with the current volumes</value></data>
+  <data name="Mixer_PresetOverwritten" xml:space="preserve"><value>Overwritten</value></data>
   <data name="Mixer_PresetRename" xml:space="preserve"><value>Rename</value></data>
   <data name="Mixer_PresetDelete" xml:space="preserve"><value>Delete</value></data>
   <data name="Mixer_PresetRenameLabel" xml:space="preserve"><value>New name</value></data>
@@ -315,6 +570,24 @@
   <data name="Mixer_UndoGone" xml:space="preserve"><value>Could not undo (more than 60 seconds passed, or the earlier playback device is gone)</value></data>
   <data name="Mixer_AutoPreset" xml:space="preserve"><value>When the playback device changes, apply that device's preset automatically</value></data>
   <data name="Mixer_AutoPresetNote" xml:space="preserve"><value>When Windows switches the default playback device (for example when you plug in or unplug earphones), the preset for that device is applied (if there are several, the one you used last on that device). While this is on, DeskSlate checks the playback device every second even without the tablet. For 60 seconds after it applies one, Undo takes you back.</value></data>
+  <data name="Mixer_Master" xml:space="preserve"><value>Master</value></data>
+  <data name="Mixer_Mic" xml:space="preserve"><value>Microphone</value></data>
+  <data name="Mixer_MicOn" xml:space="preserve"><value>On</value></data>
+  <data name="Mixer_Mute" xml:space="preserve"><value>Mute</value></data>
+  <data name="Mixer_Unpin" xml:space="preserve"><value>Unpin</value></data>
+  <data name="Mixer_Pinned" xml:space="preserve"><value>Pinned to the front</value></data>
+  <data name="Mixer_Quiet" xml:space="preserve"><value>no sound now</value></data>
+  <data name="Mixer_VolumeOf" xml:space="preserve"><value>{0} volume</value></data>
+  <data name="Mixer_MuteOf" xml:space="preserve"><value>Mute {0}</value></data>
+  <data name="Mixer_MoreOf" xml:space="preserve"><value>More actions for {0}</value></data>
+  <data name="Mixer_Output" xml:space="preserve"><value>Output</value></data>
+  <data name="Mixer_SaveDo" xml:space="preserve"><value>Save</value></data>
+  <data name="Mixer_Saved" xml:space="preserve"><value>Saved "{0}"</value></data>
+  <data name="Mixer_Deleted" xml:space="preserve"><value>Deleted "{0}"</value></data>
+  <data name="Mixer_PutBack" xml:space="preserve"><value>Restored</value></data>
+  <data name="Mixer_PutBackOf" xml:space="preserve"><value>Undo the change to "{0}"</value></data>
+  <data name="Mixer_ApplyOf" xml:space="preserve"><value>Apply "{0}"</value></data>
+  <data name="Mixer_UnhideOf" xml:space="preserve"><value>Show {0} again</value></data>
   <data name="ScanPad_Sub" xml:space="preserve"><value>How barcodes and photos from the device are received, and how the pad moves.</value></data>
   <data name="Scan_Header" xml:space="preserve"><value>Scanning</value></data>
   <data name="Scan_GroupBarcode" xml:space="preserve"><value>Barcodes</value></data>
@@ -330,7 +603,7 @@
   <data name="Scan_IntervalInvalid" xml:space="preserve"><value>Enter a number from 0 to 50.</value></data>
   <data name="Scan_GroupPhoto" xml:space="preserve"><value>Photos</value></data>
   <data name="Scan_PhotoDir" xml:space="preserve"><value>Save photos to</value></data>
-  <data name="Scan_PhotoDirEmpty" xml:space="preserve"><value>When empty, photos are saved to Pictures\DeskSlate.</value></data>
+  <data name="Scan_PhotoDirEmpty" xml:space="preserve"><value>When empty, photos go to the DeskSlate folder in Pictures.</value></data>
   <data name="Scan_PhotoDirInvalid" xml:space="preserve"><value>Enter a full folder path that starts with a drive (for example D:\Photos).</value></data>
   <data name="Scan_Browse" xml:space="preserve"><value>Browse</value></data>
   <data name="Scan_PhotoClipboard" xml:space="preserve"><value>Also put photos on the clipboard</value></data>
@@ -340,6 +613,7 @@
   <data name="Notify_Panic" xml:space="preserve"><value>Stopped operations from the device (press {0} to resume)</value></data>
   <data name="Notify_NotApproved" xml:space="preserve"><value>&quot;{0}&quot; needs approval</value></data>
   <data name="Notify_PhotoSaved" xml:space="preserve"><value>Photo saved ({0})</value></data>
+  <data name="Notify_Trouble" xml:space="preserve"><value>Something went wrong in the window. The tablet keeps working. If the window looks wrong, choose Exit in the tray menu and open DeskSlate again</value></data>
   <data name="Nav_Dashboard" xml:space="preserve"><value>Dashboard</value></data>
   <data name="Nav_Monitor" xml:space="preserve"><value>Monitors</value></data>
   <data name="Footer_Dash" xml:space="preserve"><value> - Sensors: {0} - Earthquakes: {1}</value></data>
@@ -354,19 +628,13 @@
   <data name="Notify_MonitorOk" xml:space="preserve"><value>{0} is back up</value></data>
   <data name="Dash_Sub" xml:space="preserve"><value>Pages and tiles for the tablet's dashboard, temperature readings, and earthquake information</value></data>
   <data name="Dash_NoPagesHint" xml:space="preserve"><value>Create a page and add tiles to show them on the tablet's dashboard.</value></data>
-  <data name="Dash_TilesHeader" xml:space="preserve"><value>Tiles</value></data>
-  <data name="Dash_TilesNote" xml:space="preserve"><value>The tablet shows tiles from top to bottom, wrapping to its width. Drag the handle on the left to reorder.</value></data>
-  <data name="Dash_DragTip" xml:space="preserve"><value>Drag to reorder</value></data>
   <data name="Dash_MoveUp" xml:space="preserve"><value>Move up</value></data>
   <data name="Dash_MoveDown" xml:space="preserve"><value>Move down</value></data>
-  <data name="Dash_Edit" xml:space="preserve"><value>Edit</value></data>
   <data name="Dash_Remove" xml:space="preserve"><value>Remove</value></data>
-  <data name="Dash_NoTiles" xml:space="preserve"><value>This page has no tiles. Add one with "Add tile" below.</value></data>
+  <data name="Dash_NoTiles" xml:space="preserve"><value>No tiles yet. Press a kind in the list to place it here.</value></data>
   <data name="Dash_AddHeader" xml:space="preserve"><value>Add tile</value></data>
-  <data name="Dash_EditHeader" xml:space="preserve"><value>Edit tile</value></data>
-  <data name="Dash_Kind" xml:space="preserve"><value>Kind</value></data>
+  <data name="Dash_EditHeader" xml:space="preserve"><value>Selected tile</value></data>
   <data name="Dash_Title" xml:space="preserve"><value>Title</value></data>
-  <data name="Dash_TitleNote" xml:space="preserve"><value>Leave empty to use the name of the kind.</value></data>
   <data name="Dash_Drive" xml:space="preserve"><value>Drive</value></data>
   <data name="Dash_DriveNote" xml:space="preserve"><value>For example C:</value></data>
   <data name="Dash_DriveInvalid" xml:space="preserve"><value>Enter a drive letter such as C:.</value></data>
@@ -376,16 +644,38 @@
   <data name="Dash_Monitor" xml:space="preserve"><value>Monitor</value></data>
   <data name="Dash_MonitorPick" xml:space="preserve"><value>Choose a monitor.</value></data>
   <data name="Dash_MonitorNone" xml:space="preserve"><value>Add a target on the Monitors screen first.</value></data>
-  <data name="Dash_MonitorMissing" xml:space="preserve"><value>(monitor not found)</value></data>
   <data name="Dash_WarnAt" xml:space="preserve"><value>Warn at</value></data>
   <data name="Dash_WarnRange" xml:space="preserve"><value>20 to 120 (default 85)</value></data>
   <data name="Dash_WarnInvalid" xml:space="preserve"><value>Enter a number from 20 to 120.</value></data>
-  <data name="Dash_WarnDetail" xml:space="preserve"><value>Warn at {0} ℃</value></data>
-  <data name="Dash_QuakeSourceShort" xml:space="preserve"><value>Source: P2P Quake</value></data>
   <data name="Dash_DiskTitle" xml:space="preserve"><value>Disk {0}</value></data>
   <data name="Dash_FanTitle" xml:space="preserve"><value>Fan {0}</value></data>
   <data name="Dash_AddTile" xml:space="preserve"><value>Add tile</value></data>
-  <data name="Dash_SaveTile" xml:space="preserve"><value>Save</value></data>
+  <data name="Dash_TabPages" xml:space="preserve"><value>Pages and tiles</value></data>
+  <data name="Dash_TabExt" xml:space="preserve"><value>External tiles</value></data>
+  <data name="Dash_Board" xml:space="preserve"><value>On the tablet</value></data>
+  <data name="Dash_BoardHint" xml:space="preserve"><value>Drag to reorder. With the keyboard: arrows select, Ctrl+arrows move, Enter goes to the fields, Delete removes.</value></data>
+  <data name="Dash_Fold" xml:space="preserve"><value>On the tablet, tiles below the dashed line are reached by scrolling.</value></data>
+  <data name="Dash_Checking" xml:space="preserve"><value>Checking</value></data>
+  <data name="Dash_State_warn" xml:space="preserve"><value>Warning</value></data>
+  <data name="Dash_State_bad" xml:space="preserve"><value>Alert</value></data>
+  <data name="Dash_TitleDefault" xml:space="preserve"><value>Leave empty to use "{0}".</value></data>
+  <data name="Dash_Ext" xml:space="preserve"><value>File and tile</value></data>
+  <data name="Dash_NoExt" xml:space="preserve"><value>There are no external tiles to choose from yet.</value></data>
+  <data name="Dash_ExtUsed" xml:space="preserve"><value>All external tiles are already on this page.</value></data>
+  <data name="Dash_GoExt" xml:space="preserve"><value>Open External tiles</value></data>
+  <data name="Dash_GoMonitors" xml:space="preserve"><value>Open Monitors</value></data>
+  <data name="Dash_Size" xml:space="preserve"><value>Size</value></data>
+  <data name="Dash_Size_auto" xml:space="preserve"><value>Auto</value></data>
+  <data name="Dash_Size_small" xml:space="preserve"><value>Small</value></data>
+  <data name="Dash_Size_wide" xml:space="preserve"><value>Wide</value></data>
+  <data name="Dash_Size_large" xml:space="preserve"><value>Large</value></data>
+  <data name="Dash_Earlier" xml:space="preserve"><value>Earlier</value></data>
+  <data name="Dash_Later" xml:space="preserve"><value>Later</value></data>
+  <data name="Dash_Off_sensor" xml:space="preserve"><value>Sensor readings are off</value></data>
+  <data name="Dash_Off_quake" xml:space="preserve"><value>"Show earthquakes" is off</value></data>
+  <data name="Dash_Off_media" xml:space="preserve"><value>Now playing is off</value></data>
+  <data name="Dash_Off_ext" xml:space="preserve"><value>External tiles are off</value></data>
+  <data name="Dash_Off_monitor" xml:space="preserve"><value>No monitors yet</value></data>
   <data name="DashErr_too_many_pages" xml:space="preserve"><value>Up to {0} pages.</value></data>
   <data name="DashErr_too_many_tiles" xml:space="preserve"><value>Up to {1} tiles per page.</value></data>
   <data name="DashErr_unknown_kind" xml:space="preserve"><value>Tiles of an unknown kind cannot be added.</value></data>
@@ -447,7 +737,11 @@
   <data name="Mon_Add" xml:space="preserve"><value>Add</value></data>
   <data name="Mon_Edit" xml:space="preserve"><value>Edit</value></data>
   <data name="Mon_Delete" xml:space="preserve"><value>Delete</value></data>
-  <data name="Mon_DeleteBody" xml:space="preserve"><value>The {0} tiles that show this monitor are deleted too.</value></data>
+  <data name="Mon_DeleteBody" xml:space="preserve"><value>This target is used in these places.</value></data>
+  <data name="Mon_UsedTiles" xml:space="preserve"><value>Tiles</value></data>
+  <data name="Mon_UsedTilesNote" xml:space="preserve"><value>{0} (deleted together with the target)</value></data>
+  <data name="Mon_UsedButtons" xml:space="preserve"><value>Buttons</value></data>
+  <data name="Mon_UsedButtonsNote" xml:space="preserve"><value>{0} (kept, but the value turns into “—”)</value></data>
   <data name="Mon_RecentHeader" xml:space="preserve"><value>Last 60 checks of the selected target</value></data>
   <data name="Mon_RecentPick" xml:space="preserve"><value>Select a target in the table to see its results here.</value></data>
   <data name="Mon_RecentNone" xml:space="preserve"><value>No results yet.</value></data>
@@ -503,6 +797,29 @@
   <data name="Icon_text" xml:space="preserve"><value>Text</value></data>
   <data name="Icon_toggle" xml:space="preserve"><value>Toggle</value></data>
   <data name="Icon_layers" xml:space="preserve"><value>Layers</value></data>
+  <data name="Icon_monitor" xml:space="preserve"><value>Monitor</value></data>
+  <data name="Icon_headphones" xml:space="preserve"><value>Headphones</value></data>
+  <data name="Icon_chat" xml:space="preserve"><value>Chat</value></data>
+  <data name="Icon_mail" xml:space="preserve"><value>Mail</value></data>
+  <data name="Icon_calendar" xml:space="preserve"><value>Calendar</value></data>
+  <data name="Icon_clock" xml:space="preserve"><value>Clock</value></data>
+  <data name="Icon_search" xml:space="preserve"><value>Search</value></data>
+  <data name="Icon_copy" xml:space="preserve"><value>Copy</value></data>
+  <data name="Icon_paste" xml:space="preserve"><value>Paste</value></data>
+  <data name="Icon_save" xml:space="preserve"><value>Save</value></data>
+  <data name="Icon_undo" xml:space="preserve"><value>Undo</value></data>
+  <data name="Icon_refresh" xml:space="preserve"><value>Refresh</value></data>
+  <data name="Icon_trash" xml:space="preserve"><value>Trash</value></data>
+  <data name="Icon_settings" xml:space="preserve"><value>Settings</value></data>
+  <data name="Icon_game" xml:space="preserve"><value>Game</value></data>
+  <data name="Icon_record" xml:space="preserve"><value>Record</value></data>
+  <data name="Icon_image" xml:space="preserve"><value>Picture</value></data>
+  <data name="Icon_music" xml:space="preserve"><value>Music</value></data>
+  <data name="Icon_bell" xml:space="preserve"><value>Bell</value></data>
+  <data name="Icon_bulb" xml:space="preserve"><value>Light bulb</value></data>
+  <data name="Icon_sun" xml:space="preserve"><value>Brightness</value></data>
+  <data name="Icon_heart" xml:space="preserve"><value>Heart</value></data>
+  <data name="Icon_bolt" xml:space="preserve"><value>Bolt</value></data>
   <data name="Err_text_too_many_keys" xml:space="preserve"><value>Up to 20 line breaks and tabs in total.</value></data>
   <data name="Banner_PanicBroken" xml:space="preserve"><value>The settings file could not be read, so DeskSlate started with default settings and with operations from the tablet stopped (the original file is settings.broken-&lt;date&gt;.json).</value></data>
   <data name="Err_text_too_long" xml:space="preserve"><value>Up to 1000 characters.</value></data>
@@ -536,6 +853,7 @@
   <data name="Multi_Delay" xml:space="preserve"><value>Wait after this step (0-5000 ms)</value></data>
   <data name="Field_Page" xml:space="preserve"><value>Page to show</value></data>
   <data name="Page_Note" xml:space="preserve"><value>Switches the device's panel to this page (even when auto-switch is off). Nothing runs on the PC.</value></data>
+  <data name="Page_Same" xml:space="preserve"><value>This is the page the button is already on, so pressing it does nothing</value></data>
   <data name="Field_AudioTarget" xml:space="preserve"><value>Target</value></data>
   <data name="Audio_master" xml:space="preserve"><value>Master volume</value></data>
   <data name="Audio_mic" xml:space="preserve"><value>Microphone</value></data>
@@ -569,6 +887,8 @@
   <data name="Keys_HoldNote" xml:space="preserve"><value>Keeps this key down while the device button is held (for example, Discord push to talk). Only one key can be recorded.</value></data>
   <data name="Err_hold_steps" xml:space="preserve"><value>Hold while pressed needs exactly one key.</value></data>
   <data name="Err_hold_nested" xml:space="preserve"><value>A hold-while-pressed key cannot go inside a toggle or a multi-action.</value></data>
+  <data name="Err_long_hold" xml:space="preserve"><value>One button cannot use both a hold-while-pressed key and a long-press action.</value></data>
+  <data name="Err_long_toggle" xml:space="preserve"><value>A toggle cannot be the long-press action.</value></data>
   <data name="Panel_FromTemplate" xml:space="preserve"><value>Add from template</value></data>
   <data name="Template_discord" xml:space="preserve"><value>Discord</value></data>
   <data name="Tpl_PushToTalk" xml:space="preserve"><value>Push to talk</value></data>
@@ -585,11 +905,13 @@
   <data name="Live_RunningExe" xml:space="preserve"><value>Exe name (e.g. discord.exe)</value></data>
   <data name="Live_RunningEmpty" xml:space="preserve"><value>Type an exe name or pick an app that has a window.</value></data>
   <data name="Live_RunningPickNote" xml:space="preserve"><value>Press one to light the button while that app is running.</value></data>
+  <data name="Live_MonitorGone" xml:space="preserve"><value>This monitor no longer exists. Pick another one, or choose None.</value></data>
   <data name="Open_FromApp" xml:space="preserve"><value>Make from an app</value></data>
   <data name="Open_FromAppNote" xml:space="preserve"><value>Press one to fill in the location, the label (when empty), the app icon and "Bring to front if running". Apps whose location cannot be read (such as ones running as administrator) cannot be picked.</value></data>
   <data name="Open_NoPath" xml:space="preserve"><value>Location unreadable</value></data>
   <data name="Open_FocusIfRunning" xml:space="preserve"><value>Bring to front if running</value></data>
   <data name="Open_FocusNote" xml:space="preserve"><value>If a window of the same exe exists, brings that window to the front instead of starting it again (no keys are sent).</value></data>
+  <data name="Open_ScriptNote" xml:space="preserve"><value>For a script, the "Run script" action is safer: it stops working if the file changes.</value></data>
   <data name="Icon_exe" xml:space="preserve"><value>App icon</value></data>
   <data name="Err_exe_icon" xml:space="preserve"><value>The app icon can only be used when the action opens an app. Pick another icon.</value></data>
   <data name="Safety_RemoteHeader" xml:space="preserve"><value>Text typed on the device</value></data>
@@ -600,7 +922,70 @@
   <data name="Allow_EnterBody" xml:space="preserve"><value>Line breaks and Enter in text typed on the device will be pressed on this PC. Depending on the app in front, this is as strong as running commands on the PC from the device. Turn it on?</value></data>
   <data name="Allow_ClipboardBody" xml:space="preserve"><value>When "Show the PC clipboard" is pressed on the device, text copied on this PC (passwords too) is sent to the device and shown there. Turn it on?</value></data>
   <data name="Features_NowPlaying" xml:space="preserve"><value>Show now playing on the device</value></data>
-  <data name="Features_NowPlayingNote" xml:space="preserve"><value>Sends the song title, artist and cover art to the device (panel band, button values, dashboard tile). Nothing is sent while off.</value></data>
+  <data name="Features_NowPlayingNote" xml:space="preserve"><value>Sends the song title, artist and cover art to the device (dock below the panel, button values, dashboard tile). Nothing is sent while off.</value></data>
   <data name="Tile_media" xml:space="preserve"><value>Now playing</value></data>
   <data name="KindNote_media" xml:space="preserve"><value>Shows the title and artist as text. Not shown while "Show now playing on the device" is off.</value></data>
+  <data name="Tile_ext" xml:space="preserve"><value>External</value></data>
+  <data name="KindNote_ext" xml:space="preserve"><value>Shows values from a file your own tool writes.</value></data>
+  <data name="KindLine_clock" xml:space="preserve"><value>Time and date</value></data>
+  <data name="KindLine_cpu" xml:space="preserve"><value>Usage</value></data>
+  <data name="KindLine_memory" xml:space="preserve"><value>Share and amount in use</value></data>
+  <data name="KindLine_disk" xml:space="preserve"><value>Free share and amount</value></data>
+  <data name="KindLine_net" xml:space="preserve"><value>Upload and download speed</value></data>
+  <data name="KindLine_battery" xml:space="preserve"><value>Level and charging state</value></data>
+  <data name="KindLine_gpu" xml:space="preserve"><value>Usage</value></data>
+  <data name="KindLine_cpuTemp" xml:space="preserve"><value>CPU temperature</value></data>
+  <data name="KindLine_gpuTemp" xml:space="preserve"><value>GPU temperature</value></data>
+  <data name="KindLine_fan" xml:space="preserve"><value>Revolutions per minute</value></data>
+  <data name="KindLine_monitor" xml:space="preserve"><value>State of a monitored target</value></data>
+  <data name="KindLine_quakeList" xml:space="preserve"><value>The latest 5 reports</value></data>
+  <data name="KindLine_quakeBanner" xml:space="preserve"><value>Appears only on a warning</value></data>
+  <data name="KindLine_media" xml:space="preserve"><value>Title and artist</value></data>
+  <data name="KindLine_ext" xml:space="preserve"><value>Values from your own tools</value></data>
+  <data name="Problem_Save" xml:space="preserve"><value>Settings could not be saved. Retrying automatically. If you exit now, your changes are lost.</value></data>
+  <data name="Set_NotSaved" xml:space="preserve"><value>Not saved yet. Retrying automatically.</value></data>
+  <data name="Confirm_Unpair" xml:space="preserve"><value>Unpair {0}?</value></data>
+  <data name="Confirm_UnpairBody" xml:space="preserve"><value>This device can no longer control the PC. To use it again, connect it over USB and pair it again.</value></data>
+  <data name="Start_Failed" xml:space="preserve"><value>DeskSlate could not start because its settings files cannot be read. Check whether another app (backup or sync) is using them, then start it again. Location: %APPDATA%\DeskSlate</value></data>
+  <data name="Panel_Undo" xml:space="preserve"><value>Undo (Ctrl+Z)</value></data>
+  <data name="Panel_Redo" xml:space="preserve"><value>Redo (Ctrl+Y)</value></data>
+  <data name="Draft_Note" xml:space="preserve"><value>Some changes are not saved yet. Fix the item shown in red to save them all. Until then, the button on the device stays as last saved.</value></data>
+  <data name="Draft_Discard" xml:space="preserve"><value>Discard draft</value></data>
+  <data name="Draft_Mark" xml:space="preserve"><value>draft</value></data>
+  <data name="Kind_unknown" xml:space="preserve"><value>Unreadable action</value></data>
+  <data name="Unknown_Note" xml:space="preserve"><value>This version of DeskSlate cannot read this action. Its contents are kept as they are, and pressing it does nothing. Choosing a type replaces it.</value></data>
+  <data name="Ext_Sub" xml:space="preserve"><value>Turns files (.json) that your own tools put in a folder into dashboard tiles. DeskSlate only reads them; it never changes or runs them.</value></data>
+  <data name="Ext_Switch" xml:space="preserve"><value>Use external tiles</value></data>
+  <data name="Ext_SwitchNote" xml:space="preserve"><value>While off, the folder is not read, and tiles already placed show "External tiles are off".</value></data>
+  <data name="Ext_OpenFolder" xml:space="preserve"><value>Open folder</value></data>
+  <data name="Ext_OpenGuide" xml:space="preserve"><value>Open the guide</value></data>
+  <data name="Ext_FolderNotOpened" xml:space="preserve"><value>The folder could not be opened.</value></data>
+  <data name="Ext_FolderNotMade" xml:space="preserve"><value>The folder could not be opened. If it does not exist yet, turning on "Use external tiles" creates it.</value></data>
+  <data name="Ext_GuideNotOpened" xml:space="preserve"><value>The guide (docs\ext-tiles.md) could not be opened.</value></data>
+  <data name="Ext_FolderFailed" xml:space="preserve"><value>The folder cannot be read. Check that it is not a link to another place and that you can open it.</value></data>
+  <data name="Ext_Header" xml:space="preserve"><value>Files in the folder</value></data>
+  <data name="Ext_ColName" xml:space="preserve"><value>Name</value></data>
+  <data name="Ext_ColTitle" xml:space="preserve"><value>Title</value></data>
+  <data name="Ext_ColRead" xml:space="preserve"><value>Last read</value></data>
+  <data name="Ext_ColLeft" xml:space="preserve"><value>Expires in</value></data>
+  <data name="Ext_ColTiles" xml:space="preserve"><value>Tiles</value></data>
+  <data name="Ext_ColResult" xml:space="preserve"><value>Result</value></data>
+  <data name="Ext_LeftHours" xml:space="preserve"><value>{0} h {1} min</value></data>
+  <data name="Ext_LeftMinutes" xml:space="preserve"><value>{0} min {1} s</value></data>
+  <data name="Ext_LeftSeconds" xml:space="preserve"><value>{0} s</value></data>
+  <data name="Ext_None" xml:space="preserve"><value>Nothing here yet. Try putting the example from "Open the guide" in this folder.</value></data>
+  <data name="Ext_Off" xml:space="preserve"><value>The folder is not read while external tiles are off.</value></data>
+  <data name="Ext_Unlisted" xml:space="preserve"><value>{0} more files are not read because there are too many.</value></data>
+  <data name="Ext_UsingPrevious" xml:space="preserve"><value>Showing the last good contents</value></data>
+  <data name="Ext_Result_ok" xml:space="preserve"><value>OK</value></data>
+  <data name="Ext_Result_too_large" xml:space="preserve"><value>Too large (up to 64 KiB)</value></data>
+  <data name="Ext_Result_bad_json" xml:space="preserve"><value>Not readable as JSON</value></data>
+  <data name="Ext_Result_bad_schema" xml:space="preserve"><value>schema is not 1</value></data>
+  <data name="Ext_Result_bad_time" xml:space="preserve"><value>updatedAt is unreadable or in the future</value></data>
+  <data name="Ext_Result_bad_field" xml:space="preserve"><value>Not in the right form ({0})</value></data>
+  <data name="Ext_Result_stale" xml:space="preserve"><value>Updates have stopped</value></data>
+  <data name="Ext_Result_missing" xml:space="preserve"><value>The file is missing</value></data>
+  <data name="Ext_Result_too_many" xml:space="preserve"><value>Not read: too many files</value></data>
+  <data name="Ext_Result_unreadable" xml:space="preserve"><value>Cannot be read</value></data>
+  <data name="Ext_Result_waiting" xml:space="preserve"><value>Not read yet</value></data>
 </root>

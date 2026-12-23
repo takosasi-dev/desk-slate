@@ -160,35 +160,53 @@ class DashTest {
     // ---- ページと升目 ----
 
     @Test
-    fun pagesStepAndSurviveNewLayout() {
-        assertEquals("p2", DashPages.step(layout, "p1", 1))
-        assertEquals("p2", DashPages.step(layout, "p2", 1))
-        assertEquals("p1", DashPages.step(layout, null, -1))
-        assertNull(DashPages.step(null, "p1", 1))
+    fun pageSurvivesNewLayout() {
         assertEquals("p2", DashPages.afterLayout(layout, "p2"))
         assertEquals("p1", DashPages.afterLayout(layout, "gone"))
         assertNull(DashPages.afterLayout(DashLayout(emptyList()), "p1"))
     }
 
-    @Test
-    fun columnsKeepTilesAtLeastTheMinimumWidth() {
-        assertEquals(1, DashGrid.columns(100f))
-        assertEquals(1, DashGrid.columns(455f))
-        assertEquals(2, DashGrid.columns(456f)) // 220 * 2 + 16
-        assertEquals(4, DashGrid.columns(1100f))
-        assertTrue(DashGrid.MIN_TILE_DP >= 160f) // 画面設計書 §4.4 の下限
+    // ---- 升目(PC の下見と同じ例 docs/test-vectors/dash-packing.json) ----
+
+    private val packing = org.json.JSONObject(java.io.File("../../docs/test-vectors/dash-packing.json").readText())
+
+    private fun tilesOf(c: org.json.JSONObject): List<DashTileDef> = c.getJSONArray("tiles").let { a ->
+        (0 until a.length()).map { i -> a.getJSONObject(i).let { DashTileDef("t$i", it.getString("kind"), "", null, it.opt("size") as? String) } }
     }
 
-    private fun t(id: String, kind: String) = DashTileDef(id, kind, id, null)
+    @Test
+    fun placingMatchesTheSharedVectors() {
+        val cases = packing.getJSONArray("place")
+        assertTrue(cases.length() >= 20)
+        for (i in 0 until cases.length()) {
+            val c = cases.getJSONObject(i)
+            val name = c.getString("name")
+            val want = c.getJSONArray("cells").let { a ->
+                (0 until a.length()).map { k -> a.optJSONArray(k)?.let { DashCell(it.getInt(0), it.getInt(1), it.getInt(2), it.getInt(3)) } }
+            }
+            val got = DashGrid.place(tilesOf(c), c.getInt("cols"))
+            assertEquals(name, want, got.cells)
+            assertEquals(name, c.getInt("rows"), got.rows)
+        }
+    }
 
     @Test
-    fun rowsPackInOrderAndSkipTheBanner() {
-        val tiles = listOf(t("a", "cpu"), t("m", "monitor"), t("q", "quakeList"), t("b", "memory"), t("qb", "quakeBanner"), t("c", "disk"))
-        assertEquals(listOf(listOf("a", "m"), listOf("q", "b"), listOf("c")), DashGrid.rows(tiles, 4).map { r -> r.map { it.id } })
-        // 1 列なら全部 1 つずつ(広いタイルも列の数に縮める)
-        assertEquals(listOf(listOf("a"), listOf("m"), listOf("q"), listOf("b"), listOf("c")), DashGrid.rows(tiles, 1).map { r -> r.map { it.id } })
-        assertEquals(2, DashGrid.span("quakeList", 2))
-        assertTrue(DashGrid.rows(listOf(t("qb", "quakeBanner")), 3).isEmpty())
+    fun columnsMatchTheSharedVectors() {
+        val cases = packing.getJSONArray("choose")
+        assertTrue(cases.length() >= 20)
+        for (i in 0 until cases.length()) {
+            val c = cases.getJSONObject(i)
+            assertEquals(c.getString("name"), c.getInt("cols"), DashGrid.columns(tilesOf(c), c.getInt("width"), c.getInt("height")))
+        }
+    }
+
+    @Test
+    fun tileSizeIsReadAndUnknownOnesFallBackToTheKind() {
+        val l = DashLayout.parse(
+            """{"pages":[{"id":"p","name":"P","tiles":[{"id":"a","kind":"cpu","title":"","size":"large"},{"id":"b","kind":"media","title":"","size":"huge"},{"id":"c","kind":"cpu","title":"","size":3}]}]}""".toByteArray(),
+        )
+        assertEquals(listOf("large", "huge", null), l.pages[0].tiles.map { it.size })
+        assertEquals(listOf(2 to 2, 2 to 1, 1 to 1), l.pages[0].tiles.map { DashGrid.span(it.kind, it.size) })
     }
 
     // ---- 地震の帯 ----
@@ -261,5 +279,157 @@ class DashTest {
         assertEquals(TileFace(null, null, listOf("異常", "refused"), null), face("monitor", DashTileValue("bad", null, "異常\nrefused", null)))
         assertEquals(TileFace("1.5", "lx", listOf("窓際"), null), face("lux", DashTileValue("ok", 1.5, "窓際", null), unit = "lx"))
         assertEquals(TileFace("—", null, emptyList(), null), face("lux", DashTileValue("ok", null, null, null)))
+    }
+
+    @Test
+    fun onlyAnEmptyUnknownTileIsStillChecking() {
+        assertTrue(DashFormat.waiting(DashTileValue("unknown", null, null, null)))
+        assertTrue(DashFormat.waiting(DashTileValue("unknown", null, " ", null)))
+        assertFalse("外部タイルは unknown でも値を持てる", DashFormat.waiting(DashTileValue("unknown", 3.0, null, null)))
+        assertFalse(DashFormat.waiting(DashTileValue("unknown", null, "数え直しています", null)))
+        assertFalse(DashFormat.waiting(DashTileValue("ok", null, null, null)))
+        assertFalse(DashFormat.waiting(null))
+    }
+
+    // ---- 折れ線の元(直近 3 分) ----
+
+    private val flowing = DashLayout(
+        listOf(
+            DashPageDef(
+                "p", "n",
+                listOf(
+                    DashTileDef("c", DashKind.CPU, "CPU", "%"), DashTileDef("n", DashKind.NET, "通信", null),
+                    DashTileDef("m", DashKind.MEMORY, "メモリ", "%"),
+                ),
+            ),
+        ),
+    )
+
+    private fun sample(cpu: Double?, net: String?) = DashData(
+        null,
+        mapOf(
+            "c" to DashTileValue(if (cpu == null) "unavailable" else "ok", cpu, null, null),
+            "n" to DashTileValue("ok", null, net, null),
+            "m" to DashTileValue("ok", 40.0, "12.3 / 31.9 GB", null),
+        ),
+    )
+
+    @Test
+    fun trendsKeepOnlyFlowingValuesForThreeMinutes() {
+        var t = Trends.push(emptyMap(), sample(10.0, "↑ 1.2 MB/s ↓ 34.5 KB/s"), flowing, 0)
+        // メモリのような、ほとんど動かない値は持たない
+        assertEquals(setOf("c", "n"), t.keys)
+        assertEquals(10f, t["c"]!!.recent.single(), 0f)
+        assertEquals(1_234_500f, t["n"]!!.recent.single(), 1f)
+        // 取れない値は空ける(前の値を引きのばさない)
+        t = Trends.push(t, sample(null, null), flowing, 0)
+        assertTrue(t["c"]!!.recent[1].isNaN() && t["n"]!!.recent[1].isNaN())
+        repeat(Trends.KEEP + 5) { i -> t = Trends.push(t, sample(i.toDouble(), null), flowing, 0) }
+        assertEquals(Trends.KEEP, t["c"]!!.recent.size)
+        assertEquals((Trends.KEEP + 4).toFloat(), t["c"]!!.recent.last(), 0f)
+        assertEquals(5f, t["c"]!!.recent.first(), 0f)
+        // 並びから消えたタイルは捨てる
+        assertTrue(Trends.push(t, sample(1.0, null), DashLayout(emptyList()), 0).isEmpty())
+    }
+
+    @Test
+    fun trendsLeaveTheLostSecondsEmpty() {
+        val t = Trends.push(emptyMap(), sample(10.0, null), flowing, 0)
+        val later = Trends.push(t, sample(20.0, null), flowing, 3)["c"]!!.recent
+        assertEquals(5, later.size)
+        assertTrue(later.slice(1..3).all { it.isNaN() })
+        assertEquals(20f, later.last(), 0f)
+        // 3 分より長く切れていたら、前の値は流れ去っている
+        val gone = Trends.push(t, sample(20.0, null), flowing, 100_000)["c"]!!.recent
+        assertEquals(Trends.KEEP, gone.size)
+        assertEquals(1, gone.count { !it.isNaN() })
+        // 初めての値の前は空けない
+        assertEquals(1, Trends.push(emptyMap(), sample(1.0, null), flowing, 50)["c"]!!.recent.size)
+
+        assertEquals(0, Trends.missed(0, 99_000))
+        assertEquals(0, Trends.missed(1_000, 5_900))
+        assertEquals(4, Trends.missed(1_000, 6_000))
+        assertEquals(1_800, Trends.missed(1_000, 9_999_000)) // 30 分より前は要らない
+    }
+
+    // 端末が深く眠っている間、画面の時計(uptime)は進まない。その間も空きに数える
+    @Test
+    fun trendsCountTheTimeTheTabletSlept() {
+        var st = Trends.arrived(UiState(dashLayout = flowing), sample(10.0, null), up = 1_000, real = 1_000)
+        st = Trends.arrived(st, sample(20.0, null), up = 2_000, real = 2_000)
+        assertEquals(listOf(10f, 20f), st.trends["c"]!!.recent.toList())
+        st = Trends.arrived(st, sample(30.0, null), up = 3_000, real = 8 * 3_600_000L)
+        assertEquals(1, st.trends["c"]!!.recent.count { !it.isNaN() })
+        assertEquals(3_000, st.dashAt)
+        assertEquals(30.0, st.dashData!!.tiles["c"]!!.value!!, 0.0)
+        assertEquals(0, LinkFlow.cleared(st).trendAt)
+    }
+
+    @Test
+    fun trendsAlsoKeepThirtyMinutesInTenSecondSteps() {
+        var t = Trend.EMPTY
+        // 10 秒そろうまでは足さない。取れなかった秒は平均に入れない
+        t = t.add(floatArrayOf(10f, Float.NaN, 20f, 90f, 0f, 10f, 10f, 10f, 10f))
+        assertEquals(0, t.mean.size)
+        t = t.add(floatArrayOf(20f, 50f))
+        assertEquals(listOf(1, 1, 1), listOf(t.mean.size, t.low.size, t.high.size))
+        assertEquals(20f, t.mean[0], 0.001f) // 180 / 9
+        assertEquals(0f to 90f, t.low[0] to t.high[0])
+        // 10 秒ずっと取れなければ空ける。切れていた間も同じ(まとめて足しても、1 つずつと同じ)
+        val gap = FloatArray(25) { Float.NaN } + 7f
+        val once = t.add(gap)
+        val slow = gap.fold(t) { a, v -> a.add(floatArrayOf(v)) }
+        assertEquals(once.mean.toList(), slow.mean.toList())
+        assertEquals(once.recent.toList(), slow.recent.toList())
+        assertEquals(3, once.mean.size)
+        assertEquals(50f, once.mean[1], 0f)
+        assertTrue(once.mean[2].isNaN() && once.low[2].isNaN() && once.high[2].isNaN())
+        // 30 分まで
+        val full = t.add(FloatArray(4_000) { 1f })
+        assertEquals(listOf(180, 180, 180, 180), listOf(full.recent.size, full.mean.size, full.low.size, full.high.size))
+        assertEquals(1f, full.high.max(), 0f)
+        assertEquals(1f, full.view(long = true).stats()!!.second, 0f)
+    }
+
+    @Test
+    fun trendViewFindsThePointUnderTheFinger() {
+        val view = TrendView(floatArrayOf(5f, Float.NaN, 25f), floatArrayOf(1f, Float.NaN, 20f), floatArrayOf(9f, Float.NaN, 40f), 10)
+        assertEquals(2, view.at(1f))
+        assertEquals(2, view.at(9f)) // はみ出した指は端
+        assertEquals(0, view.at(1f - 2f / 179f))
+        assertNull(view.at(0.5f)) // まだ値の無い左の空き
+        assertEquals(20, view.ago(0))
+        assertEquals(0, view.ago(2))
+        assertEquals(Triple(1f, 15f, 40f), view.stats())
+        assertNull(TrendView(floatArrayOf(Float.NaN), floatArrayOf(Float.NaN), floatArrayOf(Float.NaN), 1).stats())
+        assertNull(Trend.EMPTY.view(long = true).stats())
+    }
+
+    @Test
+    fun chartAmountsUseTheSameUnitsAsTheTile() {
+        assertEquals("34 %", DashFormat.amount(DashKind.CPU, "%", 34.4f))
+        assertEquals("1200 rpm", DashFormat.amount(DashKind.FAN, "rpm", 1_200f))
+        assertEquals("1.2 MB/s", DashFormat.amount(DashKind.NET, null, 1_234_500f))
+        assertEquals("34.5 KB/s", DashFormat.amount(DashKind.NET, null, 34_500f))
+    }
+
+    @Test
+    fun trendScaleGrowsOnlyWhenTheValuesDo() {
+        assertEquals(100f, Trends.top(DashKind.CPU, floatArrayOf(3f, Float.NaN)), 0f)
+        assertEquals(1_000_000f, Trends.top(DashKind.NET, floatArrayOf(Float.NaN)), 0f)
+        assertEquals(5_000_000f, Trends.top(DashKind.NET, floatArrayOf(5_000_000f, 1f)), 0f)
+    }
+
+    // ---- 地震の一覧の行 ----
+
+    @Test
+    fun quakeLineIsSplitOrLeftAsItIs() {
+        assertEquals(QuakeRow("11/25 21:04", "宮古島近海", "4.0", "1"), QuakeRow.parse("11/25 21:04 宮古島近海 M4.0 最大震度 1"))
+        // 場所に空白や M があっても、後ろから決まる
+        assertEquals(QuakeRow("—", "M 7 ビル 近く", "—", "—"), QuakeRow.parse("— M 7 ビル 近く M— 最大震度 —"))
+        assertEquals(listOf(0, 0, 1, 2, 3, 3, 4, 4, 4, 0), listOf("1", "2", "3", "4", "5弱", "5強", "6弱", "6強", "7", "—").map { QuakeRow("", "", "", it).level })
+        // 文だけの行は分けない
+        assertNull(QuakeRow.parse("地震情報はまだありません"))
+        assertNull(QuakeRow.parse("11/25 21:04 宮古島近海"))
     }
 }

@@ -55,8 +55,16 @@ public sealed class MixerCurrentPresetTests
 
         public IReadOnlyList<AudioOutput> Outputs() => Names.Select(kv => new AudioOutput(kv.Key, kv.Value)).ToList();
 
+        /// <summary>真なら、既定のデバイスを切り替えられない。</summary>
+        public bool Stuck { get; set; }
+
         public bool SetDefault(string deviceId)
         {
+            if (Stuck)
+            {
+                return false;
+            }
+
             Default = deviceId;
             return true;
         }
@@ -391,6 +399,44 @@ public sealed class MixerCurrentPresetTests
         AssertSame(ear, Saved());
         Assert.Equal(100, VolumeOf(Saved("p-call"), "discord.exe")); // 戻した音量を、当てたプリセットに書かない
         Assert.Equal("p-ear", _settings.MixerCurrentPreset);
+    }
+
+    [Fact]
+    public void 戻すと_切り替えた先のデバイスの音量も当てる前に戻る()
+    {
+        var ear = Preset("p-ear", "ヘッドホン用", "ear", 55, ("discord.exe", 20));
+        _settings = new Settings { MixerPresets = [ear] };
+        var d = new Live { Default = "spk" };
+        var m = Mixer(d);
+        Assert.Null(m.ApplyPreset(ear));
+        Assert.Equal(0.55f, d.Master["ear"], 3);
+        Assert.Equal(0.2f, d.Sessions["ear"].Single().Volume, 3);
+        Settle(m);
+
+        Assert.Null(m.Undo());
+        Settle(m);
+        Assert.Equal("spk", d.Default);
+        Assert.Equal(0.9f, d.Master["spk"], 3);
+        Assert.Equal(0.3f, d.Master["ear"], 3);
+        Assert.Equal(0.8f, d.Sessions["ear"].Single().Volume, 3);
+        AssertSame(ear, Saved()); // プリセットの中身は変わらない
+    }
+
+    [Fact]
+    public void 戻す時に切り替えられなければ_音量もプリセットも変えない()
+    {
+        var ear = Preset("p-ear", "ヘッドホン用", "ear", 55, ("discord.exe", 20));
+        _settings = new Settings { MixerPresets = [ear] };
+        var d = new Live { Default = "spk" };
+        var m = Mixer(d);
+        Assert.Null(m.ApplyPreset(ear));
+        d.Stuck = true;
+        Assert.Equal(Reasons.WriteFailed, m.Undo());
+        Settle(m);
+        Assert.Equal("ear", d.Default);
+        Assert.Equal(0.55f, d.Master["ear"], 3);
+        Assert.Equal(0.2f, d.Sessions["ear"].Single().Volume, 3);
+        AssertSame(ear, Saved());
     }
 
     [Fact]

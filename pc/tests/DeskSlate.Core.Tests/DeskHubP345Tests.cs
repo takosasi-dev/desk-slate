@@ -20,6 +20,7 @@ public sealed class DeskHubP345Tests : IDisposable
     public void Dispose() => Directory.Delete(_dir, recursive: true);
 
     private MixerService? _mixer;
+    private Func<TimeSpan, CancellationToken, Task> _scanDelay = (_, _) => Task.CompletedTask;
 
     private string PhotoDir => Path.Combine(_dir, "photos");
 
@@ -40,7 +41,7 @@ public sealed class DeskHubP345Tests : IDisposable
             hub.Attach(new DeskServices(
                 _mixer,
                 new PadTranslator(hub.Keys, () => hub.Settings, _clock),
-                new ScanService(hub.Keys, _clipboard, () => hub.Settings, _ => { }, (_, _) => Task.CompletedTask),
+                new ScanService(hub.Keys, _clipboard, () => hub.Settings, _ => { }, (t, c) => _scanDelay(t, c)),
                 new PhotoReceiver(() => hub.Settings, _clipboard, _clock, _ => { })));
         }
 
@@ -162,6 +163,53 @@ public sealed class DeskHubP345Tests : IDisposable
     }
 
     [Fact]
+    public async Task バーコードを打つ間も受け取りを止めず_非常停止でそこで止まる()
+    {
+        using var step = new SemaphoreSlim(0);
+        _scanDelay = (_, ct) => step.WaitAsync(ct);
+        var hub = Hub(new Settings());
+        var ch = Channel.CreateUnbounded<Frame>();
+        var run = hub.RunSessionAsync(Send, ch.Reader, CancellationToken.None);
+        try
+        {
+            ch.Writer.TryWrite(Json(MessageType.ScanText, new ScanTextMsg(1, "EAN_13", "12345")));
+            await WaitUntil(() => _keys.Calls.Count == 1); // 1 文字目の後の待ち
+            ch.Writer.TryWrite(Json(MessageType.MixerSet, new MixerSetMsg("chrome.exe", Volume: 40)));
+            await WaitUntil(() => _audio.SessionSets.Count == 2); // 受け取りは進む
+            await hub.SetPanicAsync(true);
+        }
+        finally
+        {
+            step.Release(20);
+        }
+
+        await WaitUntil(() => Sent(MessageType.ScanResult).Count == 1);
+        Assert.Equal(["""{"scanId":1,"ok":false,"reason":"panic"}"""], Sent(MessageType.ScanResult));
+        Assert.Single(_keys.Calls);
+        ch.Writer.Complete();
+        await run;
+    }
+
+    [Fact]
+    public async Task 続けて届いたバーコードは前の物を打ち終えてから順に打つ()
+    {
+        using var step = new SemaphoreSlim(0);
+        _scanDelay = (_, ct) => step.WaitAsync(ct);
+        var ch = Channel.CreateUnbounded<Frame>();
+        var run = Hub(new Settings()).RunSessionAsync(Send, ch.Reader, CancellationToken.None);
+        ch.Writer.TryWrite(Json(MessageType.ScanText, new ScanTextMsg(1, "EAN_13", "12")));
+        ch.Writer.TryWrite(Json(MessageType.ScanText, new ScanTextMsg(2, "EAN_13", "34")));
+        await WaitUntil(() => _keys.Calls.Count == 1);
+        step.Release(20);
+        await WaitUntil(() => Sent(MessageType.ScanResult).Count == 2);
+
+        Assert.Equal(["""{"scanId":1,"ok":true}""", """{"scanId":2,"ok":true}"""], Sent(MessageType.ScanResult));
+        Assert.Equal([0x31, 0x32, 0x0D, 0x33, 0x34, 0x0D], _keys.Calls.Select(c => (int)c[0].Code));
+        ch.Writer.Complete();
+        await run;
+    }
+
+    [Fact]
     public async Task 読み取りの_clipboard_は前面が入力を送らないアプリでも通る()
     {
         await Session(Hub(new Settings { ScanMode = "clipboard", BlockedApps = ["notepad.exe"] }),
@@ -265,6 +313,36 @@ public sealed class DeskHubP345Tests : IDisposable
 
         Assert.Equal([new InputEvent(InputKind.MouseButton, 1, true)], _keys.Calls[0]);
         Assert.Equal([new InputEvent(InputKind.MouseButton, 1, false)], _keys.Calls[^1]);
+    }
+
+    [Fact]
+    public async Task 切れたら音のデバイスが返らなくても先に離す()
+    {
+        using var gate = new ManualResetEventSlim();
+        using var reading = new ManualResetEventSlim();
+        var ch = Channel.CreateUnbounded<Frame>();
+        var run = Hub(new Settings()).RunSessionAsync(Send, ch.Reader, CancellationToken.None);
+        try
+        {
+            await WaitUntil(() => Sent(MessageType.MixerState).Count == 1);
+            ch.Writer.TryWrite(Pad(3, 1, 1));
+            await WaitUntil(() => _keys.Calls.Count == 1);
+            _audio.OnRead = () =>
+            {
+                reading.Set();
+                gate.Wait(TimeSpan.FromSeconds(8));
+            };
+            await WaitUntil(() => reading.IsSet);
+            ch.Writer.Complete();
+            await WaitUntil(() => _keys.Calls.Count == 2);
+            Assert.Equal([new InputEvent(InputKind.MouseButton, 1, false)], _keys.Calls[1]);
+        }
+        finally
+        {
+            gate.Set();
+        }
+
+        await run;
     }
 
     [Fact]

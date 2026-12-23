@@ -37,6 +37,12 @@ object DsType {
     const val MIXER_UNDO = 0x63
     /** 端末 → PC。今の音量に名前を付けてプリセットにする。断られたら Reject(forType 0x64)。 */
     const val MIXER_PRESET_SAVE = 0x64
+    /** PC → 端末。ミキサーの音の高さ(バイナリ)。[MIXER_WATCH] で見ていると伝えた間だけ届く。 */
+    const val MIXER_LEVELS = 0x65
+    /** 端末 → PC。音の出力先を切り替える。断られたら Reject(forType 0x66)。 */
+    const val MIXER_OUTPUT = 0x66
+    /** 端末 → PC。音の高さを見ているか。 */
+    const val MIXER_WATCH = 0x67
     const val DASH_LAYOUT = 0x70
     const val DASH_DATA = 0x71
     const val DASH_ALERT = 0x72
@@ -56,13 +62,16 @@ object DsType {
     const val PAD_RESULT = 0x91
 }
 
-// ---- ミキサー(0x60・0x61) ----
+// ---- ミキサー(0x60〜0x67) ----
 
 /** 全体の音量とミュート(音量は 0〜100)。 */
 data class MixerChannel(val volume: Int, val muted: Boolean)
 
-/** 1 行(exe でまとめた物)。[key] は exe 名の小文字か "system"、[active] は音を出しているか。 */
-data class MixerRow(val key: String, val name: String, val volume: Int, val muted: Boolean, val active: Boolean)
+/** 1 行(exe でまとめた物)。[key] は exe 名の小文字か "system"、[active] は音を出しているか、[art] はアプリの絵の印(ButtonArt と同じ。無ければ null)。 */
+data class MixerRow(val key: String, val name: String, val volume: Int, val muted: Boolean, val active: Boolean, val art: String? = null)
+
+/** 選べる音の出力先。[id] は PC が付けた印(デバイスの名前や本当の ID ではない)。 */
+data class MixerOutputInfo(val id: String, val name: String)
 
 /** PC から届いたミキサー。[noDevice] は既定の再生デバイスが無い(このとき rows は空)。 */
 data class MixerState(
@@ -79,13 +88,20 @@ data class MixerState(
     val canUndo: Boolean = false,
     /** 今の音量をプリセットに保存できる(古い PC は送らない = 偽。この時は保存の鍵を出さない)。 */
     val canSave: Boolean = false,
+    /** 切り替えられる出力先と、今の物の id(古い PC は送らない = 空・null。この時は選ぶ欄を出さない)。 */
+    val outputs: List<MixerOutputInfo> = emptyList(),
+    val output: String? = null,
+    /** 既定のマイクの消音(マイクが無い・古い PC は null。この時はマイクの列を出さない)。 */
+    val micMuted: Boolean? = null,
 ) {
     companion object {
         const val MASTER = "master"
+        /** 既定のマイクの key(MixerSet の muted だけ)。 */
+        const val MIC = "mic"
 
         /**
          * master・rows と行の 5 つは必須。noDevice は無ければ偽(Core が足す項目)。音量は 0〜100 に丸める。
-         * device・presets・currentPreset は任意(無ければ null・空)。プリセットは id と name が読めない物だけ捨てる(任意の項目なので接続は切らない)。
+         * 残りは任意(無い・形の違う物は null・空・偽)。プリセットと出力先は id と name が読めない物だけ捨てる(任意の項目なので接続は切らない)。
          */
         fun parse(p: ByteArray): MixerState = Messages.json(p) { o ->
             val m = o.getJSONObject("master")
@@ -95,7 +111,10 @@ data class MixerState(
                 MixerChannel(m.getInt("volume").coerceIn(0, 100), m.getBoolean("muted")),
                 (0 until rs.length()).map { i ->
                     val r = rs.getJSONObject(i)
-                    MixerRow(r.getString("key"), r.getString("name"), r.getInt("volume").coerceIn(0, 100), r.getBoolean("muted"), r.getBoolean("active"))
+                    MixerRow(
+                        r.getString("key"), r.getString("name"), r.getInt("volume").coerceIn(0, 100), r.getBoolean("muted"), r.getBoolean("active"),
+                        artMark(r.opt("art")),
+                    )
                 },
                 o.optBoolean("noDevice", false),
                 if (o.isNull("device")) null else o.optString("device"),
@@ -108,9 +127,40 @@ data class MixerState(
                 if (o.isNull("currentPreset")) null else o.optString("currentPreset").ifEmpty { null },
                 o.opt("canUndo") == true,
                 o.opt("canSave") == true,
+                o.optJSONArray("outputs")?.let { os ->
+                    (0 until os.length()).mapNotNull { i ->
+                        val r = os.optJSONObject(i)
+                        val id = r?.optString("id").orEmpty()
+                        val name = r?.optString("name").orEmpty()
+                        if (id.isEmpty() || name.isEmpty()) null else MixerOutputInfo(id, name)
+                    }
+                }.orEmpty(),
+                o.opt("output") as? String,
+                o.optJSONObject("mic")?.opt("muted") as? Boolean,
             )
         }
     }
+}
+
+/** 音の高さ(0x65、バイナリ): `[全体][行の数][行ごと]`(音量を掛ける前のピーク、0〜255)。行の並びは最後の MixerState と同じ。 */
+class MixerLevels(val whole: Int, val rows: IntArray) {
+    companion object {
+        /** 長さの合わない物は null(毎秒 10 回ほど届く飾りなので、接続は切らずに読み飛ばす)。 */
+        fun parse(p: ByteArray): MixerLevels? {
+            if (p.size < 2 || p.size != 2 + (p[1].toInt() and 0xFF)) return null
+            return MixerLevels(p[0].toInt() and 0xFF, IntArray(p.size - 2) { p[2 + it].toInt() and 0xFF })
+        }
+    }
+}
+
+/** 端末が送る出力先の切り替え(0x66)。[id] は MixerState の outputs の物。結果は返らず、MixerState が変わるか Reject が来る。 */
+data class MixerOutput(val id: String) {
+    fun toJson(): ByteArray = jsonOf("id" to id)
+}
+
+/** 端末が送る「音の高さを見ている・やめた」(0x67)。 */
+data class MixerWatch(val on: Boolean) {
+    fun toJson(): ByteArray = jsonOf("on" to on)
 }
 
 /** PC に保存された音量プリセット 1 件。[device] は選ぶと切り替わる再生デバイスの名前。 */
@@ -129,15 +179,15 @@ object MixerPresetOps {
     fun saveJson(name: String): ByteArray = jsonOf("name" to name)
 }
 
-/** 端末が送る音量かミュート(どちらか片方。無い方は書かない)。key は行の key か "master"。 */
+/** 端末が送る音量かミュート(どちらか片方。無い方は書かない)。key は行の key か "master" か "mic"(ミュートだけ)。 */
 data class MixerSet(val key: String, val volume: Int? = null, val muted: Boolean? = null) {
     fun toJson(): ByteArray = jsonOf("key" to key, "volume" to volume?.coerceIn(0, 100), "muted" to muted)
 }
 
 // ---- ダッシュボード(0x70〜0x72) ----
 
-/** タイルの定義(見た目だけ)。[kind] は §9.8 の名前。知らない kind も捨てずに持つ(描く側が汎用の形で出す)。 */
-data class DashTileDef(val id: String, val kind: String, val title: String, val unit: String?)
+/** タイルの定義(見た目だけ)。[kind] は §9.8 の名前。知らない kind も捨てずに持つ(描く側が汎用の形で出す)。[size] は small・wide・large(無ければ種類で決まる)。 */
+data class DashTileDef(val id: String, val kind: String, val title: String, val unit: String?, val size: String? = null)
 
 data class DashPageDef(val id: String, val name: String, val tiles: List<DashTileDef>)
 
@@ -147,6 +197,8 @@ data class DashLayout(val pages: List<DashPageDef>) {
 
     /** そのタイルのあるページ(無ければ null)。 */
     fun pageOf(tileId: String): DashPageDef? = pages.firstOrNull { p -> p.tiles.any { it.id == tileId } }
+
+    fun tile(id: String): DashTileDef? = pages.firstNotNullOfOrNull { p -> p.tiles.firstOrNull { it.id == id } }
 
     companion object {
         /** pages・ページの id・name・tiles、タイルの id・kind は必須(無ければ ProtocolException)。title が無ければ空、unit は任意。 */
@@ -160,7 +212,7 @@ data class DashLayout(val pages: List<DashPageDef>) {
                         pg.getString("id"), pg.getString("name"),
                         (0 until ts.length()).map { j ->
                             val t = ts.getJSONObject(j)
-                            DashTileDef(t.getString("id"), t.getString("kind"), t.optString("title", ""), t.optText("unit"))
+                            DashTileDef(t.getString("id"), t.getString("kind"), t.optString("title", ""), t.optText("unit"), t.opt("size") as? String)
                         },
                     )
                 },
@@ -296,11 +348,13 @@ data class PadResult(val ok: Boolean, val reason: String?) {
 /**
  * パネルのボタンの見た目だけ(D-12。動作の種類と中身は届かない)。[icon] は記号の名前で、無ければ null。
  * [hold] は押している間だけキーを押すボタン(ButtonHold で送る)。[onLabel]・[onColor]・[onIcon] は状態(ButtonLive の states)が真の間の見た目
- * (無ければ普段のまま)。[art] はボタンの絵(ButtonArt)の印で、16 進の小文字 16 桁(形の違う物は null)。
+ * (無ければ普段のまま)。[art] はボタンの絵(ButtonArt)の印で、16 進の小文字 16 桁(形の違う物は null)。[long] は長く押した時に動く物があるボタン。
+ * [onArt] は状態が真の間の絵の印。
  */
 data class PanelButton(
     val id: String, val row: Int, val col: Int, val label: String, val color: String, val icon: String?, val hold: Boolean = false,
-    val onLabel: String? = null, val onColor: String? = null, val onIcon: String? = null, val art: String? = null,
+    val onLabel: String? = null, val onColor: String? = null, val onIcon: String? = null, val art: String? = null, val long: Boolean = false,
+    val onArt: String? = null,
 )
 
 data class PanelPage(val id: String, val name: String, val rows: Int, val cols: Int, val buttons: List<PanelButton>)
@@ -317,11 +371,10 @@ data class PanelLayout(val pages: List<PanelPage>) {
         const val MAX_ROWS = 6
         const val MIN_COLS = 2
         const val MAX_COLS = 8
-        private val ART_MARK = Regex("^[0-9a-f]{16}$")
 
         /**
          * 必須の項目(ページの id・name・rows・cols・buttons、ボタンの id・row・col・label・color)が無ければ ProtocolException。知らない項目は無視。
-         * hold は真の時だけ真(無い・null・真偽でない値は偽。PC は偽なら書かない)。onLabel・onColor・onIcon・art は無くてよい
+         * hold と long は真の時だけ真(無い・null・真偽でない値は偽。PC は偽なら書かない)。onLabel・onColor・onIcon・art・onArt は無くてよい
          * (文字でない値は無いものとする。古い PC は書かない)。
          */
         fun parse(p: ByteArray): PanelLayout = Messages.json(p) { o ->
@@ -337,7 +390,7 @@ data class PanelLayout(val pages: List<PanelPage>) {
                         PanelButton(
                             b.getString("id"), b.getInt("row"), b.getInt("col"), b.getString("label"), b.getString("color"), b.optText("icon"), b.opt("hold") == true,
                             b.opt("onLabel") as? String, b.opt("onColor") as? String, b.opt("onIcon") as? String,
-                            (b.opt("art") as? String)?.lowercase(Locale.ROOT)?.takeIf { ART_MARK.matches(it) },
+                            artMark(b.opt("art")), b.opt("long") == true, artMark(b.opt("onArt")),
                         )
                     }.filter { it.row in 0 until rows && it.col in 0 until cols }
                     PanelPage(pg.getString("id"), pg.getString("name"), rows, cols, buttons)
@@ -347,10 +400,10 @@ data class PanelLayout(val pages: List<PanelPage>) {
     }
 }
 
-/** 端末が送る押下(0x52)。[pressId] は押すたびに増やす番号。 */
-data class ButtonPress(val buttonId: String, val pressId: Long) {
-    /** 項目の並びは PC の ButtonPressMsg と同じ(buttonId → pressId)。 */
-    fun toJson(): ByteArray = jsonOf("buttonId" to buttonId, "pressId" to pressId)
+/** 端末が送る押下(0x52)。[pressId] は押すたびに増やす番号。[long] は長く押した(並びに long の付いたボタンだけ)。 */
+data class ButtonPress(val buttonId: String, val pressId: Long, val long: Boolean = false) {
+    /** 項目の並びは PC の ButtonPressMsg と同じ(buttonId → pressId → long。long は真の時だけ書く)。 */
+    fun toJson(): ByteArray = jsonOf("buttonId" to buttonId, "pressId" to pressId, "long" to if (long) true else null)
 }
 
 /** 端末が送る押したまま(0x57、hold のボタン)。触れた時と押している間は [down] が真、離す時に偽を 1 回。[pressId] は押下ごとに 1 つ。 */
@@ -406,17 +459,18 @@ data class ButtonLive(val values: Map<String, String>, val states: Map<String, B
 
 /**
  * 再生中の曲(0x58)。[title] が空なら再生の情報が無い(帯を出さない)。[positionMs] は送った時点の位置(端末が playing の間進める)。
- * [artId] は先に届いた NowPlayingArt の番号(u32)。変わった時だけ届くので甘く読む: 形の違う項目は無いもの、title・artist は空、playing は偽。
+ * [artId] は先に届いた NowPlayingArt の番号(u32)、[canSeek] は位置を移せる曲か。変わった時だけ届くので甘く読む: 形の違う項目は無いもの、title・artist は空、playing は偽。
  */
 data class NowPlaying(
     val title: String, val artist: String, val playing: Boolean,
-    val positionMs: Long? = null, val durationMs: Long? = null, val artId: Long? = null,
+    val positionMs: Long? = null, val durationMs: Long? = null, val artId: Long? = null, val canSeek: Boolean = false,
 ) {
     companion object {
         fun parse(p: ByteArray): NowPlaying = Messages.json(p) { o ->
             NowPlaying(
                 o.opt("title") as? String ?: "", o.opt("artist") as? String ?: "", o.opt("playing") == true,
                 (o.opt("positionMs") as? Number)?.toLong(), (o.opt("durationMs") as? Number)?.toLong(), (o.opt("artId") as? Number)?.toLong(),
+                canSeek = o.opt("canSeek") == true,
             )
         }
     }
@@ -430,18 +484,24 @@ object NowPlayingArt {
     fun parse(p: ByteArray): Long? = if (p.size <= HEADER) null else ByteBuffer.wrap(p).int.toLong() and 0xFFFF_FFFFL
 }
 
-/** 再生の操作(0x5A)。[command] は [PLAY_PAUSE]・[NEXT]・[PREV]。 */
-data class MediaCommand(val command: String) {
-    fun toJson(): ByteArray = jsonOf("command" to command)
+/** 再生の操作(0x5A)。[command] は [PLAY_PAUSE]・[NEXT]・[PREV] と、[SEEK]([positionMs] へ移る)。 */
+data class MediaCommand(val command: String, val positionMs: Long? = null) {
+    fun toJson(): ByteArray = jsonOf("command" to command, "positionMs" to positionMs)
 
     companion object {
         const val PLAY_PAUSE = "playPause"
         const val NEXT = "next"
         const val PREV = "prev"
+        const val SEEK = "seek"
     }
 }
 
 // ---- ボタンの絵(0x5B) ----
+
+private val ART_MARK = Regex("^[0-9a-f]{16}$")
+
+/** 絵の印(16 進 16 桁、小文字にそろえる)。形の違う物は null。 */
+private fun artMark(v: Any?): String? = (v as? String)?.lowercase(Locale.ROOT)?.takeIf { ART_MARK.matches(it) }
 
 /** ボタンの絵(バイナリ): `[印 8 バイト][PNG]`。 */
 object ButtonArt {

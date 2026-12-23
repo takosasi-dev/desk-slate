@@ -1,4 +1,4 @@
-// 音量プリセット(2026-12-05)の確かめと写真: P4 ミキサーの「音量プリセット」の組(保存・当てる・名前を変える・削除・8 個まで)。
+// 音量プリセット(2026-12-05)の確かめと写真: P4 ミキサーの「今の音量を保存」と札(当てる・名前を変える・上書き・消す・8 個まで)。元に戻すの細かい確かめは MixerDeskChecks。
 // 音の口は偽(FakeAudio: Speakers と Headphones の 2 つ。既定の切り替えは覚えるだけ)。本物の CoreAudioDevice は呼ばない(依頼者の本物の出力を切り替えてしまう)。
 using System.IO;
 using System.Windows;
@@ -16,7 +16,10 @@ internal static partial class Program
         Apps = [.. Enumerable.Range(0, apps).Select(i => new MixerPresetApp { Key = $"app{i}.exe", Volume = 50 })],
     };
 
-    private static MixerPresetRow PresetRowAt(MixerView mv, int index) => mv.PresetList.Items.Cast<MixerPresetRow>().ElementAt(index);
+    /// <summary>札(消した直後の「元に戻す」の物は数えない)。</summary>
+    private static List<MixerPresetRow> Cards(MixerView mv) => [.. mv.PresetList.Items.Cast<MixerPresetRow>().Where(c => !c.Deleted)];
+
+    private static MixerPresetRow PresetRowAt(MixerView mv, int index) => Cards(mv)[index];
 
     private static void CheckPresets(AppHost host, MainView view, Fakes fakes)
     {
@@ -29,10 +32,12 @@ internal static partial class Program
         mv.Refresh();
         Layout(view);
 
-        // 組が描かれる・空の文・名前が空なら保存できない
-        Check(mv.SaveButton.ActualWidth > 0 && mv.PresetNameBox.ActualWidth > 0 && mv.PresetNameBox.MaxLength == MixerPresetLimits.MaxName,
-            "「音量プリセット」の組が描かれ、名前の欄は 20 文字まで");
-        Check(mv.PresetNone.Visibility == Visibility.Visible && mv.PresetList.Items.Count == 0 && mv.RenamePanel.Visibility != Visibility.Visible, "プリセットが無ければ空の文");
+        // 棚の「今の音量を保存…」で名前の欄が開く・空の文・名前が空なら保存できない
+        Check(mv.SaveOpenButton.ActualWidth > 0 && mv.SavePanel.Visibility != Visibility.Visible, "「今の音量を保存…」は棚にあり、名前の欄は押すまで出さない");
+        Click(mv.SaveOpenButton);
+        Layout(view);
+        Check(mv.SaveButton.ActualWidth > 0 && mv.PresetNameBox.ActualWidth > 0 && mv.PresetNameBox.MaxLength == MixerPresetLimits.MaxName, "押すと名前の欄が出て、20 文字まで");
+        Check(mv.PresetNone.Visibility == Visibility.Visible && mv.PresetList.Items.Count == 0, "プリセットが無ければ空の文");
         Check(!mv.SaveButton.IsEnabled && mv.SaveNote.Visibility != Visibility.Visible, "名前が空なら保存できない(理由の文は出さない)");
         mv.PresetNameBox.Text = "   ";
         Check(!mv.SaveButton.IsEnabled && !mv.SavePreset(), "空白だけの名前は保存できない");
@@ -52,9 +57,9 @@ internal static partial class Program
         mv.Refresh();
         var p1 = host.Settings.MixerPresets[0];
         Check(p1 is { Name: "スピーカー", DeviceId: "fake-speakers", DeviceName: "Speakers", MasterVolume: 72 } && p1.Apps.Count == 3 && p1.Id.Length > 0, $"保存した中身(名前・デバイス・全体の音量・アプリ 3 行): {p1.Name}/{p1.DeviceName}/{p1.Apps.Count}");
-        Check(mv.PresetNameBox.Text.Length == 0 && !mv.SaveButton.IsEnabled && mv.PresetNone.Visibility != Visibility.Visible && mv.PresetList.Items.Count == 1
-            && PresetRowAt(mv, 0) is { Name: "スピーカー" } r0 && r0.Detail.Contains("Speakers", StringComparison.Ordinal) && r0.Detail.Contains(Strings.Format("Mixer_PresetApps", 3), StringComparison.Ordinal),
-            "保存すると欄が空に戻り、一覧に名前・デバイス名・アプリの数が出る");
+        Check(mv.PresetNameBox.Text.Length == 0 && !mv.SaveButton.IsEnabled && mv.SavePanel.Visibility != Visibility.Visible && mv.PresetNone.Visibility != Visibility.Visible && mv.PresetList.Items.Count == 1
+            && PresetRowAt(mv, 0) is { Name: "スピーカー", Device: "Speakers" } r0 && r0.Apps == Strings.Format("Mixer_PresetApps", 3) && mv.QuickStatus.Text == Strings.Format("Mixer_Saved", "スピーカー"),
+            $"保存すると欄が空に戻って閉じ、札に名前・デバイス名・アプリの数が、棚に「保存しました」が出る: {mv.QuickStatus.Text}");
         Check(PresetRowAt(mv, 0).Current && host.Settings.MixerCurrentPreset == p1.Id && host.Mixer!.Current.CurrentPreset == p1.Id,
             "保存した物が今のプリセットになり(設定の mixerCurrentPreset・端末へ送る currentPreset)、行に「使用中」の印");
 
@@ -77,14 +82,14 @@ internal static partial class Program
         Check(audio.Sets.Contains("master") && audio.Sets.Contains("s-chrome") && audio.Sets.Contains("s-discord") && audio.Sets.Contains("s-system"), $"全体とアプリの音量も入れる: {string.Join(",", audio.Sets)}");
         Check(PresetRowAt(mv, 0) is { Status: var ok, StatusError: false } && ok == Strings.Get("Mixer_PresetApplied") && PresetRowAt(mv, 1).Status.Length == 0, "成功すると「当てました」が行の中に出る");
         Check(PresetRowAt(mv, 0).Current && !PresetRowAt(mv, 1).Current && WaitFor(() => host.Settings.MixerCurrentPreset == p1.Id), "当てた物が今のプリセットになる(印が 1 つ目へ戻る)");
-        var listBefore = mv.PresetList.ItemsSource;
+        var cardsBefore = Cards(mv);
         audio.Master = 0.5f; // 人が音量を変えた
         host.RefreshMixer();
         host.RefreshMixer();
         Check(WaitFor(() => host.Settings.MixerPresets[0].MasterVolume == 50) && host.Settings.MixerPresets[1].MasterVolume == 72,
             $"音量を変えると、今のプリセットだけに自動で保存される: {host.Settings.MixerPresets[0].MasterVolume}/{host.Settings.MixerPresets[1].MasterVolume}");
         mv.Refresh();
-        Check(ReferenceEquals(listBefore, mv.PresetList.ItemsSource), "音量の書き戻しで設定が変わっても、見た目が同じなら一覧を作り直さない(押している最中のボタンが外れない)");
+        Check(Cards(mv).SequenceEqual(cardsBefore), "音量の書き戻しで設定が変わっても、札を作り直さない(押している最中のボタンが外れない)");
         audio.Master = 0.72f;
         host.RefreshMixer();
         host.RefreshMixer();
@@ -103,25 +108,28 @@ internal static partial class Program
         Await(mv.ApplyPresetAsync("gone"));
         Check(PresetRowAt(mv, 2) is { StatusError: true } r2 && r2.Status == Strings.Get("Mixer_PresetNotFound") && audio.Default.Id == "fake-speakers", "デバイスが無ければ「見つかりません」で、既定は変えない");
 
-        // 名前を変える(この画面の中で)
+        // 名前を変える(札の中で)
+        Layout(view);
         mv.BeginRename(p1.Id);
-        Check(mv.RenamePanel.Visibility == Visibility.Visible && mv.RenameBox.Text == "スピーカー", "「名前を変える」でその場の欄が出て、今の名前が入る");
-        mv.RenameBox.Text = "  ";
-        Check(!mv.CommitRename() && mv.RenamePanel.Visibility == Visibility.Visible && host.Settings.MixerPresets[0].Name == "スピーカー", "空の名前には変えない(欄は開いたまま)");
-        mv.RenameBox.Text = "机のスピーカーの名前をとても長くしてみる実験";
+        var renaming = PresetRowAt(mv, 0);
+        var box = (TextBox)mv.PartOf(renaming, "RenameBox")!;
+        Check(renaming.Renaming && box.Visibility == Visibility.Visible && box.Text == "スピーカー", "「名前を変える」で札の中に欄が出て、今の名前が入る");
+        box.Text = "  ";
+        Check(!mv.CommitRename() && renaming is { Renaming: true, CanRename: false } && host.Settings.MixerPresets[0].Name == "スピーカー", "空の名前には変えない(欄は開いたまま)");
+        box.Text = "机のスピーカーの名前をとても長くしてみる実験";
         Check(mv.CommitRename() && WaitFor(() => host.Settings.MixerPresets[0].Name.StartsWith("机の", StringComparison.Ordinal)), "名前を変えると設定に入る");
         Check(host.Settings.MixerPresets[0].Name.Length <= MixerPresetLimits.MaxName && host.Settings.MixerPresets[0].Id == p1.Id && host.Settings.MixerPresets[0].DeviceId == p1.DeviceId,
             "名前は 20 文字までで、ほかの中身は変わらない");
         mv.Refresh();
-        Check(mv.RenamePanel.Visibility != Visibility.Visible && PresetRowAt(mv, 0).Name == host.Settings.MixerPresets[0].Name, "決めたら欄が閉じて、一覧の名前も変わる");
+        Check(!PresetRowAt(mv, 0).Renaming && box.Visibility != Visibility.Visible && PresetRowAt(mv, 0).Name == host.Settings.MixerPresets[0].Name, "決めたら欄が閉じて、札の名前も変わる");
 
-        // 削除
+        // 消す
         mv.BeginRename("gone");
         mv.DeletePreset("gone");
-        Check(WaitFor(() => host.Settings.MixerPresets.Count == 2) && host.Settings.MixerPresets.All(p => p.Id != "gone") && mv.RenamePanel.Visibility != Visibility.Visible,
-            "削除すると設定から消える(名前を変えている最中の物なら欄も閉じる)");
+        Check(WaitFor(() => host.Settings.MixerPresets.Count == 2) && host.Settings.MixerPresets.All(p => p.Id != "gone") && mv.PresetList.Items.Cast<MixerPresetRow>().All(c => !c.Renaming),
+            "消すと設定から消える(名前を変えている最中の物なら欄も閉じる)");
         mv.Refresh();
-        Check(mv.PresetList.Items.Count == 2, "削除すると一覧からも消える");
+        Check(Cards(mv).Count == 2, "消すと札も消える(戻せる間は、その所に「元に戻す」だけが残る)");
 
         // 上書き保存: 今の既定のデバイスと音量で中身を置き換え、Id と名前は残す(確認の窓は出さない)
         var stale = host.Settings.MixerPresets[1] with { DeviceId = "old-id", DeviceName = "Old", MasterVolume = 10, Apps = [] };
@@ -130,18 +138,18 @@ internal static partial class Program
         host.RefreshMixer();
         mv.Refresh();
         var before0 = host.Settings.MixerPresets[0];
-        Check(PresetRowAt(mv, 1).CanOverwrite && mv.OverwritePreset(stale.Id) && WaitFor(() => host.Settings.MixerPresets[1].DeviceId == "fake-headphones"), "「上書き保存」で今のデバイスに置き換わる");
+        Check(PresetRowAt(mv, 1).CanOverwrite && mv.OverwritePreset(stale.Id) && WaitFor(() => host.Settings.MixerPresets[1].DeviceId == "fake-headphones"), "「今の音量で上書き」で今のデバイスに置き換わる");
         var over = host.Settings.MixerPresets[1];
         Check(over.Id == stale.Id && over.Name == stale.Name && over.DeviceName == "Headphones" && over.MasterVolume == 72 && over.Apps.Count == 3 && host.Settings.MixerPresets.Count == 2,
             $"Id と名前は残り、全体の音量とアプリ 3 行が今の物になる: {over.Id}/{over.Name}/{over.MasterVolume}/{over.Apps.Count}");
         Check(host.Settings.MixerPresets[0] is var after0 && (after0.Id, after0.Name, after0.DeviceId, after0.MasterVolume, after0.Apps.Count) == (before0.Id, before0.Name, before0.DeviceId, before0.MasterVolume, before0.Apps.Count),"ほかのプリセットは変わらない");
         Check(PresetRowAt(mv, 1) is { Status: var done, StatusError: false } && done == Strings.Get("Mixer_PresetOverwritten") && PresetRowAt(mv, 0).Status.Length == 0
-            && mv.RenamePanel.Visibility != Visibility.Visible && view.Overlay.Visibility != Visibility.Visible, "行の中に「今の音量で上書きしました」が出て、確認の窓は出ない");
+            && view.Overlay.Visibility != Visibility.Visible, "札の中に「上書きしました」が出て、確認の窓は出ない");
         Check(audio.SetDefault("fake-speakers"), "既定を Speakers に戻す");
         host.RefreshMixer();
         mv.ShowRows([], hasDevice: false);
         var beforeNoDevice = host.Settings.MixerPresets;
-        Check(!PresetRowAt(mv, 0).CanOverwrite && !mv.OverwritePreset(p1.Id) && ReferenceEquals(host.Settings.MixerPresets, beforeNoDevice), "再生デバイスが無ければ上書きできない(行のボタンも押せない)");
+        Check(!PresetRowAt(mv, 0).CanOverwrite && !mv.OverwritePreset(p1.Id) && ReferenceEquals(host.Settings.MixerPresets, beforeNoDevice), "再生デバイスが無ければ上書きできない(「…」の項目も押せない)");
         mv.Refresh();
         Check(PresetRowAt(mv, 0).CanOverwrite && !mv.OverwritePreset("no-such-id"), "デバイスが戻れば押せる。無い Id は何もしない");
 
@@ -190,7 +198,7 @@ internal static partial class Program
             "プリセットがあれば行が出る(見出しは「プリセットを当てる」)");
         Check(Tags(mv.QuickBox).SequenceEqual(["qa", "qb", "qc"]) && mv.QuickBox.Items.Cast<ComboBoxItem>().All(i => i.Content is string)
             && ComboText(mv.QuickBox, 0) == "机のスピーカー (Speakers)" && ComboText(mv.QuickBox, 1) == "夜のヘッドホン (Headphones)", "項目は「名前 (デバイス名)」の文字(部品ではない)");
-        Check(TagOf(mv.QuickBox) == "qa" && mv.QuickApply.IsEnabled && mv.QuickStatus.Visibility != Visibility.Visible, "今の既定(Speakers)のプリセットを選んである");
+        Check(TagOf(mv.QuickBox) == "qa" && mv.QuickApply.IsEnabled && mv.QuickStatus.Text.Length == 0, "今の既定(Speakers)のプリセットを選んである");
 
         // 既定がヘッドホンで、同じデバイスのプリセットが 2 つなら最初の物
         Check(audio.SetDefault("fake-headphones"), "(偽の)既定を Headphones にして");
@@ -227,7 +235,7 @@ internal static partial class Program
             $"「元に戻す」で当てる前の Headphones へ戻り(別のスレッド)、「当てる前に戻しました」: {mv.QuickStatus.Text}");
         Check(mv.QuickUndo.Visibility != Visibility.Visible && host.Mixer!.Current.CanUndo is null, "戻した後は「元に戻す」が消える(1 回だけ)");
         Await(mv.UndoAsync());
-        Check(mv.QuickStatus.Text == Strings.Get("Mixer_UndoGone") && audio.Default.Id == "fake-headphones", "もう一度は戻せない(文だけ出す)");
+        Check(mv.QuickError.Text == Strings.Get("Mixer_UndoGone") && mv.QuickStatus.Text.Length == 0 && audio.Default.Id == "fake-headphones", "もう一度は戻せない(文だけ出す)");
         Pick(mv.QuickBox, "qa");
         Await(mv.ApplyPresetAsync("qa"));
         Check(audio.Default.Id == "fake-speakers", "(続きのため)もう一度 Speakers を当てる");
@@ -235,15 +243,15 @@ internal static partial class Program
         // 失敗の文は赤い側
         audio.FailSwitch = true;
         Pick(mv.QuickBox, "qb");
-        Check(mv.QuickStatus.Visibility != Visibility.Visible, "選び直すと、前の結果の文は出さない(別のプリセットの結果)");
+        Check(mv.QuickStatus.Text.Length == 0 && mv.QuickError.Visibility != Visibility.Visible, "選び直すと、前の結果の文は出さない(別のプリセットの結果)");
         mv.QuickApply.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
-        Check(WaitFor(() => mv.QuickApply.IsEnabled) && mv.QuickStatus.Text == Strings.Get("Mixer_PresetWriteFailed") && audio.Default.Id == "fake-speakers", "切り替えられなければ失敗の文");
+        Check(WaitFor(() => mv.QuickApply.IsEnabled) && mv.QuickError is { Visibility: Visibility.Visible } && mv.QuickError.Text == Strings.Get("Mixer_PresetWriteFailed") && audio.Default.Id == "fake-speakers", "切り替えられなければ失敗の文");
         audio.FailSwitch = false;
 
         // 名前を変えても、選んだ物は残る
         Pick(mv.QuickBox, "qc");
         mv.BeginRename("qc");
-        mv.RenameBox.Text = "新しい名前";
+        PresetRowAt(mv, 2).NewName = "新しい名前";
         Check(mv.CommitRename() && WaitFor(() => host.Settings.MixerPresets[2].Name == "新しい名前"), "名前を変える");
         mv.Refresh();
         Check(TagOf(mv.QuickBox) == "qc" && ComboText(mv.QuickBox, 2) == "新しい名前 (Headphones)" && mv.QuickBox.SelectedItem is ComboBoxItem { Content: "新しい名前 (Headphones)" },
@@ -380,12 +388,12 @@ internal static partial class Program
         Pick(ed.AudioCommandBox, "preset");
         Pick(ed.AudioPresetBox, "pa");
         Check(Saved(host, multi)!.Action is MultiAction { Steps: [{ Action: AudioAction { Command: "preset", Preset: "pa" } }] }
-            && ed.MultiList.Items.Cast<MultiRow>().Single().Summary == "プリセット: 机のスピーカー", "マルチのステップの並びにも「プリセット: 名前」が出る");
+            && ed.MultiRows.Single().Summary == "プリセット: 机のスピーカー", "マルチのステップの並びにも「プリセット: 名前」が出る");
 
         // 英語
         Strings.UseLanguage("en");
         Check(Strings.Get("Audio_preset") == "Apply a volume preset" && Strings.Get("Err_audio_preset").Length > 0 && Strings.Format("Audio_PresetSummary", "Desk") == "Preset: Desk"
-            && Strings.Get("Mixer_PresetOverwrite") == "Overwrite", "英語の文言");
+            && Strings.Get("Mixer_PresetOverwrite") == "Overwrite with current volumes", "英語の文言");
         Strings.UseLanguage("ja");
 
         audio.Reset();
@@ -408,7 +416,7 @@ internal static partial class Program
         view.Refresh();
         view.ShowSection(MainView.MixerSection);
         mv.ShowRows(SampleRows(), hasDevice: true);
-        Shot(stage, W, 520, P("p4-presets-empty"));
+        Shot(stage, W, null, P("p4-presets-empty"));
 
         Await(host.ApplySettingsAsync(host.Settings with
         {
@@ -421,9 +429,11 @@ internal static partial class Program
         }));
         mv.Refresh();
         mv.ShowRows(SampleRows(), hasDevice: true);
+        Click(mv.SaveOpenButton);
         mv.PresetNameBox.Text = ja ? "ゲーム用" : "Gaming";
-        Shot(stage, W, 640, P("p4-presets"));
-        Shot(stage, NarrowW, 640, P("p4-presets-narrow"));
+        Shot(stage, W, null, P("p4-presets"));
+        Shot(stage, NarrowW, null, P("p4-presets-narrow"));
+        Click(mv.SaveOpenButton);
 
         // 画面の上の「プリセットを当てる」の 1 行(既定は Speakers → 机のスピーカーが選んである。閉じた欄に選んだ物の文字が出る)
         Shot(stage, W, 300, P("p4-quick"));
@@ -441,21 +451,20 @@ internal static partial class Program
 
         Await(mv.ApplyPresetAsync("c")); // 見つからない
         mv.ShowRows(SampleRows(), hasDevice: true);
-        Shot(stage, NarrowW, 640, P("p4-presets-notfound-narrow"));
+        Shot(stage, NarrowW, null, P("p4-presets-notfound-narrow"));
         Await(mv.ApplyPresetAsync("a"));
         mv.ShowRows(SampleRows(), hasDevice: true);
-        Shot(stage, W, 640, P("p4-presets-applied"));
+        Shot(stage, W, null, P("p4-presets-applied"));
 
         mv.BeginRename("b");
-        Shot(stage, W, 700, P("p4-presets-rename"));
-        mv.RenameBox.Text = ja ? "夜のヘッドホン" : "Night headphones";
+        Shot(stage, W, null, P("p4-presets-rename"));
         mv.CommitRename();
         Check(mv.OverwritePreset("b"), "上書き保存の写真の準備");
         mv.ShowRows(SampleRows(), hasDevice: true);
-        Shot(stage, W, 640, P("p4-presets-overwritten"));
-        Shot(stage, NarrowW, 640, P("p4-presets-overwritten-narrow"));
+        Shot(stage, W, null, P("p4-presets-overwritten"));
+        Shot(stage, NarrowW, null, P("p4-presets-overwritten-narrow"));
         mv.ShowRows([], hasDevice: false);
-        Shot(stage, W, 640, P("p4-presets-nodevice"));
+        Shot(stage, W, null, P("p4-presets-nodevice"));
         mv.ShowRows(SampleRows(), hasDevice: true);
 
         // パネルの編集: 「音量プリセットを当てる」(選ぶ前・選んだ後・プリセットが消えた後・一覧が空)

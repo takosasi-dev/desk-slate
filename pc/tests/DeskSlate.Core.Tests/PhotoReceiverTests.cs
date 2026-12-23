@@ -73,6 +73,28 @@ public sealed class PhotoReceiverTests : IDisposable
     }
 
     [Fact]
+    public void 保存した後に読み直せなくても例外にせず_保存できたと返す()
+    {
+        // 保存した直後にウイルス対策などがファイルを取り上げたまね(PhotoToClipboard の読み直しの前に設定を読む所で消す)
+        var receiver = new PhotoReceiver(() =>
+        {
+            foreach (var f in Files().Where(f => f.EndsWith(".jpg", StringComparison.Ordinal)))
+            {
+                File.Delete(Path.Combine(_dir, f));
+            }
+
+            return _settings with { PhotoToClipboard = true };
+        }, _clipboard, _clock, _log.Add, _saved.Add);
+        using (receiver)
+        {
+            Assert.True(Send(receiver, 1, Jpeg(10)).Ok);
+        }
+
+        Assert.Empty(_clipboard.Images);
+        Assert.Contains("photo クリップボードに入れられなかった(保存はできた)", _log);
+    }
+
+    [Fact]
     public void 名前が重なれば__2_から()
     {
         using var r = Receiver();

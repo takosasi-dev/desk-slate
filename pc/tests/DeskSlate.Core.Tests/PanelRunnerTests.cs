@@ -94,6 +94,26 @@ public sealed class PanelRunnerTests : IDisposable
     }
 
     [Fact]
+    public void 押していない物の離すは送らない_打鍵と動きとホイールはそのまま()
+    {
+        var held = new HeldInputs(_keys, () => false);
+        InputEvent down = new(InputKind.MouseButton, 1, true), up = new(InputKind.MouseButton, 1, false);
+        held.Send([down]);
+        held.ReleaseAll(); // 入力を送らないアプリが前に来た・非常停止
+        held.Send([up]); // パッドの 1 秒の見張りや、端末の遅れて届いた「離す」
+        Assert.Equal(2, _keys.Calls.Count);
+
+        IReadOnlyList<InputEvent> tap = [new(InputKind.Key, 0x10, true), new(InputKind.Key, 0x74, true), new(InputKind.Key, 0x74, false), new(InputKind.Key, 0x10, false)];
+        held.Send(tap);
+        Assert.Equal(tap, _keys.Calls[2]);
+        IReadOnlyList<InputEvent> move = [new(InputKind.MouseMove, 0, false, 3, 4), new(InputKind.Scroll, 0, false, 0, 120)];
+        held.Send(move);
+        Assert.Equal(move, _keys.Calls[3]);
+        held.Send([.. move, up]);
+        Assert.Equal(move, _keys.Calls[4]);
+    }
+
+    [Fact]
     public async Task 途中で前面が入力を送らないアプリに変わると残りを送らず_押したままの物を離して_blocked_app()
     {
         var held = new HeldInputs(_keys, () => _settings.Panic);

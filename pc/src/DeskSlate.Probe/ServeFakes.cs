@@ -36,16 +36,36 @@ internal sealed class ServeKeys(Action<string> output) : IKeySender
 }
 
 /// <summary>
-/// 偽の音: 見本のセッション 3 つ(chrome.exe と discord.exe は音あり、システム音)。変えた値は覚えて次の Read に返し、RUN audio の 1 行を出す(本物の音量に触らない)。
-/// ToggleActive(標準入力の a)で chrome.exe の音を出す・止めるを切り替える。
+/// 偽の音: 見本のアプリ(--apps の数。既定は browser.exe と voice-chat.exe の 2 つ)とシステム音。変えた値は覚えて次の Read に返し、RUN audio の 1 行を出す(本物の音量に触らない)。
+/// ToggleActive(標準入力の a)で browser.exe の音を出す・止めるを切り替える。絵は Windows に入っているアプリのアイコンを借りる。音の高さは時計から作った波。
 /// </summary>
-internal sealed class ServeAudio(Action<string> output) : IAudioDevice
+internal sealed class ServeAudio(Action<string> output, int apps = 2) : IAudioDevice
 {
+    private static readonly (string Exe, string Icon, float Volume, bool Active)[] Apps =
+    [
+        ("browser.exe", @"C:\Windows\explorer.exe", 0.8f, true),
+        ("voice-chat.exe", @"C:\Windows\System32\notepad.exe", 0.6f, true),
+        ("music.exe", @"C:\Windows\System32\SndVol.exe", 0.45f, true),
+        ("game.exe", @"C:\Windows\System32\Taskmgr.exe", 1f, true),
+        ("video.exe", @"C:\Windows\System32\charmap.exe", 0.7f, false),
+        ("recorder.exe", @"C:\Windows\System32\mmc.exe", 1f, false),
+        ("meeting.exe", @"C:\Windows\System32\Magnify.exe", 0.9f, false),
+        ("browser-2.exe", @"C:\Windows\System32\osk.exe", 0.3f, false),
+        ("editor.exe", @"C:\Windows\regedit.exe", 0.5f, false),
+        ("launcher.exe", @"C:\Windows\System32\dfrgui.exe", 0.65f, false),
+        ("work-chat.exe", @"C:\Windows\System32\cleanmgr.exe", 1f, false),
+        ("calls.exe", @"C:\Windows\System32\msinfo32.exe", 1f, false),
+        ("a-very-long-application-name.exe", @"C:\Windows\System32\dxdiag.exe", 0.2f, false),
+        ("karaoke.exe", @"C:\Windows\System32\eudcedit.exe", 0.55f, false),
+        ("podcast.exe", @"C:\Windows\System32\cmd.exe", 0.75f, false),
+        ("radio.exe", @"C:\Windows\System32\iexpress.exe", 0.85f, false),
+        ("no-icon.exe", @"C:\missing\no-icon.exe", 0.4f, false),
+    ];
+
     private readonly Lock _lock = new();
     private readonly List<AudioSessionInfo> _sessions =
     [
-        new("s-chrome", "chrome.exe", false, 0.8f, false, true),
-        new("s-discord", "discord.exe", false, 0.6f, false, true),
+        .. Apps.Take(apps).Select(a => new AudioSessionInfo("s-" + a.Exe, a.Exe, false, a.Volume, false, a.Active, a.Icon)),
         new("s-system", null, true, 0.5f, false, false),
     ];
 
@@ -83,6 +103,39 @@ internal sealed class ServeAudio(Action<string> output) : IAudioDevice
         return true;
     }
 
+    // 役割は分けない(どれも同じ既定)
+    public AudioRoles? Roles()
+    {
+        lock (_lock)
+        {
+            return new(_default.Id, _default.Id, _default.Id);
+        }
+    }
+
+    public bool SetRoles(AudioRoles roles) => SetDefault(roles.Multimedia);
+
+    public IAudioMeter? OpenMeter() => new Meter(this);
+
+    /// <summary>音を出しているアプリだけが、それぞれの速さで揺れる。全体は、音量を掛けた後の一番高い物。</summary>
+    private sealed class Meter(ServeAudio audio) : IAudioMeter
+    {
+        public IReadOnlyDictionary<string, float>? Read()
+        {
+            var t = Environment.TickCount64 / 1000.0;
+            lock (audio._lock)
+            {
+                var peaks = audio._sessions.Select((s, i) => (s, p: s.Active ? (float)Math.Abs(Math.Sin(t * (2.1 + (i * 0.7))) * Math.Sin((t * 0.9) + i)) : 0f)).ToList();
+                var all = peaks.ToDictionary(x => x.s.Id, x => x.p);
+                all[""] = peaks.Max(x => x.s.Muted ? 0f : x.p * x.s.Volume);
+                return all;
+            }
+        }
+
+        public void Dispose()
+        {
+        }
+    }
+
     public void SetMaster(float? volume, bool? muted)
     {
         lock (_lock)
@@ -113,7 +166,7 @@ internal sealed class ServeAudio(Action<string> output) : IAudioDevice
         output(Line(key, volume, muted));
     }
 
-    /// <summary>chrome.exe の音を出す・止めるを切り替え、切り替えた後の値を返す。</summary>
+    /// <summary>browser.exe の音を出す・止めるを切り替え、切り替えた後の値を返す。</summary>
     public bool ToggleActive()
     {
         lock (_lock)
@@ -156,6 +209,9 @@ internal sealed class ServeClipboard(Action<string> output) : IClipboard
 /// <summary>偽の絵(単色 8×8 の JPEG と PNG)。依頼者のジャケットやアイコンではない。</summary>
 internal static class ServeImages
 {
+    /// <summary>README の絵を撮る時に、見本の絵を差し替えるためのファイル。無ければ null。</summary>
+    public static byte[]? ReadOrNull(string path) => File.Exists(path) ? File.ReadAllBytes(path) : null;
+
     public static readonly byte[] Jpeg = Convert.FromBase64String(
         "/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/2wBDAQMEBAUEBQkFBQkUDQsNFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBT/wAARCAAIAAgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDgqKKK/o0/Aj//2Q==");
 
@@ -163,11 +219,11 @@ internal static class ServeImages
         "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAAWSURBVChTY9CoOPEfH2ZAF0DHw0MBAPH6mcFmRERzAAAAAElFTkSuQmCC");
 }
 
-/// <summary>偽の再生中の曲: "Sample Song" / "Sample Artist"(3 分の曲が頭からくり返す)。TogglePlaying(標準入力の n)で止める・再生する。</summary>
-internal sealed class ServeNowPlaying(IClock clock) : INowPlaying
+/// <summary>偽の再生中の曲: "Sample Song" / "Sample Artist"(3 分の曲が頭からくり返す)。ジャケットは cover(無ければ 8×8 の見本)。TogglePlaying(標準入力の n)で止める・再生する。直に頼まれたら RUN player の 1 行を出して従う。</summary>
+internal sealed class ServeNowPlaying(IClock clock, Action<string> output, byte[]? cover = null) : INowPlaying
 {
     private const long DurationMs = 180_000;
-    private readonly long _startUs = clock.NowUs;
+    private long _startUs = clock.NowUs;
     private int _paused;
     private long _pausedAtMs;
 
@@ -176,9 +232,26 @@ internal sealed class ServeNowPlaying(IClock clock) : INowPlaying
         get
         {
             var paused = Volatile.Read(ref _paused) == 1;
-            var pos = paused ? Volatile.Read(ref _pausedAtMs) : (clock.NowUs - _startUs) / 1000 % DurationMs;
-            return new("Sample Song", "Sample Artist", !paused, pos, DurationMs, ServeImages.Jpeg);
+            var pos = paused ? Volatile.Read(ref _pausedAtMs) : (clock.NowUs - Volatile.Read(ref _startUs)) / 1000 % DurationMs;
+            return new("Sample Song", "Sample Artist", !paused, pos, DurationMs, cover ?? ServeImages.Jpeg, CanSeek: true);
         }
+    }
+
+    public Task<bool> ControlAsync(string command, long positionMs)
+    {
+        output($"RUN player {command}{(command == "seek" ? $" sec={(positionMs / 1000).ToString(CultureInfo.InvariantCulture)}" : "")}");
+        if (command == "playPause")
+        {
+            TogglePlaying();
+        }
+        else
+        {
+            var to = command == "seek" ? Math.Min(positionMs, DurationMs) : 0;
+            Volatile.Write(ref _pausedAtMs, to);
+            Volatile.Write(ref _startUs, clock.NowUs - (to * 1000));
+        }
+
+        return Task.FromResult(true);
     }
 
     /// <summary>止める・再生するを切り替え、切り替えた後に再生中かを返す(再生に戻すと時計の位置へ飛ぶ = 端末の送り直しの確かめになる)。</summary>
@@ -187,7 +260,7 @@ internal sealed class ServeNowPlaying(IClock clock) : INowPlaying
         var pause = Volatile.Read(ref _paused) == 0;
         if (pause)
         {
-            Volatile.Write(ref _pausedAtMs, (clock.NowUs - _startUs) / 1000 % DurationMs);
+            Volatile.Write(ref _pausedAtMs, (clock.NowUs - Volatile.Read(ref _startUs)) / 1000 % DurationMs);
         }
 
         Volatile.Write(ref _paused, pause ? 1 : 0);
@@ -195,10 +268,10 @@ internal sealed class ServeNowPlaying(IClock clock) : INowPlaying
     }
 }
 
-/// <summary>偽のアイコン: どの場所にも同じ単色の PNG(exe は読まない)。</summary>
-internal sealed class ServeIcons : IIconSource
+/// <summary>見本のアイコン。folder に「exe の名前.png」があればその絵、無ければ 8×8 の見本(本物の絵を読む部品は WinForms が要るので使わない)。</summary>
+internal sealed class ServeIcons(string folder) : IIconSource
 {
-    public byte[]? PngFor(string exePath) => ServeImages.Png;
+    public byte[]? PngFor(string exePath) => ServeImages.ReadOrNull(Path.Combine(folder, Path.GetFileNameWithoutExtension(exePath) + ".png")) ?? ServeImages.Png;
 }
 
 /// <summary>偽の窓を前へ出す口: 前面を変えず、RUN focus の 1 行を出して「出せた」と答える(起動しない)。</summary>
@@ -270,7 +343,7 @@ internal sealed class ServeScripts(Action<string> output) : IScriptHost
 /// <summary>DeskHub と PanelRunner はお互いを要る(設定と Keys・実行器)ので、後から作った実行器へ回す。</summary>
 internal sealed class LateRunner(Func<IActionRunner> runner) : IActionRunner
 {
-    public Operation? KindOf(string buttonId) => runner().KindOf(buttonId);
+    public Operation? KindOf(string buttonId, bool longPress = false) => runner().KindOf(buttonId, longPress);
 
     public Task<ButtonResultMsg> RunAsync(ButtonPressMsg press, CancellationToken ct) => runner().RunAsync(press, ct);
 }
@@ -298,7 +371,10 @@ internal static class SamplePanel
                     Id = "sample-p1", Name = "作業",
                     Buttons =
                     [
-                        B("s-url", 0, 0, "ウェブ", "blue", "web", new OpenAction { Kind = "url", Target = "https://example.com/" }),
+                        B("s-url", 0, 0, "ウェブ", "blue", "web", new OpenAction { Kind = "url", Target = "https://example.com/" }) with
+                        {
+                            LongAction = new OpenAction { Kind = "folder", Target = @"C:\Windows" }, // 長く押すと別の物を開く(RUN open kind=folder)
+                        },
                         B("s-app", 0, 1, "メモ帳", "teal", "file", new OpenAction { Kind = "app", Target = @"C:\Windows\System32\notepad.exe" }),
                         B("s-missing", 0, 2, "無いアプリ", "red", null, new OpenAction { Kind = "app", Target = @"C:\missing\app.exe" }),
                         B("s-keys", 1, 0, "Ctrl+Shift+M", "purple", "keyboard", new KeysAction { Steps = [new KeyStep { Mods = ["ctrl", "shift"], Key = "M" }] }),
@@ -333,7 +409,7 @@ internal static class SamplePanel
                         B("s-mic", 1, 0, "マイク", "orange", "micOff", new AudioAction { Target = "mic", Command = "toggleMute" }) with { Live = "mute:mic" },
                         B("s-volume", 1, 1, "音量を上げる", "yellow", "volumeUp", new AudioAction { Target = "master", Command = "up", Step = 5 }) with { Live = "cpu" },
                         B("s-tab", 1, 2, "ミキサー", "gray", "home", new AppAction { Command = "openTab", Tab = "mixer" }) with { Live = "memory" },
-                        B("s-lock", 2, 0, "ロック", "gray", "lock", new PowerAction { Command = "lock" }),
+                        B("s-lock", 2, 0, "ロック", "gray", "lock", new PowerAction { Command = "lock" }) with { LongOnly = true },
                         B("s-panic", 2, 4, "非常停止", "red", "power", new AppAction { Command = "panic" }),
                     ],
                 },

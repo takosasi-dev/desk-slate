@@ -1,5 +1,5 @@
 // A5 設定のうち接続の部分(TabSpan の SettingsScreen から写した): PC の一覧(行からアドレスの手入力と解除)、自動でつなぐ、
-// つながっている間は「切断」、パネルの 2 つのスイッチ(自動で切り替える・押したときに震える)、知らせでダッシュボードに切り替える、この端末の版。ホームとタブの上に重ねて出す(開いても接続は止めない)。
+// つながっている間は「切断」、画面いっぱいに使う、パネル・ミキサー・ダッシュボードの決まり、この端末の版。ホームとタブの上に重ねて出す(開いても接続は止めない)。
 // 見た目は節ごとの入れ物(Panel)に行を並べる形。行は 64dp 以上で、行のどこを押しても動く。PC の行は開閉を 180ms で動かす。
 package io.github.takosasidev.deskslate
 
@@ -20,8 +20,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -59,7 +59,7 @@ fun SettingsScreen(ui: UiState, connector: Connector) {
     var unpairing by remember { mutableStateOf<PcEntry?>(null) }
 
     Column(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).screenPadding(ui.fullScreen).imePadding()
             .padding(horizontal = 32.dp, vertical = 8.dp),
     ) {
         ScreenHeader(stringResource(R.string.settings_title), R.string.btn_back, icon = Glyphs.Back) { connector.closeSettings() }
@@ -88,6 +88,8 @@ fun SettingsScreen(ui: UiState, connector: Connector) {
                 }
                 Section(stringResource(R.string.settings_section_general)) {
                     SettingSwitch(R.string.settings_auto_connect, ui.autoConnect) { connector.setAutoConnect(it) }
+                    HorizontalDivider(color = Palette.Border)
+                    SettingSwitch(R.string.settings_wake_screen, ui.wakeScreen, supporting = stringResource(R.string.settings_wake_screen_note)) { connector.setWakeScreen(it) }
                     ui.connectedPc?.let { pc ->
                         HorizontalDivider(color = Palette.Border)
                         Row(
@@ -108,12 +110,20 @@ fun SettingsScreen(ui: UiState, connector: Connector) {
                         }
                     }
                 }
+                Section(stringResource(R.string.settings_section_screen)) {
+                    SettingSwitch(R.string.settings_full_screen, ui.fullScreen, supporting = stringResource(R.string.settings_full_screen_note)) { connector.setFullScreen(it) }
+                    HorizontalDivider(color = Palette.Border)
+                    DimChoice(ui.dimAfterMin) { connector.setDimAfter(it) }
+                }
                 Section(stringResource(R.string.settings_section_panel)) {
                     SettingSwitch(R.string.settings_auto_page, ui.autoPage) { connector.setAutoPage(it) }
                     HorizontalDivider(color = Palette.Border)
                     SettingSwitch(R.string.settings_vibrate, ui.vibrate) { connector.setVibrate(it) }
                     HorizontalDivider(color = Palette.Border)
                     SettingSwitch(R.string.settings_now_playing, ui.nowPlayingBand) { connector.setNowPlayingBand(it) }
+                }
+                Section(stringResource(R.string.settings_section_mixer)) {
+                    SettingSwitch(R.string.settings_meters, ui.mixerMeters, supporting = stringResource(R.string.settings_meters_note)) { connector.setMixerMeters(it) }
                 }
                 Section(stringResource(R.string.settings_section_dash)) {
                     SettingSwitch(R.string.settings_auto_dash, ui.autoDash) { connector.setAutoDash(it) }
@@ -151,6 +161,21 @@ fun SettingsScreen(ui: UiState, connector: Connector) {
                 TextButton(onClick = { unpairing = null }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.btn_cancel)) }
             },
         )
+    }
+}
+
+/** 触らない間は暗くするまでの時間。 */
+@Composable
+private fun DimChoice(minutes: Int, onChange: (Int) -> Unit) {
+    val steps = listOf(0, 1, 5, 15)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column {
+            Text(stringResource(R.string.settings_dim), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+            Text(stringResource(R.string.settings_dim_note), style = MaterialTheme.typography.bodyMedium, color = Palette.TextMuted)
+        }
+        Row {
+            Segments(steps.map { null to if (it == 0) stringResource(R.string.settings_dim_off) else stringResource(R.string.settings_dim_min, it) }, steps.indexOf(minutes)) { onChange(steps[it]) }
+        }
     }
 }
 

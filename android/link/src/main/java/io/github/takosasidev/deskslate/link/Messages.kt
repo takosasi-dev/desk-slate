@@ -31,10 +31,13 @@ data class HelloMsg(
     val protocolVersion: Int, val deviceId: String, val token: String?, val deviceName: String,
     val appVersion: String, val screen: ScreenInfo,
 )
-/** [touchEnabled] は TabSpan と同じ形のため残る項目(DeskSlate の PC はいつも false を送る)。 */
+/**
+ * [touchEnabled] は TabSpan と同じ形のため残る項目(DeskSlate の PC はいつも false を送る)。
+ * [port] は PC の待ち受けの番号(0.2.0 より前の PC は言わない)。USB の口の番号はいつも同じなので、LAN でつなぐ番号はここで知る。
+ */
 data class HelloAckMsg(
     val ok: Boolean, val reason: String?, val pcInstanceId: String, val pcName: String,
-    val appVersion: String, val touchEnabled: Boolean,
+    val appVersion: String, val touchEnabled: Boolean, val port: Int? = null,
 )
 data class PairRequestMsg(val protocolVersion: Int, val deviceId: String, val deviceName: String, val clientNonce: String)
 data class PairChallengeMsg(val pcInstanceId: String, val pcName: String, val serverNonce: String)
@@ -76,7 +79,7 @@ object Messages {
     fun parseHelloAck(p: ByteArray): HelloAckMsg = json(p) {
         HelloAckMsg(
             it.getBoolean("ok"), it.optStringOrNull("reason"), it.getString("pcInstanceId"), it.getString("pcName"),
-            it.getString("appVersion"), it.getBoolean("touchEnabled"),
+            it.getString("appVersion"), it.getBoolean("touchEnabled"), it.optInt("port").takeIf { p -> p in 1..65535 },
         )
     }
 

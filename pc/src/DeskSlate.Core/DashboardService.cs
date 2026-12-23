@@ -72,10 +72,16 @@ public sealed class DashboardService : IDisposable
     }
 
     /// <summary>今の設定から作った端末へ送る並び。</summary>
-    public DashLayoutMsg Layout => _settings().Dashboard.ToLayout();
+    public DashLayoutMsg Layout => _settings().Dashboard.ToLayout(Ext);
 
     /// <summary>タイル media の元(2026-11-29。無ければ「再生していません」)。nowPlayingEnabled が偽の間と、media のタイルが無い間は読まない。</summary>
     public INowPlaying? NowPlaying { get; init; }
+
+    /// <summary>外部タイル(追補1)の覚え。無ければ外部タイルは全部「オフ」。DashAlert には関わらない(FR-10)。</summary>
+    public ExtTileStore? Ext { get; init; }
+
+    /// <summary>タイルの文を英語で書くか(PC の表示の言葉)。</summary>
+    public Func<bool> English { get; init; } = () => false;
 
     /// <summary>今のタイルの値の全量(1 秒ごとに DeskHub が送る)。覚えた値から組み立てるだけで、OS には触らない(再生中の曲は口が中で覚えた物)。</summary>
     public DashDataMsg Snapshot()
@@ -88,10 +94,11 @@ public sealed class DashboardService : IDisposable
         var tiles = new Dictionary<string, DashTileData>();
         lock (_lock)
         {
-            var inputs = new DashInputs(_sample, new Dictionary<string, DiskSample>(_disks), sensors, waiting, monitors, quake, media, s.NowPlayingEnabled);
+            var inputs = new DashInputs(_sample, new Dictionary<string, DiskSample>(_disks), sensors, waiting, monitors, quake, media, s.NowPlayingEnabled,
+                s.Features.Ext ? Ext : null, _clock.UtcNow, English());
             foreach (var t in s.Dashboard.Pages.SelectMany(p => p.Tiles))
             {
-                tiles.TryAdd(t.Id, _tiles.Build(t, inputs));
+                tiles.TryAdd(t.WireId, _tiles.Build(t, inputs));
             }
         }
 
@@ -138,9 +145,14 @@ public sealed class DashboardService : IDisposable
     public event Action? Changed;
 
     /// <summary>値の取得・監視・センサー・地震の見回りを回す(アプリの寿命の間 1 本)。設定の変化(quakeEnabled・sensorHostEnabled・monitors)は中で読み直す。ct の取り消しで戻る。</summary>
-    public Task RunAsync(CancellationToken ct) =>
-        // 呼んだ側(App の UI スレッドのことがある)で最初の 1 回を回さない
-        Task.WhenAll(Task.Run(() => MetricsLoopAsync(ct)), Task.Run(() => MonitorLoopAsync(ct)), Task.Run(() => SensorLoopAsync(ct)), Task.Run(() => _quake.RunAsync(ct)));
+    public Task RunAsync(CancellationToken ct)
+    {
+        // 呼んだ側(App の UI スレッドのことがある)で最初の 1 回を回さない。1 本が思わぬ例外で止まっても、ほかは回り続け、その 1 本もやり直す
+        Task Keep(string name, Func<CancellationToken, Task> loop, TimeSpan? again = null) => Task.Run(() => Loops.KeepAsync(name, loop, _log, ct, again));
+        return Task.WhenAll(
+            Keep("基本の値の取得", MetricsLoopAsync), Keep("監視の見回り", MonitorLoopAsync), Keep("センサーの受け取り", SensorLoopAsync),
+            Keep("地震の受信", _quake.RunAsync, QuakeFeed.MaxWait)); // つなぎ直しの間隔の決まり(INV-9)を、やり直しで崩さない
+    }
 
     /// <summary>スリープからの復帰(§10): 監視を不明に戻して見直し、地震をつなぎ直し、30 秒は DashAlert を出さない。</summary>
     public void OnResume()
@@ -159,6 +171,18 @@ public sealed class DashboardService : IDisposable
         _log("スリープからの復帰: 監視を見直し、地震をつなぎ直す");
         _quake.Reconnect();
         OnChanged();
+    }
+
+    /// <summary>スリープから戻って 30 秒の間(監視と地震の知らせを出さない)。PC の通知も同じ間は出さない(AppHost)。</summary>
+    public bool Quiet
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _clock.NowUs < _quietUntilUs;
+            }
+        }
     }
 
     public void Dispose() => _sensors.Line -= OnSensorLine;
@@ -364,7 +388,7 @@ public sealed class DashboardService : IDisposable
             }
 
             var before = mm.State;
-            alert = mm.Record(result, _clock.UtcNow);
+            alert = mm.Record(result, _clock.UtcNow, English());
             if (before != mm.State)
             {
                 moved = $"監視「{mm.Def.Name}」: {before} → {mm.State}{(mm.LastReason is { } r ? " " + r : "")}";
@@ -523,13 +547,7 @@ public sealed class DashboardService : IDisposable
 
     private void RaiseAlert(DashAlertMsg a)
     {
-        long quiet;
-        lock (_lock)
-        {
-            quiet = _quietUntilUs;
-        }
-
-        if (_clock.NowUs < quiet)
+        if (Quiet)
         {
             _log($"復帰の直後なので {a.Kind} の知らせを出さない");
             return;

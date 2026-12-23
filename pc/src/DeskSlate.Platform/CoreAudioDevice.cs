@@ -1,6 +1,8 @@
 // 既定の再生デバイスの音量の本物(FR-13・FR-14・D-13): NAudio.Wasapi 3.3.0 の Core Audio で読み書きする。見本は Probe の AudioProbe.cs。
 // 呼ぶたびに既定のデバイス(Render・Multimedia)を引き直し、COM の物は持ち続けない(Read と Set が別のスレッドから来てもよいように)。
+// 音の高さだけは別(毎秒 12 回読むので開いたまま持つ。CoreAudioMeter.cs)。
 // 読めないセッション(管理者のアプリなど)は 1 個ずつ飛ばし、デバイスごと読めなければ空(AudioSnapshot.None)で返す。
+using System.IO;
 using System.Runtime.InteropServices;
 using DeskSlate.Core;
 using NAudio.CoreAudioApi;
@@ -52,6 +54,37 @@ public sealed class CoreAudioDevice : IAudioDevice
 
     /// <summary>既定の再生デバイスを切り替える(非公開の IPolicyConfig。PolicyConfig.cs)。</summary>
     public bool SetDefault(string deviceId) => PolicyConfig.SetDefault(deviceId);
+
+    /// <summary>役割ごとの既定(2026-12-22)。1 つでも引けなければ null。</summary>
+    public AudioRoles? Roles()
+    {
+        try
+        {
+            using var enumerator = new MMDeviceEnumerator();
+            string? Of(Role role)
+            {
+                if (!enumerator.TryGetDefaultAudioEndpoint(DataFlow.Render, role, out var device) || device is null)
+                {
+                    return null;
+                }
+
+                using (device)
+                {
+                    return device.ID;
+                }
+            }
+
+            return Of(Role.Console) is { } console && Of(Role.Multimedia) is { } media && Of(Role.Communications) is { } calls ? new(console, media, calls) : null;
+        }
+        catch (Exception e) when (IsCoreAudioFailure(e))
+        {
+            return null;
+        }
+    }
+
+    public bool SetRoles(AudioRoles roles) => PolicyConfig.SetRoles(roles);
+
+    public IAudioMeter? OpenMeter() => CoreAudioMeter.Open();
 
     // 名前は読めない事がある(ドライバーによる)。読めなければ ""
     private static string NameOf(MMDevice device)
@@ -132,9 +165,9 @@ public sealed class CoreAudioDevice : IAudioDevice
             }
 
             var system = session.IsSystemSoundsSession;
-            var exe = system ? null : Native.ExeNameOf(session.GetProcessID);
+            var path = system ? null : Native.ExePathOf(session.GetProcessID);
             var simple = session.SimpleAudioVolume;
-            return new AudioSessionInfo(id, exe, system, simple.Volume, simple.Mute, state == AudioSessionState.AudioSessionStateActive);
+            return new AudioSessionInfo(id, path is null ? null : Path.GetFileName(path).ToLowerInvariant(), system, simple.Volume, simple.Mute, state == AudioSessionState.AudioSessionStateActive, path);
         }
         catch (Exception e) when (IsCoreAudioFailure(e))
         {
@@ -167,5 +200,5 @@ public sealed class CoreAudioDevice : IAudioDevice
     /// NAudio.Wasapi 3.3.0 の XML に書かれた失敗の型だけを受ける: CoreAudioException(COMException の子。デバイスが消えた等)、
     /// SimpleAudioVolume を持たないセッションの NotSupportedException、セッションを数えられないデバイスの InvalidOperationException。
     /// </summary>
-    private static bool IsCoreAudioFailure(Exception e) => e is COMException or NotSupportedException or InvalidOperationException;
+    internal static bool IsCoreAudioFailure(Exception e) => e is COMException or NotSupportedException or InvalidOperationException;
 }

@@ -61,7 +61,7 @@
                                         <StackPanel Grid.Column="4" VerticalAlignment="Center">
                                             <TextBlock Text="{Binding Since}" FontFamily="{DynamicResource MonoFont}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
                                             <TextBlock x:Name="ReasonText" Text="{Binding Reason}" FontFamily="{DynamicResource MonoFont}" FontSize="11" Foreground="{DynamicResource DangerBrush}"
-                                                       TextTrimming="CharacterEllipsis" Margin="0,1,0,0" />
+                                                       TextTrimming="CharacterEllipsis" Margin="0,1,0,0" ToolTip="{Binding Why}" />
                                         </StackPanel>
                                     </Grid>
                                     <DataTemplate.Triggers>
@@ -98,7 +98,7 @@
                                 <TextBlock x:Name="CountText" FontFamily="{DynamicResource MonoFont}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
                             </Border>
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
-                                <Button Style="{StaticResource CompactButton}" Click="OnAdd">
+                                <Button x:Name="AddButton" Style="{StaticResource CompactButton}" Click="OnAdd">
                                     <StackPanel Orientation="Horizontal">
                                         <TextBlock Style="{StaticResource Icon}" FontSize="11" Text="{x:Static local:Glyphs.Add}" Margin="0,1,6,0" />
                                         <TextBlock Text="{local:Str Mon_Add}" />
@@ -129,15 +129,19 @@
                         <TextBlock x:Name="RecentTitle" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,0,0,10" />
                         <Border Background="{DynamicResource WellBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="6" Padding="10,9">
                             <Grid>
+                                <!-- いつも 1 段(狭い幅では升が細くなる)。広くても、1 升は 10 まで -->
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition MaxWidth="600" />
+                                </Grid.ColumnDefinitions>
                                 <ItemsControl x:Name="RecentBar" Focusable="False">
                                     <ItemsControl.ItemsPanel>
                                         <ItemsPanelTemplate>
-                                            <WrapPanel />
+                                            <UniformGrid Rows="1" Columns="{x:Static local:MonitorView.RecentMax}" />
                                         </ItemsPanelTemplate>
                                     </ItemsControl.ItemsPanel>
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <Border x:Name="Cell" Width="8" Height="16" CornerRadius="1.5" Margin="0,0,2,0" Background="{DynamicResource AccentBrush}" BorderThickness="1"
+                                            <Border x:Name="Cell" Height="16" CornerRadius="1.5" Margin="0,0,2,0" Background="{DynamicResource AccentBrush}" BorderThickness="1"
                                                     BorderBrush="{DynamicResource AccentBrush}" />
                                             <DataTemplate.Triggers>
                                                 <DataTrigger Binding="{Binding}" Value="False">
@@ -160,115 +164,126 @@
                             <TextBlock Text="{local:Str Mon_LegendFail}" Style="{StaticResource NoteText}" Margin="6,0,18,0" VerticalAlignment="Center" />
                             <TextBlock x:Name="RecentSummary" FontFamily="{DynamicResource MonoFont}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
                         </StackPanel>
+                        <!-- 異常の間だけ: 表の理由の符号(timeout など)の意味 -->
+                        <DockPanel x:Name="WhyPanel" Margin="2,12,0,0" Visibility="Collapsed">
+                            <TextBlock DockPanel.Dock="Left" Style="{StaticResource Icon}" FontSize="12" Text="{x:Static local:Glyphs.Warning}" Foreground="{DynamicResource DangerBrush}" Margin="0,2,8,0" VerticalAlignment="Top" />
+                            <TextBlock x:Name="WhyText" TextWrapping="Wrap" />
+                        </DockPanel>
                     </StackPanel>
                 </GroupBox>
             </StackPanel>
         </ScrollViewer>
 
-        <!-- 追加と編集の重ね -->
-        <Grid x:Name="Dialog" Background="{DynamicResource ScrimBrush}" Visibility="Collapsed">
+        <!-- 追加と編集の重ね(Tab は中で回す。後ろの画面へ出ない) -->
+        <Grid x:Name="Dialog" Background="{DynamicResource ScrimBrush}" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.DirectionalNavigation="Cycle" KeyboardNavigation.ControlTabNavigation="Cycle">
             <Border x:Name="DialogCard" Style="{StaticResource Card}" Padding="24,20" MaxWidth="560" Margin="24" VerticalAlignment="Center" HorizontalAlignment="Stretch">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel>
-                        <DockPanel Margin="0,0,0,16">
-                            <Border DockPanel.Dock="Left" Width="36" Height="36" CornerRadius="18" Background="{DynamicResource AccentSoftBrush}" BorderBrush="{DynamicResource AccentLineBrush}"
-                                    BorderThickness="1" Margin="0,0,12,0">
-                                <TextBlock Style="{StaticResource Icon}" FontSize="15" Text="{x:Static local:Glyphs.Monitor}" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" />
-                            </Border>
-                            <TextBlock x:Name="DialogTitle" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
-                        </DockPanel>
+                <!-- 低い窓では欄だけが流れる(題と、下のボタンは見えたまま) -->
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <DockPanel Margin="0,0,0,16">
+                        <Border DockPanel.Dock="Left" Width="36" Height="36" CornerRadius="18" Background="{DynamicResource AccentSoftBrush}" BorderBrush="{DynamicResource AccentLineBrush}"
+                                BorderThickness="1" Margin="0,0,12,0">
+                            <TextBlock Style="{StaticResource Icon}" FontSize="15" Text="{x:Static local:Glyphs.Monitor}" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" />
+                        </Border>
+                        <TextBlock x:Name="DialogTitle" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
+                    </DockPanel>
+                    <ScrollViewer x:Name="DialogFields" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                        <StackPanel>
+                            <TextBlock Text="{local:Str Mon_Name}" Style="{StaticResource FieldCaption}" />
+                            <TextBox x:Name="NameBox" AutomationProperties.Name="{local:Str Mon_Name}" />
+                            <TextBlock Text="{local:Str Mon_NameNote}" Style="{StaticResource NoteText}" Margin="0,4,0,0" />
 
-                        <TextBlock Text="{local:Str Mon_Name}" Style="{StaticResource FieldCaption}" />
-                        <TextBox x:Name="NameBox" />
-                        <TextBlock Text="{local:Str Mon_NameNote}" Style="{StaticResource NoteText}" Margin="0,4,0,0" />
+                            <TextBlock Text="{local:Str Mon_Type}" Style="{StaticResource FieldCaption}" Margin="0,14,0,5" />
+                            <WrapPanel>
+                                <RadioButton x:Name="TypeTcp" GroupName="MonType" Style="{StaticResource Segment}" Tag="tcp" Content="{local:Str MonType_tcp}" Checked="OnTypeChanged" />
+                                <RadioButton x:Name="TypeHttp" GroupName="MonType" Style="{StaticResource Segment}" Tag="http" Content="{local:Str MonType_http}" Checked="OnTypeChanged" />
+                                <RadioButton x:Name="TypePing" GroupName="MonType" Style="{StaticResource Segment}" Tag="ping" Content="{local:Str MonType_ping}" Checked="OnTypeChanged" />
+                                <RadioButton x:Name="TypeFile" GroupName="MonType" Style="{StaticResource Segment}" Tag="file" Content="{local:Str MonType_file}" Checked="OnTypeChanged" />
+                            </WrapPanel>
+                            <TextBlock x:Name="TypeError" Style="{StaticResource ErrorText}" Margin="0,5,0,0" Visibility="Collapsed" />
 
-                        <TextBlock Text="{local:Str Mon_Type}" Style="{StaticResource FieldCaption}" Margin="0,14,0,5" />
-                        <WrapPanel>
-                            <RadioButton x:Name="TypeTcp" GroupName="MonType" Style="{StaticResource Segment}" Tag="tcp" Content="{local:Str MonType_tcp}" Checked="OnTypeChanged" />
-                            <RadioButton x:Name="TypeHttp" GroupName="MonType" Style="{StaticResource Segment}" Tag="http" Content="{local:Str MonType_http}" Checked="OnTypeChanged" />
-                            <RadioButton x:Name="TypePing" GroupName="MonType" Style="{StaticResource Segment}" Tag="ping" Content="{local:Str MonType_ping}" Checked="OnTypeChanged" />
-                            <RadioButton x:Name="TypeFile" GroupName="MonType" Style="{StaticResource Segment}" Tag="file" Content="{local:Str MonType_file}" Checked="OnTypeChanged" />
-                        </WrapPanel>
-                        <TextBlock x:Name="TypeError" Style="{StaticResource ErrorText}" Margin="0,5,0,0" Visibility="Collapsed" />
+                            <!-- tcp・ping: ホスト(tcp はポートも) -->
+                            <Grid x:Name="HostField" Margin="0,14,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="{local:Str Mon_Host}" Style="{StaticResource FieldCaption}" />
+                                    <TextBox x:Name="HostBox" FontFamily="{DynamicResource MonoFont}" AutomationProperties.Name="{local:Str Mon_Host}" />
+                                    <TextBlock x:Name="HostError" Style="{StaticResource ErrorText}" Margin="0,5,0,0" Visibility="Collapsed" />
+                                </StackPanel>
+                                <StackPanel x:Name="PortField" Grid.Column="1" Margin="12,0,0,0">
+                                    <TextBlock Text="{local:Str Mon_Port}" Style="{StaticResource FieldCaption}" />
+                                    <TextBox x:Name="PortBox" Width="96" FontFamily="{DynamicResource MonoFont}" TextAlignment="Right" AutomationProperties.Name="{local:Str Mon_Port}" />
+                                    <TextBlock x:Name="PortError" Style="{StaticResource ErrorText}" Margin="0,5,0,0" MaxWidth="96" Visibility="Collapsed" />
+                                </StackPanel>
+                            </Grid>
 
-                        <!-- tcp・ping: ホスト(tcp はポートも) -->
-                        <Grid x:Name="HostField" Margin="0,14,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel>
-                                <TextBlock Text="{local:Str Mon_Host}" Style="{StaticResource FieldCaption}" />
-                                <TextBox x:Name="HostBox" FontFamily="{DynamicResource MonoFont}" />
-                                <TextBlock x:Name="HostError" Style="{StaticResource ErrorText}" Margin="0,5,0,0" Visibility="Collapsed" />
+                            <!-- http: アドレス -->
+                            <StackPanel x:Name="UrlField" Margin="0,14,0,0" Visibility="Collapsed">
+                                <TextBlock Text="{local:Str Mon_Url}" Style="{StaticResource FieldCaption}" />
+                                <TextBox x:Name="UrlBox" FontFamily="{DynamicResource MonoFont}" AutomationProperties.Name="{local:Str Mon_Url}" />
+                                <TextBlock Text="{local:Str Mon_UrlNote}" Style="{StaticResource NoteText}" Margin="0,4,0,0" />
+                                <TextBlock x:Name="UrlError" Style="{StaticResource ErrorText}" Margin="0,5,0,0" Visibility="Collapsed" />
                             </StackPanel>
-                            <StackPanel x:Name="PortField" Grid.Column="1" Margin="12,0,0,0">
-                                <TextBlock Text="{local:Str Mon_Port}" Style="{StaticResource FieldCaption}" />
-                                <TextBox x:Name="PortBox" Width="96" FontFamily="{DynamicResource MonoFont}" TextAlignment="Right" />
-                                <TextBlock x:Name="PortError" Style="{StaticResource ErrorText}" Margin="0,5,0,0" MaxWidth="96" Visibility="Collapsed" />
-                            </StackPanel>
-                        </Grid>
 
-                        <!-- http: アドレス -->
-                        <StackPanel x:Name="UrlField" Margin="0,14,0,0" Visibility="Collapsed">
-                            <TextBlock Text="{local:Str Mon_Url}" Style="{StaticResource FieldCaption}" />
-                            <TextBox x:Name="UrlBox" FontFamily="{DynamicResource MonoFont}" />
-                            <TextBlock Text="{local:Str Mon_UrlNote}" Style="{StaticResource NoteText}" Margin="0,4,0,0" />
-                            <TextBlock x:Name="UrlError" Style="{StaticResource ErrorText}" Margin="0,5,0,0" Visibility="Collapsed" />
-                        </StackPanel>
-
-                        <!-- file: 場所と古さの上限 -->
-                        <StackPanel x:Name="PathField" Margin="0,14,0,0" Visibility="Collapsed">
-                            <TextBlock Text="{local:Str Mon_Path}" Style="{StaticResource FieldCaption}" />
-                            <TextBox x:Name="PathBox" FontFamily="{DynamicResource MonoFont}" />
-                            <TextBlock x:Name="PathError" Style="{StaticResource ErrorText}" Margin="0,5,0,0" Visibility="Collapsed" />
-                            <TextBlock Text="{local:Str Mon_MaxAge}" Style="{StaticResource FieldCaption}" Margin="0,12,0,5" />
-                            <StackPanel Orientation="Horizontal">
-                                <TextBox x:Name="MaxAgeBox" Width="96" FontFamily="{DynamicResource MonoFont}" TextAlignment="Right" />
-                                <TextBlock Text="{local:Str Mon_Sec}" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="8,0,0,0" />
-                            </StackPanel>
-                            <TextBlock x:Name="MaxAgeError" Style="{StaticResource ErrorText}" Margin="0,5,0,0" Visibility="Collapsed" />
-                        </StackPanel>
-
-                        <!-- 間隔・待つ時間・異常にする回数 -->
-                        <WrapPanel Margin="0,14,0,0">
-                            <StackPanel Margin="0,0,16,0" Width="150">
-                                <TextBlock Text="{local:Str Mon_Interval}" Style="{StaticResource FieldCaption}" />
+                            <!-- file: 場所と古さの上限 -->
+                            <StackPanel x:Name="PathField" Margin="0,14,0,0" Visibility="Collapsed">
+                                <TextBlock Text="{local:Str Mon_Path}" Style="{StaticResource FieldCaption}" />
+                                <TextBox x:Name="PathBox" FontFamily="{DynamicResource MonoFont}" AutomationProperties.Name="{local:Str Mon_Path}" />
+                                <TextBlock x:Name="PathError" Style="{StaticResource ErrorText}" Margin="0,5,0,0" Visibility="Collapsed" />
+                                <TextBlock Text="{local:Str Mon_MaxAge}" Style="{StaticResource FieldCaption}" Margin="0,12,0,5" />
                                 <StackPanel Orientation="Horizontal">
-                                    <TextBox x:Name="IntervalBox" Width="96" FontFamily="{DynamicResource MonoFont}" TextAlignment="Right" />
+                                    <TextBox x:Name="MaxAgeBox" Width="96" FontFamily="{DynamicResource MonoFont}" TextAlignment="Right" AutomationProperties.Name="{local:Str Mon_MaxAge}" />
                                     <TextBlock Text="{local:Str Mon_Sec}" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="8,0,0,0" />
                                 </StackPanel>
-                                <TextBlock x:Name="IntervalError" Style="{StaticResource ErrorText}" Margin="0,5,0,0" Visibility="Collapsed" />
+                                <TextBlock x:Name="MaxAgeError" Style="{StaticResource ErrorText}" Margin="0,5,0,0" Visibility="Collapsed" />
                             </StackPanel>
-                            <StackPanel x:Name="TimeoutField" Margin="0,0,16,0" Width="150">
-                                <TextBlock Text="{local:Str Mon_Timeout}" Style="{StaticResource FieldCaption}" />
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBox x:Name="TimeoutBox" Width="96" FontFamily="{DynamicResource MonoFont}" TextAlignment="Right" />
-                                    <TextBlock Text="ms" FontFamily="{DynamicResource MonoFont}" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="8,0,0,0" />
-                                </StackPanel>
-                                <TextBlock x:Name="TimeoutError" Style="{StaticResource ErrorText}" Margin="0,5,0,0" Visibility="Collapsed" />
-                            </StackPanel>
-                            <StackPanel Width="150">
-                                <TextBlock Text="{local:Str Mon_Threshold}" Style="{StaticResource FieldCaption}" />
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBox x:Name="ThresholdBox" Width="96" FontFamily="{DynamicResource MonoFont}" TextAlignment="Right" />
-                                    <TextBlock Text="{local:Str Mon_Times}" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="8,0,0,0" />
-                                </StackPanel>
-                                <TextBlock x:Name="ThresholdError" Style="{StaticResource ErrorText}" Margin="0,5,0,0" Visibility="Collapsed" />
-                            </StackPanel>
-                        </WrapPanel>
 
-                        <DockPanel x:Name="DialogMessage" Margin="0,14,0,0" Visibility="Collapsed">
-                            <TextBlock DockPanel.Dock="Left" Style="{StaticResource Icon}" FontSize="12" Text="{x:Static local:Glyphs.Warning}" Foreground="{DynamicResource DangerBrush}" Margin="0,1,8,0" VerticalAlignment="Top" />
-                            <TextBlock x:Name="DialogMessageText" Style="{StaticResource ErrorText}" />
-                        </DockPanel>
-
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,22,0,0">
-                            <Button x:Name="DialogCancel" Content="{local:Str Confirm_Cancel}" Click="OnDialogCancel" />
-                            <Button x:Name="DialogSave" Style="{StaticResource PrimaryButton}" Content="{local:Str Mon_Save}" Margin="8,0,0,0" Click="OnDialogSave" />
+                            <!-- 間隔・待つ時間・異常にする回数(3 つ目は後ろの字が長い。1 段に並ぶ幅を残す) -->
+                            <WrapPanel Margin="0,14,0,0">
+                                <StackPanel Margin="0,0,14,0" Width="128">
+                                    <TextBlock Text="{local:Str Mon_Interval}" Style="{StaticResource FieldCaption}" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBox x:Name="IntervalBox" Width="96" FontFamily="{DynamicResource MonoFont}" TextAlignment="Right" AutomationProperties.Name="{local:Str Mon_Interval}" />
+                                        <TextBlock Text="{local:Str Mon_Sec}" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="IntervalError" Style="{StaticResource ErrorText}" Margin="0,5,0,0" Visibility="Collapsed" />
+                                </StackPanel>
+                                <StackPanel x:Name="TimeoutField" Margin="0,0,14,0" Width="128">
+                                    <TextBlock Text="{local:Str Mon_Timeout}" Style="{StaticResource FieldCaption}" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBox x:Name="TimeoutBox" Width="96" FontFamily="{DynamicResource MonoFont}" TextAlignment="Right" AutomationProperties.Name="{local:Str Mon_Timeout}" />
+                                        <TextBlock Text="ms" FontFamily="{DynamicResource MonoFont}" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="TimeoutError" Style="{StaticResource ErrorText}" Margin="0,5,0,0" Visibility="Collapsed" />
+                                </StackPanel>
+                                <StackPanel MaxWidth="218">
+                                    <TextBlock Text="{local:Str Mon_Threshold}" Style="{StaticResource FieldCaption}" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBox x:Name="ThresholdBox" Width="96" FontFamily="{DynamicResource MonoFont}" TextAlignment="Right" AutomationProperties.Name="{local:Str Mon_Threshold}" />
+                                        <TextBlock Text="{local:Str Mon_Times}" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="ThresholdError" Style="{StaticResource ErrorText}" Margin="0,5,0,0" Visibility="Collapsed" />
+                                </StackPanel>
+                            </WrapPanel>
                         </StackPanel>
+                    </ScrollViewer>
+                    <DockPanel x:Name="DialogMessage" Grid.Row="2" Margin="0,14,0,0" Visibility="Collapsed">
+                        <TextBlock DockPanel.Dock="Left" Style="{StaticResource Icon}" FontSize="12" Text="{x:Static local:Glyphs.Warning}" Foreground="{DynamicResource DangerBrush}" Margin="0,1,8,0" VerticalAlignment="Top" />
+                        <TextBlock x:Name="DialogMessageText" Style="{StaticResource ErrorText}" />
+                    </DockPanel>
+                    <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,22,0,0">
+                        <Button x:Name="DialogCancel" Content="{local:Str Confirm_Cancel}" Click="OnDialogCancel" />
+                        <Button x:Name="DialogSave" Style="{StaticResource PrimaryButton}" Content="{local:Str Mon_Save}" Margin="8,0,0,0" Click="OnDialogSave" />
                     </StackPanel>
-                </ScrollViewer>
+                </Grid>
             </Border>
         </Grid>
     </Grid>

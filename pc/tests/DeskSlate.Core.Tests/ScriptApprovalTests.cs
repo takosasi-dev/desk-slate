@@ -111,7 +111,7 @@ public class ScriptApprovalTests
     {
         var back = PanelFile.Import("""{ "pages": [ { "id": "p", "name": "x", "rows": 9, "cols": 1, "buttons": [ { "id": "b", "color": "pink", "action": { "type": "media", "command": "next" } } ] } ], "pageRules": [ { "exe": "Code.EXE", "pageId": "p" } ] }""");
 
-        Assert.Equal((3, 5), (back.Pages[0].Rows, back.Pages[0].Cols));
+        Assert.Equal((6, 2), (back.Pages[0].Rows, back.Pages[0].Cols)); // 近い方の端
         Assert.Equal("gray", back.Pages[0].Buttons[0].Color);
         Assert.Equal("code.exe", back.PageRules[0].Exe);
     }

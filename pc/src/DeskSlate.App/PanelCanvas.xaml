@@ -1,0 +1,130 @@
+<UserControl x:Class="DeskSlate.App.PanelCanvas"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:DeskSlate.App">
+    <!-- パネルの下絵: 端末と同じ見え方の升目(枠の大きさは MeasureOverride が決める)。下に、消えている時と点いている時の切り替えと、使えるキー。
+         点線の枠(LandFrame)は落ちる所、Ghost は引いている鍵、LandMark はエクスプローラーの物を落とすとどうなるか -->
+    <StackPanel>
+        <Border Background="{DynamicResource BgBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1,1,1,2" CornerRadius="12" Padding="10" HorizontalAlignment="Center">
+            <Grid x:Name="Host" Background="Transparent" AllowDrop="True" PreviewMouseLeftButtonDown="OnDown" MouseMove="OnMove" MouseLeftButtonUp="OnUp" LostMouseCapture="OnLost"
+                  MouseRightButtonUp="OnMenu" RequestBringIntoView="OnBring" DragEnter="OnFileOver" DragOver="OnFileOver" DragLeave="OnFileLeave" Drop="OnFileDrop">
+                <ListBox x:Name="Cells" Background="Transparent" BorderThickness="0" Padding="0" Focusable="False" IsTextSearchEnabled="False" Foreground="{DynamicResource TextBrush}"
+                         AutomationProperties.Name="{local:Str Dash_Board}" PreviewKeyDown="OnKey" PreviewKeyUp="OnKeyUp" SelectionChanged="OnSelected">
+                    <ListBox.Template>
+                        <ControlTemplate TargetType="ListBox">
+                            <ItemsPresenter />
+                        </ControlTemplate>
+                    </ListBox.Template>
+                    <ListBox.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <Canvas />
+                        </ItemsPanelTemplate>
+                    </ListBox.ItemsPanel>
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="Canvas.Left" Value="{Binding Box.X}" />
+                            <Setter Property="Canvas.Top" Value="{Binding Box.Y}" />
+                            <Setter Property="Width" Value="{Binding Box.Width}" />
+                            <Setter Property="Height" Value="{Binding Box.Height}" />
+                            <Setter Property="Cursor" Value="Hand" />
+                            <Setter Property="ToolTip" Value="{Binding Tip}" />
+                            <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
+                            <Setter Property="AutomationProperties.ItemStatus" Value="{Binding Status}" />
+                            <Setter Property="FocusVisualStyle">
+                                <Setter.Value>
+                                    <!-- 選んだ印(外の輪)と分けて、内側に点線 -->
+                                    <Style>
+                                        <Setter Property="Control.Template">
+                                            <Setter.Value>
+                                                <ControlTemplate>
+                                                    <Rectangle Margin="4,4,4,6" RadiusX="5" RadiusY="5" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1" StrokeDashArray="2 2" SnapsToDevicePixels="True" />
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </Setter.Value>
+                            </Setter>
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ListBoxItem">
+                                        <Grid Background="Transparent">
+                                            <Grid x:Name="Slot" Visibility="Collapsed">
+                                                <Rectangle x:Name="SlotLine" RadiusX="7" RadiusY="7" Stroke="{DynamicResource LineBrush}" StrokeThickness="1.5" StrokeDashArray="2.5 2.5" />
+                                                <TextBlock x:Name="Plus" Style="{StaticResource Icon}" FontSize="14" Text="{x:Static local:Glyphs.Add}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource TextMutedBrush}" Opacity="0.4" />
+                                            </Grid>
+                                            <Rectangle x:Name="Ring" Margin="-3" RadiusX="10" RadiusY="10" Stroke="{DynamicResource AccentBrush}" StrokeThickness="2" Visibility="Hidden" IsHitTestVisible="False" />
+                                            <local:KeyFace x:Name="Key" Look="{Binding Look}" Cell="{Binding Dp}" Pressed="{Binding Pressed}" />
+                                            <Rectangle x:Name="Shine" RadiusX="7" RadiusY="7" Fill="{DynamicResource EdgeHighlightBrush}" Opacity="0" IsHitTestVisible="False" />
+                                        </Grid>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Shine" Property="Opacity" Value="0.45" />
+                                                <Setter TargetName="Plus" Property="Opacity" Value="1" />
+                                                <Setter TargetName="Plus" Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                                                <Setter TargetName="SlotLine" Property="Stroke" Value="{DynamicResource AccentLineBrush}" />
+                                            </Trigger>
+                                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                                <Setter TargetName="Plus" Property="Opacity" Value="1" />
+                                                <Setter TargetName="Plus" Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                                            </Trigger>
+                                            <Trigger Property="IsSelected" Value="True">
+                                                <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
+                                                <Setter TargetName="Plus" Property="Opacity" Value="1" />
+                                                <Setter TargetName="Plus" Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                                            </Trigger>
+                                            <DataTrigger Binding="{Binding IsEmpty}" Value="True">
+                                                <Setter TargetName="Slot" Property="Visibility" Value="Visible" />
+                                                <Setter TargetName="Shine" Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding Dragging}" Value="True">
+                                                <Setter TargetName="Key" Property="Opacity" Value="0" />
+                                                <Setter TargetName="Shine" Property="Visibility" Value="Collapsed" />
+                                                <Setter TargetName="Ring" Property="Visibility" Value="Hidden" />
+                                            </DataTrigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                </ListBox>
+                <Canvas IsHitTestVisible="False">
+                    <Rectangle x:Name="LandFrame" RadiusX="7" RadiusY="7" Fill="{DynamicResource AccentSoftBrush}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.5" StrokeDashArray="3 3"
+                               Opacity="0.75" Visibility="Hidden" />
+                    <local:DropMark x:Name="LandMark" SizeChanged="OnMarkSize" />
+                    <Grid x:Name="Ghost" Opacity="0.92" Visibility="Hidden">
+                        <local:KeyFace x:Name="GhostFace" />
+                        <!-- 写しを置く印 -->
+                        <Border x:Name="CopyMark" Width="20" Height="20" CornerRadius="10" Background="{DynamicResource AccentBrush}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-6,-6">
+                            <TextBlock Style="{StaticResource Icon}" FontSize="11" Text="{x:Static local:Glyphs.Add}" Foreground="{DynamicResource OnAccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                    </Grid>
+                </Canvas>
+            </Grid>
+        </Border>
+
+        <StackPanel x:Name="Foot">
+            <WrapPanel Margin="0,12,0,0" HorizontalAlignment="Center">
+                <RadioButton x:Name="OffView" Style="{StaticResource Segment}" Content="{local:Str Look_Off}" IsChecked="True" Checked="OnLitView" />
+                <RadioButton x:Name="LitView" Style="{StaticResource Segment}" Content="{local:Str Look_Lit}" Margin="0" Checked="OnLitView" />
+            </WrapPanel>
+            <!-- 使えるキー(下絵にフォーカスがある時) -->
+            <ItemsControl x:Name="Keys" Focusable="False" Margin="0,12,0,0" MaxWidth="800" HorizontalAlignment="Center">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <WrapPanel HorizontalAlignment="Center" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="{x:Type local:KeyTip}">
+                        <StackPanel Orientation="Horizontal" Margin="0,0,16,6">
+                            <ItemsControl Style="{StaticResource KeyCaps}" ItemsSource="{Binding Caps}" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding Text}" Style="{StaticResource NoteText}" VerticalAlignment="Center" Margin="6,0,0,0" />
+                        </StackPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

@@ -1,5 +1,6 @@
 // PC への TLS 1.2 の接続 1 本。ペアリング済みなら、握手の中で証明書の DER の SHA-256 を覚えた指紋と比べ、
 // 合わなければ何も送らずに閉じる(FingerprintMismatchException)。ペアリングの時だけ証明書を受け入れて DER を控える。
+// 送りの待ち行列は接続ごとに持つ: 相手が読まずに送りが詰まっても、読む側(無通信の見張り)と次の接続を待たせない。
 package io.github.takosasidev.deskslate.link
 
 import android.annotation.SuppressLint
@@ -11,6 +12,8 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.X509TrustManager
@@ -24,17 +27,50 @@ class LinkSocket private constructor(private val raw: Socket, private val tls: S
     private val input = BufferedInputStream(tls.inputStream, 64 * 1024)
     private val output = BufferedOutputStream(tls.outputStream, 64 * 1024)
     private val writeLock = Any()
+    private val outbox = Executors.newSingleThreadExecutor { r -> Thread(r, "DeskSlateSend").apply { isDaemon = true } }
 
     /** 次の枠。流れが終わったら null。読みの待ちが [connect] の readTimeoutMs を超えたら SocketTimeoutException。 */
     fun read(): Frame? = FrameCodec.read(input)
 
-    /** どのスレッドから呼んでもよい(枠が混ざらないよう 1 つのロックを通す)。メインスレッドからは呼ばない。 */
+    /** その場で送る(枠が混ざらないよう 1 つのロックを通す)。相手が読まない間は戻らないので、メインスレッドと読む側のスレッドからは [post] を使う。 */
     fun send(type: Int, payload: ByteArray = EMPTY) {
         synchronized(writeLock) { FrameCodec.write(output, type, payload) }
     }
 
-    /** 読みで待っている別のスレッドも起こすため、下の TCP から閉じる。 */
+    /** 受け付けた順に別のスレッドで送る。送れなければ(閉じた後も)[onFail] を呼ぶ(呼ぶスレッドは決まっていない)。 */
+    fun post(type: Int, payload: ByteArray = EMPTY, onFail: (() -> Unit)? = null) {
+        try {
+            outbox.execute {
+                try {
+                    send(type, payload)
+                } catch (_: Exception) {
+                    onFail?.invoke()
+                }
+            }
+        } catch (_: RejectedExecutionException) {
+            onFail?.invoke()
+        }
+    }
+
+    /** 待っている送りと [last] を順に送ってから閉じる(詰まっていれば、読む側が無通信に気づいて閉じる)。 */
+    fun finish(last: List<Pair<Int, ByteArray>>) {
+        try {
+            outbox.execute {
+                try {
+                    last.forEach { (type, payload) -> send(type, payload) }
+                } catch (_: Exception) {
+                    // もう切れている
+                }
+                close()
+            }
+        } catch (_: RejectedExecutionException) {
+            // もう閉じている
+        }
+    }
+
+    /** 読みや送りで待っている別のスレッドも起こすため、下の TCP から閉じる。待っていた送りは、失敗として返る。 */
     override fun close() {
+        outbox.shutdown()
         try {
             raw.close()
         } catch (_: Exception) {

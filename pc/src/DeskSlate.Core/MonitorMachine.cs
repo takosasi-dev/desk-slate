@@ -29,8 +29,8 @@ public sealed class MonitorMachine(MonitorDef def)
 
     public MonitorStatus Status => new(Def.Id, Def.Name, State, Since, LastReason, [.. _recent]);
 
-    /// <summary>1 回分の結果を入れる。DashAlert を出すべき移り変わりなら、その文(画面設計書 §5)を返す。</summary>
-    public string? Record(ProbeResult result, DateTimeOffset now)
+    /// <summary>1 回分の結果を入れる。DashAlert を出すべき移り変わりなら、その文(画面設計書 §5。英語の文は PC の通知と同じ)を返す。</summary>
+    public string? Record(ProbeResult result, DateTimeOffset now, bool english = false)
     {
         _recent.Enqueue(result.Ok);
         while (_recent.Count > RecentMax)
@@ -49,7 +49,7 @@ public sealed class MonitorMachine(MonitorDef def)
                 Since = now;
             }
 
-            return before == "bad" ? $"{Def.Name} が正常に戻りました" : null;
+            return before != "bad" ? null : english ? $"{Def.Name} is back up" : $"{Def.Name} が正常に戻りました";
         }
 
         _fails++;
@@ -58,7 +58,7 @@ public sealed class MonitorMachine(MonitorDef def)
         {
             State = "bad";
             Since = now;
-            return $"{Def.Name} が異常になりました({LastReason})";
+            return english ? $"{Def.Name} is down ({LastReason})" : $"{Def.Name} が異常になりました({LastReason})";
         }
 
         return null;

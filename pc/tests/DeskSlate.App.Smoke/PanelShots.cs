@@ -89,6 +89,10 @@ internal static partial class Program
         ed.SelectButton(Id("QuickGate"));
         ed.Apply(d => d with { Action = new OpenAction { Kind = "url", Target = "ftp://example.com/" } });
         Part(ed.EditorBody, P("part-p3-open-error"));
+        ed.SelectButton(Id("再生/停止"));
+        ed.SelectButton(Id("QuickGate"));
+        Shot(stage, W, 800, P("p3-draft")); // 書きかけの札と、盤のマスの印
+        Click(ed.DraftDiscard);
 
         // 承認の要るスクリプトと承認の確かめ
         ed.SelectButton(Id("デプロイ"));
@@ -103,11 +107,11 @@ internal static partial class Program
         ed.Refresh(force: true);
 
         // いちばん大きい盤(6 行 8 列)を広い窓と最小の窓で
-        ed.PageBox.SelectedItem = host.Settings.Panel.Pages[1];
+        ed.OpenPage(host.Settings.Panel.Pages[1].Id);
         ed.SetSize(host.Settings.Panel.Pages[1], 6, 8);
         Shot(stage, W, null, P("p3-8cols-full"));
         Shot(stage, NarrowW, null, P("p3-8cols-narrow-full"));
-        ed.PageBox.SelectedItem = host.Settings.Panel.Pages[0];
+        ed.OpenPage(host.Settings.Panel.Pages[0].Id);
 
         // 帯: 承認の要るスクリプト(状態の画面)
         view.ShowSection(MainView.StatusSection);

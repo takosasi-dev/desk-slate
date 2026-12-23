@@ -1,4 +1,4 @@
-// Phase 3〜5 の確かめと写真: P4 ミキサー(並び・固定・隠す・戻す・デバイスなし)、P7 読み取りとパッド(各項目の保存と誤りの文)、写真の保存の通知の間引き。
+// Phase 3〜5 の確かめと写真: P4 ミキサー(並び・固定・隠す・戻す・デバイスなし。卓を動かす確かめは MixerDeskChecks)、P7 読み取りとパッド(各項目の保存と誤りの文)、写真の保存の通知の間引き。
 // 音量とクリップボードは偽の口(見本のセッション 3 つ、書かれた数を数えるだけ)。行は作り物の MixerAppRow を ShowRows に渡す(Core の中身が無くても写る)。
 // Core の MixerService が中身を持つ(合流の後)ときだけ、偽の音の口から読んだ行の確かめも走らせる。
 using System.IO;
@@ -88,19 +88,21 @@ internal static partial class Program
         }
     }
 
-    /// <summary>画面設計書 §4.3 の絵に合わせた見本の行。</summary>
+    /// <summary>画面設計書 §4.3 の絵に合わせた見本の行(並びは Core の決めた順の形: 音を出している物 → 名前)。</summary>
     private static MixerAppRow[] SampleRows() =>
     [
-        new("system", Strings.Get("Mixer_SystemSounds"), 40, false, false, false, false),
-        new("discord.exe", "discord", 85, false, true, false, false),
         new("chrome.exe", "chrome", 30, true, true, false, false),
-        new("spotify.exe", "spotify", 60, false, false, false, false),
+        new("discord.exe", "discord", 85, false, true, false, false),
         new("game.exe", "game", 70, false, true, false, false),
+        new("spotify.exe", "spotify", 60, false, false, false, false),
+        new("system", Strings.Get("Mixer_SystemSounds"), 40, false, false, false, false),
     ];
 
-    private static List<string> Keys(MixerView mv) => [.. mv.RowList.Items.Cast<MixerViewRow>().Select(r => r.Key)];
+    private static List<string> Keys(MixerView mv) => [.. mv.Strips.Select(s => s.Key)];
 
-    /// <summary>P4: 端末と同じ並び・固定・隠す・戻す・固定しただけの exe・デバイスなし・行なし・16 行の注意・機能オフ。</summary>
+    private static MixerStrip StripOf(MixerView mv, string key) => mv.Strips.Single(s => s.Key == key);
+
+    /// <summary>P4: 並び(Core のまま)・固定・隠す・戻す・固定しただけの exe・デバイスなし・行なし・16 本の注意・機能オフ。</summary>
     private static void CheckMixer(AppHost host, MainView view, Fakes fakes)
     {
         var mv = view.MixerPage;
@@ -108,14 +110,15 @@ internal static partial class Program
         Check(mv.Visibility == Visibility.Visible, "左の一覧で「ミキサー」を選ぶと P4 が出る");
         Await(host.ApplySettingsAsync(host.Settings with { MixerPinned = [], MixerHidden = [] }));
 
+        mv.ShowRows([.. Enumerable.Reverse(SampleRows())], hasDevice: true);
+        Check(Keys(mv).SequenceEqual(["system", "spotify.exe", "game.exe", "discord.exe", "chrome.exe"]), $"並びは渡された順のまま(Core が決める。画面では並べ替えない): {string.Join(",", Keys(mv))}");
+        var chrome = StripOf(mv, "chrome.exe");
+        Check(chrome is { Volume: 30, Muted: true } && chrome.Number.Text == "30" && chrome.MuteText.Text == Strings.Get("Mixer_Muted"), "音量は数とつまみ、消音は文字でも出す");
         mv.ShowRows(SampleRows(), hasDevice: true);
-        Check(Keys(mv).SequenceEqual(["chrome.exe", "discord.exe", "game.exe", "spotify.exe", "system"]), $"音を出している物 → 名前順: {string.Join(",", Keys(mv))}");
-        var chrome = mv.RowList.Items.Cast<MixerViewRow>().First();
-        Check(chrome is { VolumeText: "30", Muted: true, Present: true } && chrome.Meter.Count(x => x) == 4 && chrome.Meter.Count == MixerView.MeterSegments,
-            "音量は数と灯の列(30 → 12 個のうち 4)、消音の印");
-        var source = mv.RowList.ItemsSource;
+        var strips = mv.Strips.ToList();
+        Check(Keys(mv).SequenceEqual(["chrome.exe", "discord.exe", "game.exe", "spotify.exe", "system"]) && ReferenceEquals(strips[0], chrome), "並びが変わっても、同じアプリのチャンネルは作り直さない");
         mv.ShowRows(SampleRows(), hasDevice: true); // 別の配列で同じ中身(見回りで読み直した形)
-        Check(ReferenceEquals(source, mv.RowList.ItemsSource), "中身が同じなら行の部品を作り直さない(見回りのたびに押しているスイッチを外さない)");
+        Check(mv.Strips.SequenceEqual(strips), "中身が同じなら、そのまま(見回りのたびに押している鍵を外さない)");
 
         mv.SetPinned("spotify.exe", true);
         Check(host.Settings.MixerPinned.SequenceEqual(["spotify.exe"]) && Keys(mv)[0] == "spotify.exe", "先頭に固定すると mixerPinned に入り、音を出していなくても先頭");
@@ -124,8 +127,9 @@ internal static partial class Program
             && mv.HiddenList.Items.Cast<MixerHiddenRow>().Single() is { Key: "game.exe", Name: "game" } && mv.HiddenNone.Visibility != Visibility.Visible,
             "隠すと行が消えて「隠しているアプリ」に移る");
         mv.SetPinned("obs64.exe", true);
-        Check(Keys(mv).Take(2).SequenceEqual(["spotify.exe", "obs64.exe"]) && mv.RowList.Items.Cast<MixerViewRow>().ElementAt(1) is { Present: false, VolumeText: "-", Name: "obs64" },
-            "固定したのにセッションの無い exe も固定の順で出す(外せるように)");
+        Check(Keys(mv).Take(2).SequenceEqual(["spotify.exe", "obs64.exe"]) && StripOf(mv, "obs64.exe") is { Pinned: true } obs && obs.NameText.Text == "obs64"
+            && obs.Number.Text == Strings.Get("Mixer_NotRunning") && !obs.Fader.IsEnabled && !obs.MuteKey.IsEnabled && obs.MoreButton.IsEnabled,
+            "固定したのにセッションの無い exe も固定の順で出す(「動いていません」。動かせないが、固定は外せる)");
         mv.SetHidden("system", true);
         Check(mv.HiddenList.Items.Cast<MixerHiddenRow>().Any(r => r is { Key: "system", Name: var n } && n == Strings.Get("Mixer_SystemSounds")), "システム音を隠すと「システム音」の名前で出る");
         mv.SetHidden("game.exe", false);
@@ -135,12 +139,12 @@ internal static partial class Program
             "戻すと元の並びに戻り、固定を外すと消える");
 
         mv.ShowRows([], hasDevice: false);
-        Check(mv.NoDevicePanel.Visibility == Visibility.Visible && mv.RowList.Items.Count == 0 && mv.EmptyPanel.Visibility != Visibility.Visible, "再生デバイスが無いときの文");
+        Check(mv.NoDevicePanel.Visibility == Visibility.Visible && Keys(mv).Count == 0 && mv.MasterSlot.Visibility != Visibility.Visible && mv.EmptyPanel.Visibility != Visibility.Visible, "再生デバイスが無いときの文(全体も出さない)");
         Await(host.ApplySettingsAsync(host.Settings with { MixerPinned = [] }));
         mv.ShowRows([], hasDevice: true);
         Check(mv.EmptyPanel.Visibility == Visibility.Visible && mv.NoDevicePanel.Visibility != Visibility.Visible, "行が無いときの文");
         mv.ShowRows([.. Enumerable.Range(0, 17).Select(i => new MixerAppRow($"app{i:00}.exe", $"app{i:00}", 50, false, true, false, false))], hasDevice: true);
-        Check(mv.LimitText.Visibility == Visibility.Visible && mv.LimitText.Text == Strings.Format("Mixer_Limit", MixerService.MaxRows), "17 行あれば「上から 16 行」の注意");
+        Check(mv.LimitText.Visibility == Visibility.Visible && mv.LimitText.Text == Strings.Format("Mixer_Limit", MixerService.MaxRows), "17 本あれば「端末に出るのは左から 16 本」の注意");
 
         Await(host.ApplySettingsAsync(host.Settings with { Features = host.Settings.Features with { Mixer = false } }));
         view.Refresh();
@@ -162,7 +166,7 @@ internal static partial class Program
                 $"偽の音の口のセッション 3 つが P4 の 3 行になる: {string.Join(",", keys)}");
         }
 
-        Check(fakes.Audio.Sets.Count == 0, "P4 は音量を変えない");
+        Check(fakes.Audio.Sets.Count == 0, "P4 は、描くだけでは音量を書かない");
     }
 
     /// <summary>P7: 既定値・渡し方・末尾のキー・打つ間隔・保存先(参照)・クリップボード・速さ・スクロール・機能オフ・描き直しで打ちかけの文字を消さない。</summary>
@@ -261,6 +265,7 @@ internal static partial class Program
         // P4: 固定 1 つ(音なし)・隠す 2 つ・消音 1 つ
         Await(host.ApplySettingsAsync(host.Settings with { MixerPinned = ["spotify.exe"], MixerHidden = ["steamwebhelper.exe", "game.exe"] }));
         view.Refresh();
+        host.RefreshMixer(); // 全体・出力先・マイクも出る形で撮る
         view.ShowSection(MainView.MixerSection);
         mv.ShowRows(SampleRows(), hasDevice: true);
         Shot(stage, W, 800, P("p4-mixer"));

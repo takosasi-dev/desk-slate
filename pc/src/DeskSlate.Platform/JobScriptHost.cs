@@ -1,5 +1,5 @@
 // スクリプトの起動の本物(FR-9・§9.5): シェルを通さず窓を出さずに起動し、標準出力と標準エラーを合わせて先頭 4,000 文字だけ持つ。
-// プロセスはジョブ オブジェクト(KILL_ON_JOB_CLOSE)に入れ、Kill はジョブごと(子も)終わらせる。昇格の動詞は使わない(UseShellExecute = false)。
+// プロセスはジョブ オブジェクト(KILL_ON_JOB_CLOSE)に入れ、Kill はジョブごと(子も)終わらせる。自分で終わったスクリプトが起動した物は残す。昇格の動詞は使わない(UseShellExecute = false)。
 // 標準入力はすぐ閉じる(pause や Read-Host で止まらずに先へ進む)。
 using System.IO;
 using System.ComponentModel;
@@ -24,11 +24,7 @@ public sealed class JobScriptHost : IScriptHost
         }
 
         var job = CreateJobObjectW(IntPtr.Zero, null);
-        var limits = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION
-        {
-            BasicLimitInformation = new JOBOBJECT_BASIC_LIMIT_INFORMATION { LimitFlags = JobObjectLimitKillOnJobClose },
-        };
-        if (job.IsInvalid || !SetInformationJobObject(job, JobObjectExtendedLimitInformation, ref limits, (uint)Marshal.SizeOf<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>()))
+        if (job.IsInvalid || !SetLimits(job, JobObjectLimitKillOnJobClose))
         {
             job.Dispose();
             return null;
@@ -85,8 +81,18 @@ public sealed class JobScriptHost : IScriptHost
         return new JobProcess(process, job);
     }
 
+    private static bool SetLimits(JobHandle job, uint flags)
+    {
+        var limits = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+        {
+            BasicLimitInformation = new JOBOBJECT_BASIC_LIMIT_INFORMATION { LimitFlags = flags },
+        };
+        return SetInformationJobObject(job, JobObjectExtendedLimitInformation, ref limits, (uint)Marshal.SizeOf<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>());
+    }
+
     private sealed class JobProcess : IScriptProcess
     {
+        private static readonly TimeSpan OutputGrace = TimeSpan.FromMilliseconds(500);
         private readonly Process _process;
         private readonly JobHandle _job;
         private readonly Lock _lock = new();
@@ -132,16 +138,33 @@ public sealed class JobScriptHost : IScriptHost
         {
             lock (_lock)
             {
-                _job.Dispose(); // KILL_ON_JOB_CLOSE で、まだ動いている物は終わる(§10: 終了の前に実行中を終わらせる)
+                // 自分で終わったスクリプトが起動した物(アプリなど)は残す。Kill の後なら子ももう終わっている
+                if (Exited.IsCompletedSuccessfully && !_job.IsClosed)
+                {
+                    SetLimits(_job, 0);
+                }
+
+                _job.Dispose(); // 途中で閉じる時は KILL_ON_JOB_CLOSE で子まで終わる(§10: 終了の前に実行中を終わらせる)
             }
 
             _process.Dispose();
         }
 
         // WaitForExitAsync は、読み出しを始めたパイプを最後まで読み終えてから戻る(OutputHead が揃ってから Exited が終わる)。
+        // スクリプトが起動した物が出力の口を受け継いで動き続けると終わりが来ないので、プロセスが終わった後は少しだけ待つ
         private async Task<int> WaitAsync()
         {
-            await _process.WaitForExitAsync().ConfigureAwait(false);
+            var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _process.EnableRaisingEvents = true;
+            _process.Exited += (_, _) => ended.TrySetResult();
+            if (_process.HasExited)
+            {
+                ended.TrySetResult();
+            }
+
+            var drained = _process.WaitForExitAsync();
+            await ended.Task.ConfigureAwait(false);
+            await Task.WhenAny(drained, Task.Delay(OutputGrace)).ConfigureAwait(false);
             return _process.ExitCode;
         }
 

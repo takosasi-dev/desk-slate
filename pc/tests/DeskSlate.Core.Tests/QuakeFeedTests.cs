@@ -126,6 +126,68 @@ public sealed class QuakeFeedTests
     }
 
     [Fact]
+    public void 別の地震の取消では出ている警報を消さない()
+    {
+        var feed = Feed();
+        feed.Accept(Eew1);
+        var other = JsonNode.Parse(EewCancel)!.AsObject();
+        other["id"] = "other-cancel";
+        other["issue"]!["eventId"] = "20991231000000";
+        feed.Accept(other.ToJsonString());
+        Assert.False(feed.Status.Banner!.Cancelled);
+
+        feed.Accept(EewCancel); // 出ている警報の取消は効く
+        Assert.True(feed.Status.Banner!.Cancelled);
+    }
+
+    [Fact]
+    public async Task つながるまでは受信中にしない()
+    {
+        _socket.Stuck = true;
+        var feed = Feed();
+        using var cts = new CancellationTokenSource();
+        var run = feed.RunAsync(cts.Token);
+        await Until(() => _socket.Connects.Count == 1);
+        await Task.Delay(1300); // 前は 1 秒戻らなければ「つながった」とみなしていた
+        Assert.False(feed.Status.Connected);
+        Assert.Empty(_socket.Histories);
+        await cts.CancelAsync();
+        await run.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task 復帰ではつなぎ直しの待ちの途中でも待たずにつなぐ()
+    {
+        var waits = new List<TimeSpan>();
+        int Waits()
+        {
+            lock (waits)
+            {
+                return waits.Count;
+            }
+        }
+
+        var feed = Feed((t, ct) =>
+        {
+            lock (waits)
+            {
+                waits.Add(t);
+            }
+
+            return Task.Delay(Timeout.Infinite, ct);
+        });
+        using var cts = new CancellationTokenSource();
+        var run = feed.RunAsync(cts.Token); // Script が空なので、つなぐたびにすぐ失敗する
+        await Until(() => Waits() == 1);
+        feed.Reconnect();
+        await Until(() => Waits() == 2);
+        Assert.Equal(2, _socket.Connects.Count);
+        Assert.Equal([QuakeFeed.FirstWait, QuakeFeed.FirstWait], waits); // 倍にせず 5 秒から数え直す
+        await cts.CancelAsync();
+        await run.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
     public void 取消で文が変わり30秒で消える()
     {
         var feed = Feed();
@@ -242,6 +304,8 @@ public sealed class QuakeFeedTests
         await run.WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.Equal([5, 10, 5, 10], waits.Select(w => w.TotalSeconds));
+        // 続けて失敗しても 1 行。戻った事も残す(切れたままなのか後から分からなかった。2026-12-22)
+        Assert.Equal(["地震の受信が切れた: IOException", "地震の受信が戻った", "地震の受信が切れた: IOException"], _logs);
     }
 
     [Fact]

@@ -24,7 +24,7 @@
                         <Border Height="1" Margin="12,0,0,0" Background="{DynamicResource LineBrush}" VerticalAlignment="Center" />
                     </DockPanel>
                     <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                        <TextBox x:Name="HotkeyBox" Width="180" FontFamily="{DynamicResource MonoFont}" TextChanged="OnHotkeyChanged" KeyDown="OnHotkeyKey" />
+                        <TextBox x:Name="HotkeyBox" Width="180" FontFamily="{DynamicResource MonoFont}" AutomationProperties.Name="{local:Str Set_Hotkey}" TextChanged="OnHotkeyChanged" KeyDown="OnHotkeyKey" />
                         <Button x:Name="HotkeySaveButton" Style="{StaticResource CompactButton}" Content="{local:Str Set_Save}" Margin="8,0,0,0" Click="OnHotkeySave" />
                         <!-- 打った形を鍵帽で見せる(形が違えば出さない) -->
                         <ItemsControl x:Name="HotkeyPreview" Style="{StaticResource KeyCaps}" Margin="16,0,0,0" MinHeight="22" />
@@ -101,7 +101,7 @@
                     </ItemsControl>
                     <TextBlock x:Name="BlockedNone" Text="{local:Str Safety_BlockedNone}" Style="{StaticResource NoteText}" Margin="0,0,0,8" />
                     <DockPanel Margin="0,4,0,0">
-                        <Button DockPanel.Dock="Right" Style="{StaticResource CompactButton}" Margin="8,0,0,0" Click="OnShowRunning">
+                        <Button x:Name="RunningButton" DockPanel.Dock="Right" Style="{StaticResource CompactButton}" Margin="8,0,0,0" Click="OnShowRunning">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Style="{StaticResource Icon}" FontSize="11" Text="{x:Static local:Glyphs.Apps}" Margin="0,1,6,0" />
                                 <TextBlock Text="{local:Str Safety_AddRunning}" />
@@ -113,14 +113,14 @@
                                 <TextBlock Text="{local:Str Safety_Add}" />
                             </StackPanel>
                         </Button>
-                        <TextBox x:Name="BlockedBox" FontFamily="{DynamicResource MonoFont}" FontSize="12" ToolTip="{local:Str Rules_Exe}" KeyDown="OnBlockedKey" />
+                        <TextBox x:Name="BlockedBox" FontFamily="{DynamicResource MonoFont}" FontSize="12" ToolTip="{local:Str Rules_Exe}" AutomationProperties.Name="{local:Str Safety_BlockedHeader}" KeyDown="OnBlockedKey" />
                     </DockPanel>
                     <!-- 今動いているアプリ: 押すと足す -->
                     <Border x:Name="RunningPanel" Margin="0,10,0,0" Padding="10" CornerRadius="8" Background="{DynamicResource WellBrush}" BorderBrush="{DynamicResource LineBrush}"
                             BorderThickness="1" Visibility="Collapsed">
                         <DockPanel>
                             <DockPanel DockPanel.Dock="Top" Margin="2,0,0,8">
-                                <Button DockPanel.Dock="Right" Style="{StaticResource CompactButton}" Content="{local:Str Safety_Close}" Click="OnHideRunning" />
+                                <Button x:Name="RunningClose" DockPanel.Dock="Right" Style="{StaticResource CompactButton}" Content="{local:Str Safety_Close}" Click="OnHideRunning" />
                                 <TextBlock Text="{local:Str Safety_RunningTitle}" FontWeight="SemiBold" VerticalAlignment="Center" />
                             </DockPanel>
                             <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto">
@@ -132,10 +132,10 @@
                                     </ItemsControl.ItemsPanel>
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <Button Style="{StaticResource CompactButton}" Margin="0,0,6,6" Tag="{Binding}" Click="OnPickRunning">
+                                            <Button Style="{StaticResource CompactButton}" Margin="0,0,6,6" Tag="{Binding Exe}" Click="OnPickRunning">
                                                 <StackPanel Orientation="Horizontal">
                                                     <TextBlock Style="{StaticResource Icon}" FontSize="10" Text="{x:Static local:Glyphs.Add}" Foreground="{DynamicResource AccentBrush}" Margin="0,1,6,0" />
-                                                    <TextBlock Text="{Binding}" FontFamily="{DynamicResource MonoFont}" FontSize="11" />
+                                                    <TextBlock Text="{Binding Exe}" FontFamily="{DynamicResource MonoFont}" FontSize="11" />
                                                 </StackPanel>
                                             </Button>
                                         </DataTemplate>

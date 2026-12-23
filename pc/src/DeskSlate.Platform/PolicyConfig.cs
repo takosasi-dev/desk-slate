@@ -2,32 +2,32 @@
 // Windows は公開の API を持たないので、Windows 7 から変わっていない非公開の IPolicyConfig(CPolicyConfigClient)を使う。
 // Windows の更新で無くなったら CoCreate か呼び出しが失敗するので、偽を返すだけにする(プリセットは write_failed で断られ、何も変えない)。
 using System.Runtime.InteropServices;
+using DeskSlate.Core;
 
 namespace DeskSlate.Platform;
 
 internal static class PolicyConfig
 {
     /// <summary>コンソール・マルチメディア・通信の 3 つの役割の既定を、全部このデバイスにする。1 つでも失敗したら偽。</summary>
-    public static bool SetDefault(string deviceId)
+    public static bool SetDefault(string deviceId) => Set(new(deviceId, deviceId, deviceId)) is [true, true, true];
+
+    /// <summary>役割ごとの既定を戻す(「元に戻す」)。マルチメディアを戻せたら真(ほかの 2 つは、機器が抜けていれば戻らない)。</summary>
+    public static bool SetRoles(AudioRoles roles) => Set(roles) is [_, true, _];
+
+    /// <summary>役割ごとの成否。口が無ければ空。</summary>
+    private static bool[] Set(AudioRoles roles)
     {
         object? client = null;
         try
         {
             client = new PolicyConfigClient();
             var config = (IPolicyConfig)client;
-            for (var role = 0; role < 3; role++) // eConsole・eMultimedia・eCommunications
-            {
-                if (config.SetDefaultEndpoint(deviceId, role) < 0)
-                {
-                    return false;
-                }
-            }
-
-            return true;
+            string[] ids = [roles.Console, roles.Multimedia, roles.Communications]; // eConsole・eMultimedia・eCommunications の順
+            return [.. ids.Select((id, role) => config.SetDefaultEndpoint(id, role) >= 0)];
         }
         catch (Exception e) when (e is COMException or InvalidCastException)
         {
-            return false;
+            return [];
         }
         finally
         {

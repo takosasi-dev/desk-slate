@@ -86,15 +86,24 @@ internal sealed class FakeQuakeSocket : IQuakeSocket
     public List<Uri> Histories { get; } = [];
     public string History { get; set; } = "[]";
 
-    public async Task RunAsync(Uri ws, Func<string, Task> onMessage, CancellationToken ct)
+    /// <summary>真なら、つなぎに行ったまま返ってこない(つながったの合図も出さない)。</summary>
+    public bool Stuck { get; set; }
+
+    public async Task RunAsync(Uri ws, Action opened, Func<string, Task> onMessage, CancellationToken ct)
     {
         Connects.Add(ws);
+        if (Stuck)
+        {
+            await Task.Delay(Timeout.Infinite, ct);
+        }
+
         var step = Script.Count > 0 ? Script.Dequeue() : null;
         if (step is null)
         {
             throw new IOException("つながらない(偽)");
         }
 
+        opened();
         var close = _close;
         foreach (var m in step)
         {
@@ -124,7 +133,7 @@ internal sealed class FakeQuakeSocket : IQuakeSocket
 /// <summary>DashboardService と偽の口一式。設定は Settings を差し替える。監視のずらしは Jitter の列から順に(尽きたら 0)。</summary>
 internal sealed class DashRig : IDisposable
 {
-    public DashRig(Settings? settings = null)
+    public DashRig(Settings? settings = null, ExtTileStore? ext = null, bool english = false)
     {
         Settings = settings ?? new Settings();
         Service = new DashboardService(() => Settings, Metrics, Probes, Sensors, Quake, Clock, l =>
@@ -133,7 +142,7 @@ internal sealed class DashRig : IDisposable
             {
                 Logs.Add(l);
             }
-        }, quakeSandbox: true, delay: (_, ct) => Task.Delay(1, ct), startJitter: () => Jitter.Count > 0 ? Jitter.Dequeue() : TimeSpan.Zero);
+        }, quakeSandbox: true, delay: (_, ct) => Task.Delay(1, ct), startJitter: () => Jitter.Count > 0 ? Jitter.Dequeue() : TimeSpan.Zero) { Ext = ext, English = () => english };
         Service.Alert += a =>
         {
             lock (Alerts)

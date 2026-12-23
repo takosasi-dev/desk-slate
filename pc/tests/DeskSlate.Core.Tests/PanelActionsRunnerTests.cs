@@ -374,8 +374,11 @@ public sealed class PanelActionsRunnerTests
         Assert.True((await r.RunAsync(Press("sleep"), default)).Ok);
         Assert.Equal(["lock", "sleep"], _power.Calls);
 
-        // 戻った直後 5 秒は、眠っている間に届いた押し直しを捨てる
+        // 戻った直後 5 秒は、眠っている間に届いた押し直しを捨てる。非常停止だけは待たせない
         Assert.Equal(Reasons.Busy, (await r.RunAsync(Press("sleep"), default)).Reason);
+        Assert.True((await r.RunAsync(Press("panic"), default)).Ok);
+        Assert.Equal(1, _panics);
+        _settings = _settings with { Panic = false };
         _clock.UtcNow += TimeSpan.FromSeconds(5);
 
         _settings = _settings with { AllowPowerActions = false };

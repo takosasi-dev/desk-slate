@@ -232,6 +232,18 @@ public sealed class MonitorTests
     }
 
     [Fact]
+    public void PC_の表示が英語なら_監視の知らせも英語()
+    {
+        using var rig = new DashRig(new Settings { Monitors = [DashRig.Tcp("a", "NAS", intervalSec: 10, failThreshold: 1)] }, english: true);
+        rig.Probes.Results["NAS"] = new(false, "timeout");
+        rig.Service.MonitorTick(CancellationToken.None);
+        rig.Probes.Results["NAS"] = new(true);
+        rig.Clock.Advance(TimeSpan.FromSeconds(10));
+        rig.Service.MonitorTick(CancellationToken.None);
+        Assert.Equal(["NAS is down (timeout)", "NAS is back up"], rig.Alerts.Select(x => x.Text));
+    }
+
+    [Fact]
     public void 復帰で不明に戻ってすぐ見直し_30秒は知らせない()
     {
         using var rig = new DashRig(new Settings { Monitors = [DashRig.Tcp("a", "A", intervalSec: 60, failThreshold: 1)] });

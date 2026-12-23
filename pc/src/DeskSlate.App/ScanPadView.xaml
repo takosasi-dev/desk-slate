@@ -41,7 +41,7 @@
                     <DockPanel Margin="0,16,0,0">
                         <TextBlock DockPanel.Dock="Left" Text="{local:Str Scan_Interval}" Style="{StaticResource FieldLabel}" />
                         <StackPanel Orientation="Horizontal">
-                            <TextBox x:Name="IntervalBox" Width="80" FontFamily="{DynamicResource MonoFont}" TextAlignment="Right" KeyDown="OnIntervalKey" LostFocus="OnIntervalCommit" />
+                            <TextBox x:Name="IntervalBox" Width="80" FontFamily="{DynamicResource MonoFont}" TextAlignment="Right" AutomationProperties.Name="{local:Str Scan_Interval}" KeyDown="OnIntervalKey" LostFocus="OnIntervalCommit" />
                             <TextBlock Text="ms" FontFamily="{DynamicResource MonoFont}" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="8,0,0,0" />
                             <TextBlock Text="{local:Str Scan_IntervalRange}" Style="{StaticResource NoteText}" VerticalAlignment="Center" Margin="14,0,0,0" />
                         </StackPanel>
@@ -61,7 +61,7 @@
                                 <TextBlock Text="{local:Str Scan_Browse}" />
                             </StackPanel>
                         </Button>
-                        <TextBox x:Name="PhotoDirBox" FontFamily="{DynamicResource MonoFont}" FontSize="12" KeyDown="OnPhotoDirKey" LostFocus="OnPhotoDirCommit" />
+                        <TextBox x:Name="PhotoDirBox" FontFamily="{DynamicResource MonoFont}" FontSize="12" AutomationProperties.Name="{local:Str Scan_PhotoDir}" KeyDown="OnPhotoDirKey" LostFocus="OnPhotoDirCommit" />
                     </DockPanel>
                     <TextBlock x:Name="PhotoDirNote" Style="{StaticResource NoteText}" Text="{local:Str Scan_PhotoDirEmpty}" Margin="168,6,0,0" />
                     <TextBlock x:Name="PhotoDirError" Style="{StaticResource ErrorText}" Text="{local:Str Scan_PhotoDirInvalid}" Margin="168,6,0,0" Visibility="Collapsed" />
@@ -83,7 +83,7 @@
                             <TextBlock x:Name="SpeedText" FontFamily="{DynamicResource MonoFont}" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" />
                         </Border>
                         <StackPanel>
-                            <Slider x:Name="SpeedSlider" Minimum="0.5" Maximum="3.0" TickFrequency="0.1" IsSnapToTickEnabled="True" SmallChange="0.1" LargeChange="0.5"
+                            <Slider x:Name="SpeedSlider" Minimum="0.5" Maximum="3.0" TickFrequency="0.1" IsSnapToTickEnabled="True" SmallChange="0.1" LargeChange="0.5" AutomationProperties.Name="{local:Str Pad_Speed}"
                                     ValueChanged="OnSpeedChanged" Thumb.DragStarted="OnSpeedDragStarted" Thumb.DragCompleted="OnSpeedDragCompleted" />
                             <DockPanel Margin="0,2,0,0">
                                 <TextBlock DockPanel.Dock="Left" Text="0.5" FontFamily="{DynamicResource MonoFont}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />

@@ -1,51 +1,117 @@
-// P5 ダッシュボードの編集(画面設計書 §3.5・FR-16〜FR-20): ページ(10 まで)とタイル(1 ページ 24 まで)の並びを settings.dashboard に書く。値は端末へ DeskHub が送る。
+// P5 ダッシュボードの編集(画面設計書 §3.5・FR-16〜FR-20・追補1): ページ(10 まで)とタイル(1 ページ 24 まで)の並びを settings.dashboard に書く。値は端末へ DeskHub が送る。
+// 選んだタイルの欄は、離れた時・Enter・選び替えた時に書き込む(Commit)。変更は「元に戻す」に積む(この画面の中だけ)。下絵と引いて並べ替えるのは DashboardView.Board.cs。
 // センサーの取得のスイッチは ISensorTask(UAC)を通してから sensorHostEnabled を書き、地震のスイッチは確かめてから quakeEnabled を書く。
-// 状態の文(センサー・地震)は DashboardService から読む。合流まで(Dashboard が null)は設定から決め、Smoke と --shots は Show〜 に値を渡して写す。
+using System.Collections.ObjectModel;
 using System.Globalization;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 using DeskSlate.Core;
 
 namespace DeskSlate.App;
-
-/// <summary>タイルの並びの 1 行(画面に出す形)。Missing = 指す監視の対象が無い。</summary>
-public sealed record DashTileRow(string Id, int Number, string Title, string KindName, string Detail, bool Editing, bool CanUp, bool CanDown, bool Missing);
 
 public partial class DashboardView : UserControl
 {
     /// <summary>温度の「注意」の範囲(仮決め。§9.8 は既定 85 ℃ だけを決めている)。</summary>
     internal const double MinWarnAt = 20, MaxWarnAt = 120, DefaultWarnAt = 85;
 
+    /// <summary>中身がこの幅より狭いと、横の欄を下絵の下へ回す(窓の最小幅 820 で、下絵のタイルの字が読める大きさに残るように)。</summary>
+    internal const double NarrowBelow = 640;
+
+    private const int MaxUndo = 50;
+
+    public static readonly DependencyProperty PaletteColumnsProperty =
+        DependencyProperty.Register(nameof(PaletteColumns), typeof(int), typeof(DashboardView), new PropertyMetadata(1));
+
+    private readonly List<Dashboard> _undo = [];
+    private readonly List<Dashboard> _redo = [];
+    private readonly ObservableCollection<DashPageTab> _tabs = [];
+    private readonly DispatcherTimer _poll = new() { Interval = TimeSpan.FromSeconds(1) };
     private AppHost? _host;
     private Action<Confirmation> _ask = _ => { };
+    private Action _openMonitors = () => { };
+    private Action? _messageGo;
+    private Dashboard? _known;     // この画面が最後に見た並び(ほかの画面が変えたかを見る)
     private string? _pageId;
-    private string? _editingId;
+    private string? _tileId;       // 選んでいるタイル(無ければ種類の一覧を出す)
+    private DashTileDef? _fields;  // 欄に入れてあるタイル。設定のタイルがこれと同じ間は、打ちかけの欄を触らない
+    private bool _loading;         // 画面の側で欄・選び・札を入れている間(人の操作として受けない)
+    private bool _narrow;
     private bool _sensorBusy;
     private string? _sensorMessage;
     private string? _drawn;
-    private string? _dragId;
-    private Point _dragStart;
+    private string? _paletteDrawn;
 
     public DashboardView()
     {
         InitializeComponent();
-        foreach (var kind in DashLimits.Kinds)
+        Board.ItemsSource = _cells;
+        PageTabs.ItemsSource = _tabs;
+        _poll.Tick += (_, _) => Live();
+        IsVisibleChanged += (_, _) =>
         {
-            KindBox.Items.Add(new ComboBoxItem { Tag = kind, Content = KindName(kind) });
-        }
-
-        KindBox.SelectedIndex = DashLimits.Kinds.ToList().IndexOf("cpu");
+            if (IsVisible)
+            {
+                Live();
+                _poll.Start();
+            }
+            else
+            {
+                _poll.Stop();
+            }
+        };
     }
 
-    internal void Attach(AppHost host, Action<Confirmation> ask)
+    /// <summary>種類の一覧の列の数(狭い時は 2 列)。</summary>
+    public int PaletteColumns
+    {
+        get => (int)GetValue(PaletteColumnsProperty);
+        set => SetValue(PaletteColumnsProperty, value);
+    }
+
+    /// <param name="openMonitors">「監視」の画面へ移る(監視の対象がまだ無い時の行き先)。</param>
+    internal void Attach(AppHost host, Action<Confirmation> ask, Action openMonitors)
     {
         _host = host;
         _ask = ask;
+        _openMonitors = openMonitors;
+        ExtPage.Attach(host);
         Refresh(force: true);
+    }
+
+    /// <summary>上の切り替え(ページとタイル / 外部タイル)。</summary>
+    internal void ShowTab(bool ext) => (ext ? ExtTab : PagesTab).IsChecked = true;
+
+    private void OnTab(object sender, RoutedEventArgs e)
+    {
+        if (ExtPage is null || PagesArea is null)
+        {
+            return; // XAML を読んでいる途中
+        }
+
+        Commit();
+        var ext = ExtTab.IsChecked == true;
+        PagesArea.Visibility = ext ? Visibility.Collapsed : Visibility.Visible;
+        ExtPage.Visibility = ext ? Visibility.Visible : Visibility.Collapsed;
+        Live();
+    }
+
+    /// <summary>1 秒ごとに変わる文字(下絵の値・外部タイルの残りの時間)。部品は作り直さず、欄も触らない。</summary>
+    private void Live()
+    {
+        if (ExtTab.IsChecked == true)
+        {
+            ExtPage.Refresh();
+        }
+        else
+        {
+            ShowValues();
+        }
     }
 
     // ===== 状態の読み(下の行と同じ物) =====
@@ -70,7 +136,9 @@ public partial class DashboardView : UserControl
 
     private DashPageDef? CurrentPage => Dash.Pages.FirstOrDefault(p => p.Id == _pageId) ?? Dash.Pages.FirstOrDefault();
 
-    /// <summary>部品の今の値で描き直す。中身が前回と同じなら何もしない(1 秒ごとに来るため。打ちかけの欄は触らない)。</summary>
+    private DashTileDef? Selected => _tileId is null ? null : CurrentPage?.Tiles.FirstOrDefault(t => t.Id == _tileId);
+
+    /// <summary>部品の今の値で描き直す。設定も状態も前回と同じなら、値の文字だけを替える(1 秒ごとに来るため。打ちかけの欄は触らない)。</summary>
     internal void Refresh(bool force = false)
     {
         if (_host is not { } host)
@@ -79,65 +147,119 @@ public partial class DashboardView : UserControl
         }
 
         var s = host.Settings;
+        if (!ReferenceEquals(s.Dashboard, _known))
+        {
+            // ほかの画面(監視の対象を消した ほか)が並びを変えた。戻すと、そこで消した物が生き返る(関係の無い設定の保存でも物は作り直されるので、中身で見る)
+            if (Json(s.Dashboard) != Json(_known))
+            {
+                _undo.Clear();
+                _redo.Clear();
+            }
+
+            _known = s.Dashboard;
+        }
+
         var sensor = SensorStateOf(host);
         var quake = QuakeStateOf(host);
-        var key = string.Join('|', Ref(s.Dashboard), Ref(s.Monitors), s.Features.Dashboard, _pageId, _editingId, s.SensorHostEnabled, s.QuakeEnabled,
+        var key = string.Join('|', Ref(s.Dashboard), Ref(s.Monitors), s.Features.Dashboard, s.Features.Ext, s.NowPlayingEnabled, _pageId, _tileId, s.SensorHostEnabled, s.QuakeEnabled,
             sensor, quake, _sensorBusy, _sensorMessage, Strings.Culture.Name);
-        if (!force && key == _drawn)
+        if (force || key != _drawn)
         {
-            return;
+            _drawn = key;
+            Draw(host, s);
+            SensorCheck.IsChecked = s.SensorHostEnabled;
+            SensorCheck.IsEnabled = !_sensorBusy;
+            ShowSensorState(sensor);
+            SensorMessage.Visibility = _sensorMessage is null ? Visibility.Collapsed : Visibility.Visible;
+            SensorMessageText.Text = _sensorMessage ?? "";
+            QuakeCheck.IsChecked = s.QuakeEnabled;
+            ShowQuakeState(quake, host.QuakeSandbox);
         }
 
-        _drawn = key;
-        FeatureOff.Visibility = s.Features.Dashboard ? Visibility.Collapsed : Visibility.Visible;
-        var pages = s.Dashboard.Pages;
-        NoPagesPanel.Visibility = pages.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        PageArea.Visibility = pages.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-        var page = CurrentPage;
-        _pageId = page?.Id;
-        PageBox.ItemsSource = pages;
-        PageBox.SelectedItem = page;
-        var tiles = page?.Tiles ?? [];
-        TileList.ItemsSource = tiles.Select((t, i) => RowOf(t, i, tiles.Count, s.Monitors) with { Editing = t.Id == _editingId }).ToList();
-        NoTiles.Visibility = tiles.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        TileCount.Text = $"{tiles.Count} / {DashLimits.MaxTiles}";
-        MonitorBox.ItemsSource = s.Monitors;
-        if (_editingId is not null && tiles.All(t => t.Id != _editingId))
-        {
-            EndEdit(); // 編集していたタイルが消えた
-        }
-
-        SensorCheck.IsChecked = s.SensorHostEnabled;
-        SensorCheck.IsEnabled = !_sensorBusy;
-        ShowSensorState(sensor);
-        SensorMessage.Visibility = _sensorMessage is null ? Visibility.Collapsed : Visibility.Visible;
-        SensorMessageText.Text = _sensorMessage ?? "";
-        QuakeCheck.IsChecked = s.QuakeEnabled;
-        ShowQuakeState(quake, host.QuakeSandbox);
+        Live();
     }
 
     /// <summary>参照が変わったかだけを見る印(設定は記録で、保存のたびに作り直される)。</summary>
     private static int Ref(object o) => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(o);
 
-    private static DashTileRow RowOf(DashTileDef t, int index, int count, IReadOnlyList<MonitorDef> monitors)
+    private void Draw(AppHost host, Settings s)
     {
-        var missing = false;
-        var detail = t.Kind switch
+        var pages = s.Dashboard.Pages;
+        var page = CurrentPage;
+        _pageId = page?.Id;
+        if (Selected is null)
         {
-            "disk" => t.Drive ?? "",
-            "fan" => t.Fan ?? "",
-            "cpuTemp" or "gpuTemp" => Strings.Format("Dash_WarnDetail", (t.WarnAt ?? DefaultWarnAt).ToString("0.#", CultureInfo.InvariantCulture)),
-            "monitor" => monitors.FirstOrDefault(m => m.Id == t.MonitorId)?.Name ?? MissingText(out missing),
-            "quakeList" or "quakeBanner" => Strings.Get("Dash_QuakeSourceShort"),
-            _ => "",
-        };
-        return new DashTileRow(t.Id, index + 1, t.Title, KindName(t.Kind), detail, false, index > 0, index < count - 1, missing);
+            _tileId = null; // 選んでいたタイルが消えた
+        }
+
+        _loading = true;
+        try
+        {
+            FeatureOff.Visibility = Show(!s.Features.Dashboard);
+            NoPagesPanel.Visibility = Show(page is null);
+            PageArea.Visibility = PageTools.Visibility = Show(page is not null);
+            FieldKit.ShowUndo(UndoButton, CanUndo, RedoButton, CanRedo, PagesTab);
+            PageBar.Visibility = Show(page is not null || CanUndo || CanRedo); // 最後のページを消した後も、戻せる
+            ShowTabs(pages);
+            ShowBoard(page);
+            ShowSide(host, s, page);
+            PlaceCards();
+        }
+        finally
+        {
+            _loading = false;
+        }
     }
 
-    private static string MissingText(out bool missing)
+    private static Visibility Show(bool on) => on ? Visibility.Visible : Visibility.Collapsed;
+
+    private void ShowTabs(IReadOnlyList<DashPageDef> pages)
     {
-        missing = true;
-        return Strings.Get("Dash_MonitorMissing");
+        for (var i = 0; i < pages.Count; i++)
+        {
+            if (i >= _tabs.Count || _tabs[i].Id != pages[i].Id)
+            {
+                while (_tabs.Count > i)
+                {
+                    _tabs.RemoveAt(i);
+                }
+
+                _tabs.Add(new DashPageTab(pages[i].Id));
+            }
+
+            _tabs[i].Name = pages[i].Name;
+            _tabs[i].Selected = pages[i].Id == _pageId;
+        }
+
+        while (_tabs.Count > pages.Count)
+        {
+            _tabs.RemoveAt(pages.Count);
+        }
+    }
+
+    private void OnAreaSize(object sender, SizeChangedEventArgs e)
+    {
+        if (e.NewSize.Width < NarrowBelow != _narrow)
+        {
+            _narrow = !_narrow;
+            PageArea.ColumnDefinitions[1].Width = new GridLength(_narrow ? 0 : 16);
+            PageArea.ColumnDefinitions[2].Width = new GridLength(_narrow ? 0 : 280);
+            Grid.SetRow(SideBox, _narrow ? 1 : 0);
+            Grid.SetColumn(SideBox, _narrow ? 0 : 2);
+            PaletteColumns = _narrow ? 2 : 1;
+            PlaceCards();
+        }
+    }
+
+    /// <summary>センサーと地震の札の置き場所: 横の欄が右にある時は下絵の下(空いている所)、狭い時とページの無い時は一番下。</summary>
+    private void PlaceCards()
+    {
+        var to = _narrow || PageArea.Visibility != Visibility.Visible ? CardsBelow : CardsBeside;
+        if (!ReferenceEquals(Cards.Parent, to))
+        {
+            ((StackPanel)Cards.Parent).Children.Remove(Cards);
+            to.Children.Add(Cards);
+        }
     }
 
     /// <summary>センサーの状態の灯と文: 取得中 = 点いた丸、無効 = 消えた輪、起動していない・ドライバが無い = 注意の色の丸(文でも分ける)。</summary>
@@ -164,34 +286,122 @@ public partial class DashboardView : UserControl
         lamp.StrokeThickness = 1.5;
     }
 
-    private void ShowPageMessage(string? text)
+    /// <param name="go">行き先のボタンの字と、押した時にする事(無ければ出さない)。</param>
+    private void ShowPageMessage(string? text, (string Label, Action Open)? go = null)
     {
-        PageMessage.Visibility = text is null ? Visibility.Collapsed : Visibility.Visible;
+        PageMessage.Visibility = Show(text is not null);
         PageMessageText.Text = text ?? "";
-    }
-
-    // ===== 保存 =====
-
-    private void SaveDashboard(Func<Dashboard, Dashboard> change)
-    {
-        if (_host is { } host)
+        PageMessageGo.Visibility = Show(go is not null);
+        PageMessageGo.Content = go?.Label;
+        _messageGo = go?.Open;
+        if (text is not null)
         {
-            _ = host.ApplySettingsAsync(host.Settings with { Dashboard = change(host.Settings.Dashboard) });
-            Refresh(force: true);
+            PageMessage.BringIntoView(); // 下の方の種類を押した時も、理由が見えるように
         }
     }
+
+    private void OnMessageGo(object sender, RoutedEventArgs e)
+    {
+        var go = _messageGo;
+        ShowPageMessage(null);
+        go?.Invoke();
+    }
+
+    // ===== 保存と、元に戻す =====
+
+    /// <summary>並びを書き、前の並びを「元に戻す」に積む。何も変わらなければ、保存も積むこともしない。</summary>
+    private void Save(Func<Dashboard, Dashboard> change)
+    {
+        if (_host is not { } host)
+        {
+            return;
+        }
+
+        var before = host.Settings.Dashboard;
+        if (Json(change(before)) != Json(before))
+        {
+            _ = host.ApplySettingsAsync(s => s with { Dashboard = change(before = s.Dashboard) }); // 設定はこの呼び出しの中で入れ替わる(送るのは後)
+            _known = host.Settings.Dashboard;
+            _undo.Add(before);
+            if (_undo.Count > MaxUndo)
+            {
+                _undo.RemoveAt(0);
+            }
+
+            _redo.Clear();
+        }
+
+        Refresh(force: true);
+    }
+
+    private static string Json(object? o) => JsonSerializer.Serialize(o, SettingsStore.Options);
 
     private static Dashboard ReplacePage(Dashboard d, string pageId, Func<DashPageDef, DashPageDef> change) =>
         d with { Pages = d.Pages.Select(p => p.Id == pageId ? change(p) : p).ToList() };
 
-    // ===== ページ =====
+    private static Dashboard ReplaceTile(Dashboard d, DashTileDef tile) =>
+        d with { Pages = d.Pages.Select(p => p.Tiles.Any(t => t.Id == tile.Id) ? p with { Tiles = p.Tiles.Select(t => t.Id == tile.Id ? tile : t).ToList() } : p).ToList() };
 
-    private void OnPageChanged(object sender, SelectionChangedEventArgs e)
+    /// <summary>「ページとタイル」を出している(窓の Ctrl+Z・Ctrl+Y を受ける)。</summary>
+    internal bool Editing => PagesTab.IsChecked == true;
+
+    internal bool CanUndo => _undo.Count > 0;
+
+    internal bool CanRedo => _redo.Count > 0;
+
+    internal void Undo() => Step(_undo, _redo);
+
+    internal void Redo() => Step(_redo, _undo);
+
+    private void OnUndo(object sender, RoutedEventArgs e) => Undo();
+
+    private void OnRedo(object sender, RoutedEventArgs e) => Redo();
+
+    /// <summary>from の末尾の並びにし、今の並びを to に積む。変わったページを開き、戻ってきたタイル・変わったタイルを選ぶ。</summary>
+    private void Step(List<Dashboard> from, List<Dashboard> to)
     {
-        if (PageBox.SelectedItem is DashPageDef page && page.Id != _pageId)
+        CancelDrag();
+        Commit(); // 打ちかけの欄は、先に 1 回分の変更にする(「元に戻す」ならそれが戻る。「やり直す」は、変えた後には無い)
+        if (_host is not { } host || from.Count == 0)
+        {
+            return;
+        }
+
+        var back = from[^1];
+        from.RemoveAt(from.Count - 1);
+        var now = host.Settings.Dashboard;
+        _ = host.ApplySettingsAsync(s => s with { Dashboard = back });
+        _known = host.Settings.Dashboard;
+        to.Add(now);
+        _fields = null; // 欄も、戻した中身にする
+        if (back.Pages.FirstOrDefault(p => Json(p) != Json(now.Pages.FirstOrDefault(x => x.Id == p.Id))) is { } page)
         {
             _pageId = page.Id;
-            EndEdit();
+            var had = now.Pages.FirstOrDefault(p => p.Id == page.Id)?.Tiles;
+            _tileId = had is null ? null : page.Tiles.FirstOrDefault(t => !had.Contains(t))?.Id ?? _tileId;
+        }
+
+        ShowPageMessage(null);
+        Refresh(force: true);
+    }
+
+    // ===== ページ =====
+
+    private void OnPageTab(object sender, RoutedEventArgs e)
+    {
+        if (!_loading && sender is RadioButton { Tag: string id })
+        {
+            OpenPage(id);
+        }
+    }
+
+    internal void OpenPage(string id)
+    {
+        if (id != _pageId)
+        {
+            Commit();
+            _pageId = id;
+            _tileId = null;
             ShowPageMessage(null);
             Refresh(force: true);
         }
@@ -205,24 +415,25 @@ public partial class DashboardView : UserControl
             return;
         }
 
-        var count = host.Settings.Dashboard.Pages.Count;
+        Commit();
         if (!DashRules.CanAddPage(host.Settings.Dashboard))
         {
             ShowPageMessage(ErrorText("too_many_pages"));
             return;
         }
 
-        var page = new DashPageDef { Id = Guid.NewGuid().ToString(), Name = Strings.Format("Page_New", count + 1) };
+        var page = new DashPageDef { Id = Guid.NewGuid().ToString(), Name = Strings.Format("Page_New", host.Settings.Dashboard.Pages.Count + 1) };
         _pageId = page.Id;
-        EndEdit();
+        _tileId = null;
         ShowPageMessage(null);
-        SaveDashboard(d => d with { Pages = [.. d.Pages, page] });
+        Save(d => d with { Pages = [.. d.Pages, page] });
     }
 
     private void OnAddPage(object sender, RoutedEventArgs e) => AddPage();
 
     private void OnRenamePage(object sender, RoutedEventArgs e)
     {
+        Commit();
         if (CurrentPage is not { } page)
         {
             return;
@@ -233,13 +444,14 @@ public partial class DashboardView : UserControl
             name = name.Trim();
             if (name.Length > 0)
             {
-                SaveDashboard(d => ReplacePage(d, page.Id, p => p with { Name = name }));
+                Save(d => ReplacePage(d, page.Id, p => p with { Name = name }));
             }
         }, Input: page.Name));
     }
 
     private void OnDeletePage(object sender, RoutedEventArgs e)
     {
+        Commit();
         if (CurrentPage is not { } page)
         {
             return;
@@ -249,175 +461,400 @@ public partial class DashboardView : UserControl
             Strings.Get("Confirm_DeleteOk"), _ => DeletePage(page.Id), Danger: true));
     }
 
+    /// <summary>ページを消し、隣のページを開く。</summary>
     internal void DeletePage(string pageId)
     {
-        _pageId = null;
-        EndEdit();
+        var pages = Dash.Pages.ToList();
+        var at = pages.FindIndex(p => p.Id == pageId);
+        pages.RemoveAll(p => p.Id == pageId);
+        _pageId = pages.ElementAtOrDefault(Math.Clamp(at, 0, Math.Max(0, pages.Count - 1)))?.Id;
+        _tileId = null;
         ShowPageMessage(null);
-        SaveDashboard(d => d with { Pages = d.Pages.Where(p => p.Id != pageId).ToList() });
+        Save(d => d with { Pages = d.Pages.Where(p => p.Id != pageId).ToList() });
     }
 
-    // ===== タイルの並び =====
+    // ===== タイルを足す・並べる・外す =====
+
+    /// <summary>種類の一覧: 記号・名前・何が出るか。元になる物がまだ使えない種類は、代わりにその事を書く(足すことはできる)。</summary>
+    private void ShowPalette(Settings s)
+    {
+        string? Off(string kind) => kind switch
+        {
+            "cpuTemp" or "gpuTemp" or "fan" when !s.SensorHostEnabled => "sensor",
+            "quakeList" or "quakeBanner" when !s.QuakeEnabled => "quake",
+            "media" when !s.NowPlayingEnabled => "media",
+            "ext" when !s.Features.Ext => "ext",
+            "monitor" when s.Monitors.Count == 0 => "monitor",
+            _ => null,
+        };
+        var rows = DashLimits.Kinds.Select(k => new DashKindRow(k, Strings.Get(Off(k) is { } off ? "Dash_Off_" + off : "KindLine_" + k), Off(k) is not null)).ToList();
+        var key = string.Join('|', rows.Select(r => r.Line));
+        if (key != _paletteDrawn)
+        {
+            _paletteDrawn = key;
+            Palette.ItemsSource = rows;
+        }
+    }
+
+    private void OnAddKind(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string kind })
+        {
+            AddTile(kind);
+        }
+    }
+
+    /// <summary>タイルを足して選ぶ(24 まで)。対象の要る種類は、このページにまだ無い物を仮に選んでおく。選べる物が無ければ、理由と行き先を出す。</summary>
+    internal void AddTile(string kind)
+    {
+        Commit();
+        if (_host is not { } host || CurrentPage is not { } page)
+        {
+            return;
+        }
+
+        if (!DashRules.CanAddTile(page))
+        {
+            ShowPageMessage(ErrorText("too_many_tiles"));
+            return;
+        }
+
+        // 仮決め: 単位は種類で決める(端末はそのまま出す)。cpu・gpu・memory・battery・disk は %、温度は ℃、fan は rpm
+        var tile = new DashTileDef
+        {
+            Id = Guid.NewGuid().ToString(),
+            Kind = kind,
+            Unit = kind switch { "cpu" or "gpu" or "memory" or "battery" or "disk" => "%", "cpuTemp" or "gpuTemp" => "\u2103", "fan" => "rpm", _ => null },
+            Drive = kind == "disk" ? "C:" : null,
+            Fan = kind == "fan" ? "fan:1" : null,
+            WarnAt = kind is "cpuTemp" or "gpuTemp" ? DefaultWarnAt : null,
+        };
+        if (kind == "monitor")
+        {
+            var monitors = host.Settings.Monitors;
+            if ((monitors.FirstOrDefault(m => page.Tiles.All(t => t.MonitorId != m.Id)) ?? monitors.FirstOrDefault()) is not { } monitor)
+            {
+                ShowPageMessage(Strings.Get("Dash_MonitorNone"), (Strings.Get("Dash_GoMonitors"), _openMonitors));
+                return;
+            }
+
+            tile = tile with { MonitorId = monitor.Id };
+        }
+        else if (kind == "ext")
+        {
+            if (ExtPicks(host, page, null).FirstOrDefault() is not { } pick)
+            {
+                var why = !host.Settings.Features.Ext ? "Dash_Off_ext" : host.Ext.Choices.Count == 0 ? "Dash_NoExt" : "Dash_ExtUsed";
+                ShowPageMessage(Strings.Get(why), (Strings.Get("Dash_GoExt"), () => ShowTab(ext: true)));
+                return;
+            }
+
+            tile = tile with { Source = pick.Source, ExtId = pick.Id };
+        }
+
+        if (DashRules.CheckTile(tile) is { } code)
+        {
+            ShowPageMessage(ErrorText(code)); // 画面の選びからは出ない(知らない種類)。Core の判定に合わせて止める
+            return;
+        }
+
+        tile = tile with { Title = DefaultTitle(host, tile) };
+        ShowPageMessage(null);
+        _tileId = tile.Id;
+        Save(d => ReplacePage(d, page.Id, p => p with { Tiles = [.. p.Tiles, tile] }));
+        FocusTile();
+        Motion.Appear(EditForm);
+    }
+
+    /// <summary>見出しを空にした時の題。外部タイルは空のまま(ファイルの題を出す)。</summary>
+    private static string DefaultTitle(AppHost host, DashTileDef t) => t.Kind switch
+    {
+        "disk" => Strings.Format("Dash_DiskTitle", t.Drive ?? ""),
+        "fan" => Strings.Format("Dash_FanTitle", FanNumber(t)),
+        "monitor" => host.Settings.Monitors.FirstOrDefault(m => m.Id == t.MonitorId)?.Name ?? KindName(t.Kind),
+        "ext" => "",
+        _ => KindName(t.Kind),
+    };
+
+    private static string FanNumber(DashTileDef t) => t.Fan is { } f && f.StartsWith("fan:", StringComparison.Ordinal) ? f["fan:".Length..] : "";
 
     /// <summary>今のページの中でタイルを to 番目(0 から)へ移す。</summary>
     internal void MoveTile(string id, int to)
     {
-        if (CurrentPage is not { } page || page.Tiles.FirstOrDefault(t => t.Id == id) is not { } tile)
+        if (CurrentPage is { } page && page.Tiles.FirstOrDefault(t => t.Id == id) is { } tile)
         {
-            return;
-        }
-
-        var list = page.Tiles.Where(t => t.Id != id).ToList();
-        list.Insert(Math.Clamp(to, 0, list.Count), tile);
-        if (!list.SequenceEqual(page.Tiles))
-        {
-            SaveDashboard(d => ReplacePage(d, page.Id, p => p with { Tiles = list }));
+            var list = page.Tiles.Where(t => t.Id != id).ToList();
+            list.Insert(Math.Clamp(to, 0, list.Count), tile);
+            Save(d => ReplacePage(d, page.Id, p => p with { Tiles = list }));
         }
     }
 
-    private int IndexOf(string id) => CurrentPage?.Tiles.ToList().FindIndex(t => t.Id == id) ?? -1;
-
-    private void OnMoveUp(object sender, RoutedEventArgs e)
+    /// <summary>選んだタイルを前か後ろへ 1 つ(帯は升目に入らないので飛ばす)。行き先の番号。無ければ -1。</summary>
+    private int Neighbor(int step)
     {
-        if (sender is Button { Tag: string id })
+        var tiles = CurrentPage?.Tiles ?? [];
+        var at = tiles.ToList().FindIndex(t => t.Id == _tileId);
+        if (at < 0 || tiles[at].Kind == "quakeBanner")
         {
-            MoveTile(id, IndexOf(id) - 1);
+            return -1;
         }
+
+        do
+        {
+            at += step;
+        }
+        while (at >= 0 && at < tiles.Count && tiles[at].Kind == "quakeBanner");
+        return at < tiles.Count ? at : -1;
     }
 
-    private void OnMoveDown(object sender, RoutedEventArgs e)
+    internal void MoveSelected(int step)
     {
-        if (sender is Button { Tag: string id })
+        Commit();
+        if (_tileId is { } id && Neighbor(step) is >= 0 and var to)
         {
-            MoveTile(id, IndexOf(id) + 1);
+            MoveTile(id, to);
         }
     }
 
-    private void OnGripDown(object sender, MouseButtonEventArgs e)
-    {
-        if (sender is FrameworkElement { Tag: string id })
-        {
-            _dragId = id;
-            _dragStart = e.GetPosition(this);
-        }
-    }
+    private void OnEarlier(object sender, RoutedEventArgs e) => MoveSelected(-1);
 
-    private void OnRowMouseMove(object sender, MouseEventArgs e)
-    {
-        if (_dragId is not { } id || sender is not Border row)
-        {
-            return;
-        }
-
-        if (e.LeftButton != MouseButtonState.Pressed)
-        {
-            _dragId = null;
-            return;
-        }
-
-        var d = e.GetPosition(this) - _dragStart;
-        if (Math.Abs(d.Y) < SystemParameters.MinimumVerticalDragDistance && Math.Abs(d.X) < SystemParameters.MinimumHorizontalDragDistance)
-        {
-            return;
-        }
-
-        _dragId = null;
-        DragDrop.DoDragDrop(row, new DataObject(typeof(TileDrag), new TileDrag(id)), DragDropEffects.Move);
-    }
-
-    /// <summary>引いているタイル(ほかのアプリから落とされた物と分ける)。</summary>
-    private sealed record TileDrag(string Id);
-
-    private void OnRowDragEnter(object sender, DragEventArgs e)
-    {
-        if (sender is Border row && e.Data.GetDataPresent(typeof(TileDrag)))
-        {
-            row.BorderBrush = (Brush)FindResource("AccentBrush");
-        }
-    }
-
-    private void OnRowDragLeave(object sender, DragEventArgs e)
-    {
-        if (sender is Border row)
-        {
-            row.ClearValue(Border.BorderBrushProperty);
-        }
-    }
-
-    private void OnRowDrop(object sender, DragEventArgs e)
-    {
-        if (sender is Border { Tag: string target } row && e.Data.GetData(typeof(TileDrag)) is TileDrag drag)
-        {
-            row.ClearValue(Border.BorderBrushProperty);
-            MoveTile(drag.Id, IndexOf(target));
-        }
-    }
+    private void OnLater(object sender, RoutedEventArgs e) => MoveSelected(1);
 
     private void OnRemoveTile(object sender, RoutedEventArgs e)
     {
-        if (sender is Button { Tag: string id })
+        if (_tileId is { } id)
         {
             RemoveTile(id);
+            FocusSide();
         }
     }
 
-    internal void RemoveTile(string id)
+    /// <summary>タイルを外す(「元に戻す」で戻る)。next は、外した後に選ぶタイル。</summary>
+    internal void RemoveTile(string id, string? next = null)
     {
         if (CurrentPage is { } page)
         {
-            if (_editingId == id)
+            if (id == _tileId)
             {
-                EndEdit();
+                _tileId = next;
             }
 
-            SaveDashboard(d => ReplacePage(d, page.Id, p => p with { Tiles = p.Tiles.Where(t => t.Id != id).ToList() }));
+            ShowPageMessage(null);
+            Save(d => ReplacePage(d, page.Id, p => p with { Tiles = p.Tiles.Where(t => t.Id != id).ToList() }));
         }
     }
 
-    // ===== タイルを足す・変える =====
+    // ===== 選んだタイルの欄 =====
 
-    private string SelectedKind => (KindBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "cpu";
-
-    private void OnKindChanged(object sender, SelectionChangedEventArgs e) => ShowFields();
-
-    /// <summary>種類ごとの欄だけを出す(disk はドライブ、fan は番号、monitor は対象、温度はしきい値)。</summary>
-    private void ShowFields()
+    /// <summary>タイルを選ぶ(null は選びを外して、種類の一覧に戻る)。打ちかけの欄は先に書き込む。</summary>
+    internal void SelectTile(string? id)
     {
-        var kind = SelectedKind;
-        DriveField.Visibility = kind == "disk" ? Visibility.Visible : Visibility.Collapsed;
-        FanField.Visibility = kind == "fan" ? Visibility.Visible : Visibility.Collapsed;
-        MonitorField.Visibility = kind == "monitor" ? Visibility.Visible : Visibility.Collapsed;
-        WarnField.Visibility = kind is "cpuTemp" or "gpuTemp" ? Visibility.Visible : Visibility.Collapsed;
-        KindNote.Text = Strings.TryGet("KindNote_" + kind) ?? "";
-        KindNote.Visibility = KindNote.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        if (WarnBox.Text.Length == 0)
+        Commit();
+        if (id == _tileId)
         {
-            WarnBox.Text = DefaultWarnAt.ToString(CultureInfo.InvariantCulture);
+            return;
         }
 
-        if (DriveBox.Text.Length == 0)
+        var swap = _tileId is null || id is null; // 一覧と欄が入れ替わる時だけ動かす(矢印で選び替えるたびに、欄が明滅しないように)
+        _tileId = id;
+        ShowPageMessage(null);
+        Refresh(force: true);
+        if (swap)
         {
-            DriveBox.Text = "C:";
+            Motion.Appear(_tileId is null ? Palette : EditForm);
         }
-
-        if (FanBox.Text.Length == 0)
-        {
-            FanBox.Text = "1";
-        }
-
-        ShowFieldErrors(null, null, null, null);
     }
 
-    /// <summary>種類を選ぶ(確かめからも呼ぶ)。</summary>
-    internal void SelectKind(string kind) => KindBox.SelectedItem = KindBox.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == kind);
-
-    private void ShowFieldErrors(bool? drive, bool? fan, string? monitor, bool? warn)
+    private void OnBackToKinds(object sender, RoutedEventArgs e)
     {
-        DriveError.Visibility = drive == true ? Visibility.Visible : Visibility.Collapsed;
-        FanError.Visibility = fan == true ? Visibility.Visible : Visibility.Collapsed;
-        MonitorError.Text = monitor ?? "";
-        MonitorError.Visibility = monitor is null ? Visibility.Collapsed : Visibility.Visible;
-        WarnError.Visibility = warn == true ? Visibility.Visible : Visibility.Collapsed;
+        SelectTile(null);
+        FocusSide();
+    }
+
+    private void ShowSide(AppHost host, Settings s, DashPageDef? page)
+    {
+        var tile = Selected;
+        SideBox.Header = Strings.Get(tile is null ? "Dash_AddHeader" : "Dash_EditHeader");
+        SideBox.Tag = tile is null ? Glyphs.Add : Glyphs.Rename;
+        Palette.Visibility = Show(tile is null);
+        EditForm.Visibility = Show(tile is not null);
+        ShowPalette(s);
+        if (tile is null || page is null)
+        {
+            _fields = null;
+            return;
+        }
+
+        ShowTargets(host, s, page, tile);
+        if (tile != _fields)
+        {
+            LoadFields(tile);
+        }
+
+        TitleNote.Text = Strings.Format("Dash_TitleDefault", tile.Kind == "ext" ? host.Ext.Find(tile.Source, tile.ExtId)?.Title ?? $"{tile.Source} / {tile.ExtId}" : DefaultTitle(host, tile));
+        EarlierButton.Visibility = LaterButton.Visibility = SizeField.Visibility = Show(tile.Kind != "quakeBanner");
+        EarlierButton.IsEnabled = Neighbor(-1) >= 0;
+        LaterButton.IsEnabled = Neighbor(1) >= 0;
+    }
+
+    /// <summary>監視の対象と外部タイルの候補。中身が変わった時だけ入れ替える(開いている一覧を閉じさせない)。</summary>
+    private void ShowTargets(AppHost host, Settings s, DashPageDef page, DashTileDef tile)
+    {
+        if (tile.Kind == "monitor")
+        {
+            if (!ReferenceEquals(MonitorBox.ItemsSource, s.Monitors))
+            {
+                MonitorBox.ItemsSource = s.Monitors;
+            }
+
+            MonitorBox.SelectedItem = s.Monitors.FirstOrDefault(m => m.Id == tile.MonitorId);
+            MonitorError.Text = MonitorBox.SelectedItem is not null ? "" : Strings.Get(s.Monitors.Count > 0 ? "Dash_MonitorPick" : "Dash_MonitorNone");
+            MonitorError.Visibility = Show(MonitorError.Text.Length > 0);
+        }
+        else if (tile.Kind == "ext")
+        {
+            var picks = ExtPicks(host, page, tile);
+            if (ExtBox.ItemsSource is not List<DashExtPick> old || !old.Select(p => (p.Source, p.Id, p.Text)).SequenceEqual(picks.Select(p => (p.Source, p.Id, p.Text))))
+            {
+                ExtBox.ItemsSource = picks;
+            }
+
+            ExtBox.SelectedItem = ExtBox.Items.Cast<DashExtPick>().FirstOrDefault(p => IsPick(tile, p));
+        }
+    }
+
+    /// <summary>このページに置ける外部タイル(同じ物は 1 ページに 1 枚)。own は選んでいるタイルで、ファイルが無くなっていても残す(閉じた欄が空に見えないように)。</summary>
+    private static List<DashExtPick> ExtPicks(AppHost host, DashPageDef page, DashTileDef? own)
+    {
+        var picks = (host.Settings.Features.Ext ? host.Ext.Choices : [])
+            .Select(c => new DashExtPick(c.Source, c.Id, $"{c.SourceTitle} / {c.Title}"))
+            .Where(p => page.Tiles.All(t => t == own || !IsPick(t, p))).ToList();
+        if (own is not null && !picks.Exists(p => IsPick(own, p)))
+        {
+            picks.Insert(0, new DashExtPick(own.Source ?? "", own.ExtId ?? "", $"{own.Source} / {own.ExtId}"));
+        }
+
+        return picks;
+    }
+
+    private static bool IsPick(DashTileDef t, DashExtPick p) => t.Kind == "ext" && p.Source == (t.Source ?? "") && p.Id == (t.ExtId ?? "");
+
+    private void LoadFields(DashTileDef t)
+    {
+        _fields = t;
+        KindGlyph.Text = DashKinds.GlyphOf(t.Kind);
+        KindText.Text = KindName(t.Kind);
+        KindNote.Text = Strings.TryGet("KindNote_" + t.Kind) ?? "";
+        KindNote.Visibility = Show(KindNote.Text.Length > 0);
+        FieldKit.Put(TitleBox, t.Title);
+        FieldKit.Put(DriveBox, t.Drive ?? "");
+        FieldKit.Put(FanBox, FanNumber(t));
+        FieldKit.Put(WarnBox, WarnText(t));
+        DriveField.Visibility = Show(t.Kind == "disk");
+        FanField.Visibility = Show(t.Kind == "fan");
+        MonitorField.Visibility = Show(t.Kind == "monitor");
+        ExtField.Visibility = Show(t.Kind == "ext");
+        WarnField.Visibility = Show(t.Kind is "cpuTemp" or "gpuTemp");
+        foreach (var size in SizeBox.Children.OfType<RadioButton>())
+        {
+            size.IsChecked = (string)size.Tag == (t.Size ?? "");
+        }
+
+        ShowFieldErrors(false, false, false);
+    }
+
+    private static string WarnText(DashTileDef t) => (t.WarnAt ?? DefaultWarnAt).ToString(CultureInfo.InvariantCulture);
+
+    private void ShowFieldErrors(bool drive, bool fan, bool warn)
+    {
+        DriveError.Visibility = Show(drive);
+        FanError.Visibility = Show(fan);
+        WarnError.Visibility = Show(warn);
+    }
+
+    private void OnFieldLeft(object sender, RoutedEventArgs e) => Commit();
+
+    private void OnFieldKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            Commit();
+        }
+    }
+
+    private void OnTargetPicked(object sender, SelectionChangedEventArgs e) => Commit();
+
+    /// <summary>欄の値を、選んでいるタイルに書き込む。誤りのある欄は下に文を出して、その欄だけ前の値のまま(ほかの欄は書く)。</summary>
+    internal void Commit()
+    {
+        if (_loading || _host is not { } host || _fields is not { } was || Selected is not { } tile || tile != was)
+        {
+            return;
+        }
+
+        var next = tile;
+        bool badDrive = false, badFan = false, badWarn = false;
+        switch (tile.Kind)
+        {
+            case "disk":
+                var drive = NormalizeDrive(DriveBox.Text);
+                badDrive = drive is null;
+                next = next with { Drive = drive ?? tile.Drive };
+                break;
+            case "fan":
+                badFan = !MainView.TryRange(FanBox.Text, 1, 99, out var n);
+                next = next with { Fan = badFan ? tile.Fan : $"fan:{n}" };
+                break;
+            case "cpuTemp" or "gpuTemp" when WarnBox.Text.Trim() != WarnText(tile):
+                badWarn = !double.TryParse(WarnBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var w) || !(w >= MinWarnAt && w <= MaxWarnAt); // NaN もここで断る(JSON に書けない)
+                next = next with { WarnAt = badWarn ? tile.WarnAt : w };
+                break;
+            case "monitor" when MonitorBox.SelectedItem is MonitorDef m:
+                next = next with { MonitorId = m.Id };
+                break;
+            case "ext" when ExtBox.SelectedItem is DashExtPick p && !IsPick(tile, p):
+                next = next with { Source = p.Source, ExtId = p.Id };
+                break;
+        }
+
+        ShowFieldErrors(badDrive, badFan, badWarn);
+        var title = TitleBox.Text.Trim();
+        if (title != tile.Title || next != tile)
+        {
+            // 空なら既定の題。対象を替えた時、題が前の対象の既定のままなら、新しい対象の既定に付け替える
+            next = next with { Title = title.Length == 0 || title == DefaultTitle(host, tile) ? DefaultTitle(host, next) : title };
+        }
+
+        // 誤りの無い欄は、書いた形にそろえる(d → D:、02 → 2)
+        TitleBox.Text = next.Title;
+        DriveBox.Text = badDrive ? DriveBox.Text : next.Drive ?? "";
+        FanBox.Text = badFan ? FanBox.Text : FanNumber(next);
+        WarnBox.Text = badWarn ? WarnBox.Text : WarnText(next);
+        if (next != tile)
+        {
+            _fields = next; // 誤りのある欄の打ちかけを、描き直しで消さない
+            Save(d => ReplaceTile(d, next));
+        }
+    }
+
+    private void OnSizePicked(object sender, RoutedEventArgs e)
+    {
+        if (!_loading && sender is RadioButton { Tag: string size })
+        {
+            SetSize(size.Length == 0 ? null : size);
+        }
+    }
+
+    /// <summary>升目の大きさ(small・wide・large、null は種類に任せる)。</summary>
+    internal void SetSize(string? size)
+    {
+        Commit();
+        if (Selected is { } tile && tile.Size != size)
+        {
+            _fields = tile with { Size = size };
+            Save(d => ReplaceTile(d, _fields));
+        }
     }
 
     /// <summary>ドライブの欄の文字を "C:" の形にする。形が違えば null。</summary>
@@ -429,154 +866,6 @@ public partial class DashboardView : UserControl
 
     [GeneratedRegex(@"^[A-Za-z]:?$")]
     private static partial Regex DriveLetter();
-
-    /// <summary>欄の値からタイルを作る。誤りがあれば欄の下に出して null。</summary>
-    internal DashTileDef? BuildTile(string id)
-    {
-        var kind = SelectedKind;
-        string? drive = null, fan = null, monitorId = null;
-        double? warnAt = null;
-        bool badDrive = false, badFan = false, badWarn = false;
-        string? monitorError = null;
-        switch (kind)
-        {
-            case "disk":
-                drive = NormalizeDrive(DriveBox.Text);
-                badDrive = drive is null;
-                break;
-            case "fan":
-                badFan = !MainView.TryRange(FanBox.Text, 1, 99, out var n);
-                fan = $"fan:{n}";
-                break;
-            case "monitor":
-                monitorId = (MonitorBox.SelectedItem as MonitorDef)?.Id;
-                monitorError = monitorId is not null ? null : Strings.Get(_host?.Settings.Monitors.Count > 0 ? "Dash_MonitorPick" : "Dash_MonitorNone");
-                break;
-            case "cpuTemp" or "gpuTemp":
-                badWarn = !double.TryParse(WarnBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var w) || w < MinWarnAt || w > MaxWarnAt;
-                warnAt = w;
-                break;
-        }
-
-        ShowFieldErrors(badDrive, badFan, monitorError, badWarn);
-        if (badDrive || badFan || badWarn || monitorError is not null)
-        {
-            return null;
-        }
-
-        var title = TitleBox.Text.Trim();
-        if (title.Length == 0)
-        {
-            title = kind switch
-            {
-                "disk" => Strings.Format("Dash_DiskTitle", drive!),
-                "fan" => Strings.Format("Dash_FanTitle", fan!["fan:".Length..]),
-                "monitor" => (MonitorBox.SelectedItem as MonitorDef)?.Name ?? KindName(kind),
-                _ => KindName(kind),
-            };
-        }
-
-        // 仮決め: 単位は種類で決める(端末はそのまま出す)。cpu・gpu・memory・battery・disk は %、温度は ℃、fan は rpm
-        var unit = kind switch
-        {
-            "cpu" or "gpu" or "memory" or "battery" or "disk" => "%",
-            "cpuTemp" or "gpuTemp" => "℃",
-            "fan" => "rpm",
-            _ => null,
-        };
-        return new DashTileDef { Id = id, Kind = kind, Title = title, Unit = unit, Drive = drive, Fan = fan, MonitorId = monitorId, WarnAt = warnAt };
-    }
-
-    private void OnSaveTile(object sender, RoutedEventArgs e) => SaveTile();
-
-    /// <summary>「タイルを足す」(24 まで)か、編集中のタイルを置き換える。</summary>
-    internal void SaveTile()
-    {
-        if (CurrentPage is not { } page)
-        {
-            return;
-        }
-
-        if (_editingId is null && !DashRules.CanAddTile(page))
-        {
-            ShowPageMessage(ErrorText("too_many_tiles"));
-            return;
-        }
-
-        if (BuildTile(_editingId ?? Guid.NewGuid().ToString()) is not { } tile)
-        {
-            return;
-        }
-
-        if (DashRules.CheckTile(tile) is { } code)
-        {
-            ShowPageMessage(ErrorText(code)); // 画面の選びからは出ない(知らない種類)。Core の判定に合わせて止める
-            return;
-        }
-
-        ShowPageMessage(null);
-        var editing = _editingId;
-        EndEdit();
-        SaveDashboard(d => ReplacePage(d, page.Id, p => p with
-        {
-            Tiles = editing is null ? [.. p.Tiles, tile] : p.Tiles.Select(t => t.Id == editing ? tile : t).ToList(),
-        }));
-    }
-
-    private void OnEditTile(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button { Tag: string id })
-        {
-            EditTile(id);
-        }
-    }
-
-    /// <summary>タイルの値を欄に入れて「変える」にする。</summary>
-    internal void EditTile(string id)
-    {
-        if (CurrentPage?.Tiles.FirstOrDefault(t => t.Id == id) is not { } t || _host is not { } host)
-        {
-            return;
-        }
-
-        _editingId = id;
-        SelectKind(t.Kind);
-        TitleBox.Text = t.Title;
-        DriveBox.Text = t.Drive ?? "C:";
-        FanBox.Text = t.Fan is { } f && f.StartsWith("fan:", StringComparison.Ordinal) ? f["fan:".Length..] : "1";
-        WarnBox.Text = (t.WarnAt ?? DefaultWarnAt).ToString(CultureInfo.InvariantCulture);
-        MonitorBox.SelectedItem = host.Settings.Monitors.FirstOrDefault(m => m.Id == t.MonitorId);
-        ShowFields();
-        FormBox.Header = Strings.Get("Dash_EditHeader");
-        FormBox.Tag = Glyphs.Rename;
-        SaveTileText.Text = Strings.Get("Dash_SaveTile");
-        SaveTileGlyph.Text = Glyphs.Check;
-        CancelEditButton.Visibility = Visibility.Visible;
-        Refresh(force: true);
-        Motion.Appear(FormBox);
-    }
-
-    private void OnCancelEdit(object sender, RoutedEventArgs e) => CancelEdit();
-
-    /// <summary>「やめる」: 編集をやめて「足す」に戻す。</summary>
-    internal void CancelEdit()
-    {
-        EndEdit();
-        Refresh(force: true);
-    }
-
-    /// <summary>「足す」に戻す(欄を空にする)。</summary>
-    private void EndEdit()
-    {
-        _editingId = null;
-        TitleBox.Text = "";
-        FormBox.Header = Strings.Get("Dash_AddHeader");
-        FormBox.Tag = Glyphs.Add;
-        SaveTileText.Text = Strings.Get("Dash_AddTile");
-        SaveTileGlyph.Text = Glyphs.Add;
-        CancelEditButton.Visibility = Visibility.Collapsed;
-        ShowFieldErrors(null, null, null, null);
-    }
 
     // ===== センサーと地震 =====
 
@@ -626,7 +915,7 @@ public partial class DashboardView : UserControl
 
         if (ok)
         {
-            await host.ApplySettingsAsync(host.Settings with { SensorHostEnabled = on }).ConfigureAwait(true);
+            await host.ApplySettingsAsync(s => s with { SensorHostEnabled = on }).ConfigureAwait(true);
         }
         else
         {
@@ -659,7 +948,7 @@ public partial class DashboardView : UserControl
     {
         if (_host is { } host)
         {
-            _ = host.ApplySettingsAsync(host.Settings with { QuakeEnabled = on });
+            _ = host.ApplySettingsAsync(s => s with { QuakeEnabled = on });
             Refresh(force: true);
         }
     }

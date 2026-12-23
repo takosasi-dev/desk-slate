@@ -10,17 +10,25 @@ using DeskSlate.Core;
 namespace DeskSlate.App;
 
 /// <summary>表の 1 行(画面に出す形)。State は unknown・ok・bad。Reason は異常のときだけ。</summary>
-public sealed record MonitorRow(string Id, string Name, string TypeName, string Target, string State, string StateText, string Since, string Reason);
+public sealed record MonitorRow(string Id, string Name, string TypeName, string Target, string State, string StateText, string Since, string Reason)
+{
+    /// <summary>理由の符号の、ふつうの言葉での意味(異常のときだけ)。</summary>
+    public string Why => Reason.Length == 0 ? "" : MonitorView.WhyOf(Reason);
+
+    /// <summary>読み上げの名前(行の中身は、並んだ字のままだと読まれない)。</summary>
+    public override string ToString() => $"{Name} {TypeName} {Target} {StateText} {Reason}".TrimEnd();
+}
 
 public partial class MonitorView : UserControl
 {
-    internal const int RecentMax = 60;
+    public const int RecentMax = 60; // 帯の列の数にも使う(XAML の型紙から引くので public)
 
     private AppHost? _host;
     private Action<Confirmation> _ask = _ => { };
     private IReadOnlyList<MonitorStatus> _statuses = [];
     private string? _selectedId;
     private string? _editingId; // 重ねで編集している対象(null = 追加)
+    private IInputElement? _from; // 重ねを出した所
     private (List<MonitorRow> Rows, string Recent)? _drawn;
 
     public MonitorView() => InitializeComponent();
@@ -76,7 +84,7 @@ public partial class MonitorView : UserControl
         }
 
         _drawn = (rows, recentKey);
-        MonitorList.ItemsSource = rows;
+        FieldKit.Fill(MonitorList, rows, r => r, AddButton);
         MonitorList.SelectedItem = rows.FirstOrDefault(r => r.Id == _selectedId);
         EmptyPanel.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         MonitorList.Visibility = rows.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -95,6 +103,9 @@ public partial class MonitorView : UserControl
         RecentNone.Text = Strings.Get(name is null ? "Mon_RecentPick" : "Mon_RecentNone");
         RecentNone.Visibility = cells.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         RecentSummary.Text = cells.Count == 0 ? "" : Strings.Format("Mon_RecentSummary", cells.Count(c => c), cells.Count);
+        var bad = rows.FirstOrDefault(r => r.Id == _selectedId && r.Reason.Length > 0);
+        WhyPanel.Visibility = bad is null ? Visibility.Collapsed : Visibility.Visible;
+        WhyText.Text = bad is null ? "" : $"{bad.Reason}: {bad.Why}";
     }
 
     internal static MonitorRow RowOf(MonitorDef d, MonitorStatus? s)
@@ -104,6 +115,10 @@ public partial class MonitorView : UserControl
             s?.Since is { } since ? since.ToLocalTime().ToString("MM/dd HH:mm", CultureInfo.InvariantCulture) : "-",
             state == "bad" ? s!.LastReason ?? "" : "");
     }
+
+    /// <summary>失敗の理由の符号(NetProbe の timeout・refused・status 503 など)の意味。知らない符号は error の文。</summary>
+    internal static string WhyOf(string reason) =>
+        Strings.TryGet("Mon_Why_" + (reason.StartsWith("status ", StringComparison.Ordinal) ? "status" : reason)) ?? Strings.Get("Mon_Why_error");
 
     internal static string TypeName(string type) => Strings.TryGet("MonType_" + type) ?? type;
 
@@ -144,7 +159,7 @@ public partial class MonitorView : UserControl
     {
         if (_host is { } host)
         {
-            _ = host.ApplySettingsAsync(change(host.Settings));
+            _ = host.ApplySettingsAsync(change);
             _drawn = null;
             Redraw();
         }
@@ -169,12 +184,24 @@ public partial class MonitorView : UserControl
             return;
         }
 
-        var tiles = TilesOf(_host.Settings.Dashboard, m.Id);
-        _ask(new Confirmation(Glyphs.Delete, Strings.Format("Confirm_Delete", m.Name), tiles == 0 ? "" : Strings.Format("Mon_DeleteBody", tiles),
-            Strings.Get("Confirm_DeleteOk"), _ => Delete(m.Id), Danger: true));
-    }
+        // この対象を使っている所の数(黙って外さない)。タイルは一緒に消え、パネルのボタンは残って値が「—」になる
+        var s = _host.Settings;
+        var tiles = s.Dashboard.Pages.Sum(p => p.Tiles.Count(t => t.Kind == "monitor" && t.MonitorId == m.Id));
+        var buttons = s.Panel.Pages.Sum(p => p.Buttons.Count(b => b.Live == "monitor:" + m.Id));
+        List<Fact> uses = [];
+        if (tiles > 0)
+        {
+            uses.Add(new(Strings.Get("Mon_UsedTiles"), Strings.Format("Mon_UsedTilesNote", tiles)));
+        }
 
-    private static int TilesOf(Dashboard d, string monitorId) => d.Pages.Sum(p => p.Tiles.Count(t => t.Kind == "monitor" && t.MonitorId == monitorId));
+        if (buttons > 0)
+        {
+            uses.Add(new(Strings.Get("Mon_UsedButtons"), Strings.Format("Mon_UsedButtonsNote", buttons)));
+        }
+
+        _ask(new Confirmation(Glyphs.Delete, Strings.Format("Confirm_Delete", m.Name), uses.Count == 0 ? "" : Strings.Get("Mon_DeleteBody"),
+            Strings.Get("Confirm_DeleteOk"), _ => Delete(m.Id), uses, Danger: true));
+    }
 
     /// <summary>対象を消す。仮決め: その対象を出しているタイルも一緒に消す(指す先の無いタイルを残さない)。</summary>
     internal void Delete(string id) => Save(s => s with
@@ -205,17 +232,18 @@ public partial class MonitorView : UserControl
         _editingId = def?.Id;
         var d = def ?? new MonitorDef();
         DialogTitle.Text = Strings.Get(def is null ? "Mon_AddTitle" : "Mon_EditTitle");
-        NameBox.Text = d.Name;
-        HostBox.Text = d.Host ?? "";
-        PortBox.Text = d.Port?.ToString(CultureInfo.InvariantCulture) ?? "";
-        UrlBox.Text = d.Url ?? "";
-        PathBox.Text = d.Path ?? "";
-        MaxAgeBox.Text = (d.MaxAgeSec ?? 180).ToString(CultureInfo.InvariantCulture);
-        IntervalBox.Text = d.IntervalSec.ToString(CultureInfo.InvariantCulture);
-        TimeoutBox.Text = d.TimeoutMs.ToString(CultureInfo.InvariantCulture);
-        ThresholdBox.Text = d.FailThreshold.ToString(CultureInfo.InvariantCulture);
+        FieldKit.Put(NameBox, d.Name);
+        FieldKit.Put(HostBox, d.Host ?? "");
+        FieldKit.Put(PortBox, d.Port?.ToString(CultureInfo.InvariantCulture) ?? "");
+        FieldKit.Put(UrlBox, d.Url ?? "");
+        FieldKit.Put(PathBox, d.Path ?? "");
+        FieldKit.Put(MaxAgeBox, (d.MaxAgeSec ?? 180).ToString(CultureInfo.InvariantCulture));
+        FieldKit.Put(IntervalBox, d.IntervalSec.ToString(CultureInfo.InvariantCulture));
+        FieldKit.Put(TimeoutBox, d.TimeoutMs.ToString(CultureInfo.InvariantCulture));
+        FieldKit.Put(ThresholdBox, d.FailThreshold.ToString(CultureInfo.InvariantCulture));
         SelectType(d.Type);
         ShowErrors([]);
+        _from = FocusManager.GetFocusedElement(FocusManager.GetFocusScope(this));
         Dialog.Visibility = Visibility.Visible;
         Motion.Appear(DialogCard);
         Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () => NameBox.Focus());
@@ -230,6 +258,7 @@ public partial class MonitorView : UserControl
         }
 
         Dialog.Visibility = Visibility.Collapsed;
+        _from?.Focus(); // 重ねを出した所へ戻す(続けてキーで動かせる)
         _editingId = null;
         return true;
     }
@@ -268,14 +297,16 @@ public partial class MonitorView : UserControl
     /// <summary>誤りの符号から欄の下の文(無い符号は総称の文)。</summary>
     internal static string ErrorText(string code) => Strings.TryGet("MonErr_" + code) ?? Strings.Get("Err_Generic");
 
-    /// <summary>誤りの符号を、その欄の下に出す(符号の無い欄は消す)。</summary>
+    /// <summary>誤りの符号を、その欄の下に出す(符号の無い欄は消す)。低い窓では、最初の誤りが見える所まで欄を流す。</summary>
     internal void ShowErrors(IReadOnlyCollection<string> codes)
     {
+        TextBlock? first = null;
         void Show(TextBlock block, params string[] mine)
         {
             var code = codes.FirstOrDefault(c => mine.Contains(c));
             block.Text = code is null ? "" : ErrorText(code);
             block.Visibility = code is null ? Visibility.Collapsed : Visibility.Visible;
+            first ??= code is null ? null : block;
         }
 
         Show(TypeError, "bad_type");
@@ -290,6 +321,7 @@ public partial class MonitorView : UserControl
         var other = codes.FirstOrDefault(c => c is "too_many" || ErrorFields.All(f => f != c));
         DialogMessage.Visibility = other is null ? Visibility.Collapsed : Visibility.Visible;
         DialogMessageText.Text = other is null ? "" : ErrorText(other);
+        first?.BringIntoView();
     }
 
     private static readonly string[] ErrorFields =

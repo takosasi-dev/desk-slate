@@ -82,8 +82,13 @@ public class PanelRulesTests
     [InlineData(@"C:\scripts\f=g.bat", "bat_chars")]
     [InlineData(@"C:\scripts\p(1).bat", "bat_chars")] // cmd が ( の手前で区切り、隣の p.bat が動く(点検で再現)
     [InlineData(@"C:\scripts\d(1)\run.cmd", "bat_chars")]
+    [InlineData(@"C:\my scripts\a@b.bat", "bat_chars")] // 空白と @ か ) があると cmd が引用符を外し、C:\my の物が動く
+    [InlineData(@"C:\my scripts\a)b.cmd", "bat_chars")]
     [InlineData(@"\\server\share\a.ps1", "network_path")]
     [InlineData("//server/share/a.ps1", "network_path")]
+    [InlineData(@"\/server/share/a.ps1", "network_path")]
+    [InlineData(@"/\server/share/a.ps1", "network_path")]
+    [InlineData("/a.ps1", "not_absolute")]
     [InlineData(@"C:\scripts\a.vbs", "bad_extension")]
     [InlineData(@"C:\scripts\a", "bad_extension")]
     [InlineData(@"scripts\a.ps1", "not_absolute")]

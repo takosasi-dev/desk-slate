@@ -1,6 +1,6 @@
 // P2P地震情報の受け取り(仕様書 D-8・§8.5・§9.7・INV-9・AC-25・AC-26)。551(地震情報)と 556(緊急地震速報(警報))だけを読み、id で重なりを除き、直近 5 件と帯を持つ。
 // つなぎ方: quakeEnabled の間だけ WebSocket を 1 本、つながったら履歴を 1 回。切れたら 5 秒から倍に 300 秒まで空ける(1 分以上つながっていた後は 5 秒から)。
-// 仮決め: IQuakeSocket に「つながった」の合図が無いので、最初の報が来たか、RunAsync が 1 秒戻らなければ「つながった」とみなす。履歴は一覧(551)にだけ使い、帯と DashAlert は出さない。
+// 履歴は一覧(551)にだけ使い、帯と DashAlert は出さない。
 using System.Globalization;
 using System.Text.Json;
 
@@ -13,7 +13,6 @@ public sealed class QuakeFeed
     public static readonly TimeSpan MaxWait = TimeSpan.FromSeconds(300);
     public static readonly TimeSpan StableAfter = TimeSpan.FromMinutes(1);
     public static readonly TimeSpan CancelShown = TimeSpan.FromSeconds(30);
-    public static readonly TimeSpan OpenAfter = TimeSpan.FromSeconds(1);
     public static readonly TimeSpan Poll = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan Jst = TimeSpan.FromHours(9);
     private const int HistoryLimit = 20; // 556 も混ざるので 551 が 5 件残るよう多めに
@@ -37,6 +36,7 @@ public sealed class QuakeFeed
     private string? _bannerEvent;
     private long? _openedUs;
     private CancellationTokenSource? _conn;
+    private bool _down; // 切れたとログに書いて、まだ戻っていない
     private bool _reconnectNow;
 
     /// <param name="delay">つなぎ直しの待ちと、オフの間の見直しの待ち。テストは偽。</param>
@@ -71,7 +71,7 @@ public sealed class QuakeFeed
     /// <summary>受けた報 1 件(WebSocket の 1 フレーム)。読めない・知らない code は捨てる。</summary>
     public void Accept(string json) => Handle(json, history: false);
 
-    /// <summary>今の接続を切って、待たずにつなぎ直す(スリープからの復帰。§10)。</summary>
+    /// <summary>今の接続か、つなぎ直しの待ちを切り上げて、すぐつなぎ直す(スリープからの復帰。§10)。</summary>
     public void Reconnect()
     {
         CancellationTokenSource? conn;
@@ -111,30 +111,51 @@ public sealed class QuakeFeed
                     break;
                 }
 
-                bool now;
-                lock (_lock)
-                {
-                    now = _reconnectNow;
-                    _reconnectNow = false;
-                }
-
-                if (now || !_settings().QuakeEnabled)
-                {
-                    wait = FirstWait;
-                    continue;
-                }
-
                 if (openedFor >= StableAfter)
                 {
                     wait = FirstWait; // 10 分で切られるのは普通のこと
                 }
 
-                await _delay(wait, ct).ConfigureAwait(false);
-                wait = wait * 2 > MaxWait ? MaxWait : wait * 2;
+                if (_settings().QuakeEnabled)
+                {
+                    wait = await PauseAsync(wait, ct).ConfigureAwait(false) ? FirstWait : wait * 2 > MaxWait ? MaxWait : wait * 2;
+                }
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
+        }
+    }
+
+    /// <summary>つなぎ直すまで待つ。スリープからの復帰(Reconnect)なら切り上げて真。</summary>
+    private async Task<bool> PauseAsync(TimeSpan wait, CancellationToken ct)
+    {
+        using var pause = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        lock (_lock)
+        {
+            if (_reconnectNow)
+            {
+                _reconnectNow = false;
+                return true;
+            }
+
+            _conn = pause;
+        }
+
+        try
+        {
+            await _delay(wait, pause.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+        }
+
+        lock (_lock)
+        {
+            _conn = null;
+            var now = _reconnectNow;
+            _reconnectNow = false;
+            return now;
         }
     }
 
@@ -152,6 +173,7 @@ public sealed class QuakeFeed
         Task? history = null;
         void Opened()
         {
+            bool back;
             lock (_lock)
             {
                 if (_openedUs is not null || conn.IsCancellationRequested)
@@ -161,6 +183,13 @@ public sealed class QuakeFeed
 
                 _openedUs = _clock.NowUs;
                 history = FetchHistoryAsync(api, conn.Token);
+                back = _down;
+                _down = false;
+            }
+
+            if (back)
+            {
+                _log("地震の受信が戻った");
             }
 
             _changed();
@@ -169,9 +198,8 @@ public sealed class QuakeFeed
         Task run;
         try
         {
-            run = _socket.RunAsync(ws, json =>
+            run = _socket.RunAsync(ws, Opened, json =>
             {
-                Opened();
                 Accept(json);
                 return Task.CompletedTask;
             }, conn.Token);
@@ -183,14 +211,10 @@ public sealed class QuakeFeed
 
         while (!run.IsCompleted && !conn.IsCancellationRequested)
         {
-            await Task.WhenAny(run, Task.Delay(OpenAfter, conn.Token)).ConfigureAwait(false);
-            if (!run.IsCompleted)
+            await Task.WhenAny(run, Task.Delay(Poll, conn.Token)).ConfigureAwait(false);
+            if (!run.IsCompleted && !_settings().QuakeEnabled)
             {
-                Opened();
-                if (!_settings().QuakeEnabled)
-                {
-                    await conn.CancelAsync().ConfigureAwait(false);
-                }
+                await conn.CancelAsync().ConfigureAwait(false);
             }
         }
 
@@ -203,7 +227,17 @@ public sealed class QuakeFeed
         }
         catch (Exception ex) when (DashboardService.PortFailed(ex))
         {
-            _log($"地震の受信が切れた: {ex.GetType().Name}"); // 例外の文はアドレスを含むことがあるので型名だけ
+            bool first;
+            lock (_lock)
+            {
+                first = !_down;
+                _down = true;
+            }
+
+            if (first)
+            {
+                _log($"地震の受信が切れた: {ex.GetType().Name}"); // 例外の文はアドレスを含むことがあるので型名だけ。戻るまでは 1 行だけ
+            }
         }
 
         long? opened;
@@ -339,6 +373,18 @@ public sealed class QuakeFeed
         var alert = false;
         if (Bool(root, "cancelled"))
         {
+            bool another;
+            lock (_lock)
+            {
+                another = _banner is { Cancelled: false } shown && shown.Until > now && eventId is not null && _bannerEvent is not null && eventId != _bannerEvent;
+            }
+
+            if (another)
+            {
+                _log("別の地震の取消を受けた(出ている警報はそのまま)");
+                return;
+            }
+
             banner = new(issuedAt, null, true, now + CancelShown);
         }
         else

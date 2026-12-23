@@ -14,7 +14,7 @@ class ToneTest {
     fun busyWhileTryingRoutes() {
         assertEquals(Tone.BUSY, toneOf(UiState(busy = true)))
         assertEquals(Tone.BUSY, toneOf(UiState(busy = true, message = UiText(R.string.status_route_usb))))
-        assertEquals(Tone.BUSY, toneOf(UiState(busy = true, message = UiText(R.string.status_reconnecting, 3))))
+        assertEquals(Tone.BUSY, toneOf(UiState(link = Link.LOST, busy = true)))
         assertEquals(Tone.BUSY, toneOf(UiState(screen = Screen.PAIRING, busy = true, message = UiText(R.string.pair_searching))))
     }
 

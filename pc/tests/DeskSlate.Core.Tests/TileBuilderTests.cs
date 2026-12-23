@@ -144,6 +144,44 @@ public sealed class TileBuilderTests
         Assert.Equal("緊急地震速報(警報)は取り消されました", TileBuilder.BannerText(new(t, "宗谷地方北部", true, until)));
     }
 
+    /// <summary>
+    /// 英語の表示なら、値に添える文と出せない理由は英語。日本語のまま残すのは、地震の行と緊急地震速報の帯だけ(地名が日本語で届き、端末がこの形を読み分ける)。
+    /// </summary>
+    [Fact]
+    public void 英語の表示なら文に日本語を混ぜない()
+    {
+        var b = new TileBuilder();
+        var t = new DateTimeOffset(2026, 12, 22, 9, 0, 0, TimeSpan.Zero);
+        MonitorStatus[] monitors = [new("ok", "a", "ok", t, null, []), new("bad", "b", "bad", t, "timeout", []), new("new", "c", "unknown", null, null, [])];
+        var disks = new Dictionary<string, DiskSample> { ["C:"] = new("C:", 120, 500), ["E:"] = new("E:", null, null) };
+        var full = In(M(), disks) with { Monitors = monitors, English = true };
+        DashInputs[] all =
+        [
+            full,
+            full with { Metrics = M(charging: false), Sensors = new("not_running", None), Quake = new(true, true, [], null), MediaEnabled = false },
+            full with { Metrics = null, Sensors = new("driver_missing", None), Quake = new(true, false, [], null) },
+            full with { Sensors = new("ok", None) },
+        ];
+        DashTileDef[] tiles =
+        [
+            .. DashLimits.Kinds.Select(k => DashRig.T(k, k)),
+            DashRig.T("d1", "disk", drive: "C:"), DashRig.T("d2", "disk", drive: "E:"), DashRig.T("f", "fan", fan: "fan:1"), DashRig.T("w", "weather"),
+            .. monitors.Select(m => DashRig.T("m-" + m.Id, "monitor", monitorId: m.Id)),
+        ];
+
+        var texts = all.SelectMany(x => tiles.Select(tile => (tile.Id, b.Build(tile, x).Text))).Where(x => x.Text is not null).Distinct().ToList();
+        Assert.All(texts, x => Assert.DoesNotContain(x.Text!, c => c is (>= '\u3000' and <= '\u9FFF') or (>= '\uFF00' and <= '\uFFEF')));
+
+        // 日本語の表示と同じ所に同じ数だけ出る(英語にしたつもりで文が消えていない)
+        var japanese = all.Select(x => x with { English = false }).SelectMany(x => tiles.Select(tile => (tile.Id, b.Build(tile, x).Text))).Where(x => x.Text is not null).Distinct().Count();
+        Assert.Equal(japanese, texts.Count);
+        Assert.Contains(("d1", "120 GB free"), texts);
+        Assert.Contains(("m-bad", "Down\ntimeout"), texts);
+
+        QuakeItem[] quakes = [new("1", t, "宮古島近海", 4.0, 45)];
+        Assert.Equal("12/22 18:00 宮古島近海 M4.0 最大震度 5弱", b.Build(DashRig.T("q", "quakeList"), full with { Quake = new(true, true, quakes, null) }).Text);
+    }
+
     [Theory]
     [InlineData(10, "1")]
     [InlineData(45, "5弱")]

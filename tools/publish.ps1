@@ -46,9 +46,15 @@ if (-not $SkipPc) {
     foreach ($doc in 'LICENSE', 'THIRD-PARTY-NOTICES.md', 'README.md', 'README.en.md') {
         Copy-Item (Join-Path $root $doc) $folder
     }
-    # README から指す導入手順と安全の説明も入れる(zip の中でリンクが切れないように)
+    # ライセンスの本文。.NET のランタイムが取り込んでいる物の告知は、同梱した版のパッケージから写す(無ければ止まる)
+    Copy-Item -Recurse (Join-Path $root 'licenses') $folder
+    $runtime = (Get-Content -Raw (Join-Path $folder "$App.App.runtimeconfig.json") | ConvertFrom-Json).runtimeOptions.includedFrameworks | Where-Object { $_.name -eq 'Microsoft.NETCore.App' }
+    $packages = if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } else { Join-Path $env:USERPROFILE '.nuget\packages' }
+    Copy-Item (Join-Path $packages "microsoft.netcore.app.runtime.win-x64\$($runtime.version)\THIRD-PARTY-NOTICES.TXT") (Join-Path $folder 'licenses\dotnet-THIRD-PARTY-NOTICES.txt')
+    # README から指す導入手順・安全の説明・絵も入れる(zip の中でリンクが切れないように)
     New-Item -ItemType Directory -Force (Join-Path $folder 'docs') | Out-Null
-    Copy-Item (Join-Path $root 'docs\*.md') (Join-Path $folder 'docs')
+    Copy-Item (Join-Path $root 'docs\*.md'), (Join-Path $root 'docs\hero.png') (Join-Path $folder 'docs')
+    Copy-Item -Recurse (Join-Path $root 'docs\images') (Join-Path $folder 'docs')
     $zip = Join-Path $dist "$name.zip"
     if (Test-Path $zip) { Remove-Item -Force $zip }
     Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
@@ -66,20 +72,20 @@ if (-not $SkipPc) {
 }
 
 if (-not $SkipAndroid) {
-    # 配布の鍵は、gradle が環境変数を読む作りで、かつ環境変数を渡したときだけ使う
+    # いつも release を配る(debug は、古い端末では画面の動きが目に見えて重い)。鍵は build.gradle.kts が決める(当面デバッグ用の物)。
+    # 正式な鍵は、gradle が環境変数を読む作りで、かつ環境変数を渡したときだけ使う
     $keyVar = $App.ToUpperInvariant() + '_KEYSTORE'
     $signed = [bool][Environment]::GetEnvironmentVariable($keyVar) -and $gradle.Contains($keyVar)
-    $task = if ($signed) { ':app:assembleRelease' } else { ':app:assembleDebug' }
     Push-Location (Join-Path $root 'android')
     try {
-        & .\gradlew.bat --no-daemon -q $task
-        if ($LASTEXITCODE -ne 0) { throw 'APK のビルドに失敗しました' }
+        & .\gradlew.bat --no-daemon -q :app:assembleRelease
+        # 前のビルドの daemon が残っていると、中間のファイルをつかんでいて上書きできない事がある
+        if ($LASTEXITCODE -ne 0) { throw 'APK のビルドに失敗しました(「別のプロセスが使用中」なら、android で .\gradlew.bat --stop を実行してからやり直す)' }
     } finally {
         Pop-Location
     }
-    $kind = if ($signed) { 'release' } else { 'debug' }
-    $built = Get-ChildItem (Join-Path $root "android\app\build\outputs\apk\$kind") -Filter '*.apk' | Select-Object -First 1
-    if (-not $built) { throw "APK($kind)が見つかりません" }
+    $built = Get-ChildItem (Join-Path $root 'android\app\build\outputs\apk\release') -Filter '*.apk' | Select-Object -First 1
+    if (-not $built) { throw 'APK(release)が見つかりません' }
     $apk = Join-Path $dist "$App-v$version-android.apk"
     Copy-Item $built.FullName $apk -Force
     if (-not $signed) { Write-Host 'APK は debug の鍵で署名しています(仮)' }

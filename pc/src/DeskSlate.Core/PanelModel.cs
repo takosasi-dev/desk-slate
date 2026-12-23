@@ -1,6 +1,7 @@
 // 操作パネルの設定の型(仕様書 FR-5〜FR-12・§9.2 のボタンの動作の形)。settings.json の "panel" と、書き出すファイル(FR-12)の中身。
 // 端末へ送る形(PanelLayoutMsg)への写しは ToLayout だけが作る(D-12: 動作の種類と中身を載せない)。
 // 動作の判定(登録できるか・実行)はここに書かない(PanelRules・PanelRunner)。
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
@@ -18,7 +19,9 @@ public static partial class PanelLimits
 
     /// <summary>ボタンの記号の名前(仮決め。仕様書は「内蔵の記号」とだけ書く)。PC と端末がそれぞれ同じ名前の絵を持つ。知らない名前は記号なしで出す。</summary>
     public static readonly IReadOnlyList<string> Icons =
-        ["play", "pause", "next", "prev", "volumeUp", "volumeDown", "mute", "mic", "folder", "file", "web", "terminal", "code", "keyboard", "camera", "star", "home", "power", "micOff", "lock", "sleep", "pages", "text", "toggle", "layers"];
+        ["play", "pause", "next", "prev", "volumeUp", "volumeDown", "mute", "mic", "folder", "file", "web", "terminal", "code", "keyboard", "camera", "star", "home", "power", "micOff", "lock", "sleep", "pages", "text", "toggle", "layers",
+         "monitor", "headphones", "chat", "mail", "calendar", "clock", "search", "copy", "paste", "save", "undo", "refresh",
+         "trash", "settings", "game", "record", "image", "music", "bell", "bulb", "sun", "heart", "bolt"];
 
     public static bool IsSha256(string? s) => s is not null && Sha256Hex().IsMatch(s);
 
@@ -27,6 +30,15 @@ public static partial class PanelLimits
 
     /// <summary>記号の名前の特別な値: 動作(開く・app)の exe のアイコンを絵として出す(2026-11-29)。端末へは Art の印と PNG だけが行く。</summary>
     public const string ExeIcon = "exe";
+
+    /// <summary>記号の名前の特別な値の頭: 自分の画像(img:&lt;印&gt;。中身は PictureStore)。端末へは exe と同じく Art の印と PNG だけが行く。</summary>
+    public const string PicturePrefix = "img:";
+
+    /// <summary>自分の画像の印(16 桁の 16 進)。画像でない記号と、形の違う物は null。</summary>
+    public static string? PictureOf(string? icon) => icon is not null && PictureIcon().IsMatch(icon) ? icon[PicturePrefix.Length..] : null;
+
+    [GeneratedRegex("^img:[0-9a-f]{16}\\z")]
+    private static partial Regex PictureIcon();
 }
 
 public sealed record Panel
@@ -35,34 +47,58 @@ public sealed record Panel
     public IReadOnlyList<PageRule> PageRules { get; init; } = [];
 
     /// <summary>
-    /// 読み込んだ値を直す。null の一覧は空に、行と列の範囲の外は既定(3 行 5 列)に、色の名前が無効なら gray に、
-    /// 形の合わない sha256 の承認は「未承認」に戻す(FR-30 の仮決め: 壊れた承認を信じない)。ボタンの位置のはみ出しは直さない(PanelRules が見る)。
+    /// 読み込んだ値を直す。null の一覧は空に、行と列の範囲の外は近い方の端に、色の名前が無効なら gray に、
+    /// 形の合わない sha256 の承認は「未承認」に戻す(FR-30 の仮決め: 壊れた承認を信じない)。
+    /// 手で書いたファイルの、空の ID と前に出た物と同じ ID には新しい ID を付ける(押下も編集も ID だけで引くので、別のボタンが動く)。ボタンの位置は PanelPageDef.Normalize。
     /// </summary>
-    public Panel Normalize() => this with
+    public Panel Normalize()
     {
-        Pages = (Pages ?? []).Where(p => p is not null).Select(p => p.Normalize()).ToList(),
-        PageRules = (PageRules ?? []).Where(r => r is not null && !string.IsNullOrEmpty(r.Exe) && !string.IsNullOrEmpty(r.PageId))
-            .Select(r => r with { Exe = r.Exe.ToLowerInvariant() }).ToList(),
-    };
+        var pages = (Pages ?? []).Where(p => p is not null).SelectMany(p => p.Normalize()).ToList();
+        var ids = new OwnIds(pages.SelectMany(p => p.Buttons.Select(b => b.Id).Prepend(p.Id))); // ページとボタンで 1 つ(PanelRules.CheckPanel と同じ)
+        pages = pages.Select(p => p with { Id = ids.Of(p.Id) }).ToList(); // ページが先: ページへ移る動作と PageRules の行き先なので、同じ ID のボタンに譲らない
+        return this with
+        {
+            Pages = pages.Select(p => p with { Buttons = p.Buttons.Select(b => b with { Id = ids.Of(b.Id) }).ToList() }).ToList(),
+            PageRules = (PageRules ?? []).Where(r => r is not null && !string.IsNullOrEmpty(r.Exe) && !string.IsNullOrEmpty(r.PageId))
+                .Select(r => r with { Exe = r.Exe.ToLowerInvariant() }).ToList(),
+        };
+    }
 
     /// <summary>
     /// 端末へ送る見た目だけの形(D-12・AC-7)。On のトグルは B の見た目(null の項目は A の物)で出す。
     /// 状態を持つ Live の付いたトグルは On を見ず、A の見た目を Label・Color・Icon に、B の見た目を On* に入れる(端末が状態で差し替える。2026-11-29)。
-    /// 押している間だけ押すキーのボタンには hold = 真を付ける(キーの中身は載せない)。記号の exe は送らない(絵の印 Art は DeskHub が入れる)。
+    /// 押している間だけ押すキーのボタンには hold = 真を、長く押した時の動作のあるボタンには long = 真を付ける(中身は載せない)。記号の exe と自分の画像は送らない(絵の印 Art・OnArt は DeskHub が入れる)。
     /// </summary>
     public PanelLayoutMsg ToLayout() => new(Pages.Select(p => new PanelPage(p.Id, p.Name, p.Rows, p.Cols, p.Buttons.Select(LayoutOf).ToList())).ToList());
 
     private static PanelButton LayoutOf(PanelButtonDef b)
     {
-        var icon = b.Icon == PanelLimits.ExeIcon ? null : b.Icon;
-        return b.Action switch
+        var (raw, on) = IconsOf(b);
+        var icon = Named(raw);
+        var look = b.Action switch
         {
-            ToggleAction t when LiveSources.HasState(b.Live) => new PanelButton(b.Id, b.Row, b.Col, b.Label, b.Color, icon, OnLabel: t.LabelB, OnColor: t.ColorB, OnIcon: t.IconB),
-            ToggleAction { On: true } t => new PanelButton(b.Id, b.Row, b.Col, t.LabelB ?? b.Label, t.ColorB ?? b.Color, t.IconB ?? icon),
+            ToggleAction t when LiveSources.HasState(b.Live) => new PanelButton(b.Id, b.Row, b.Col, b.Label, b.Color, icon, OnLabel: t.LabelB, OnColor: t.ColorB, OnIcon: Named(on)),
+            ToggleAction { On: true } t => new PanelButton(b.Id, b.Row, b.Col, t.LabelB ?? b.Label, t.ColorB ?? b.Color, icon),
             KeysAction { Hold: true } => new PanelButton(b.Id, b.Row, b.Col, b.Label, b.Color, icon, true),
             _ => new PanelButton(b.Id, b.Row, b.Col, b.Label, b.Color, icon),
         };
+        return b.ActionFor(longPress: true) is null ? look : look with { Long = true };
     }
+
+    /// <summary>今出す記号と、状態が真の間の記号(設定に書いてある値のまま)。On のトグルは B の物(無ければ A の物)。</summary>
+    internal static (string? Icon, string? On) IconsOf(PanelButtonDef b) => b.Action switch
+    {
+        ToggleAction t when LiveSources.HasState(b.Live) => (b.Icon, t.IconB),
+        ToggleAction { On: true, IconB: { } icon } => (icon, null),
+        _ => (b.Icon, null),
+    };
+
+    // 端末が名前で知っている記号だけ(exe と自分の画像は、代わりに絵の印を送る)
+    private static string? Named(string? icon) => icon == PanelLimits.ExeIcon || PanelLimits.PictureOf(icon) is not null ? null : icon;
+
+    /// <summary>設定が指している自分の画像の印(重なりなし)。</summary>
+    public IReadOnlyList<string> Pictures() => Pages.SelectMany(p => p.Buttons).SelectMany(b => new[] { b.Icon, (b.Action as ToggleAction)?.IconB })
+        .Select(PanelLimits.PictureOf).OfType<string>().Distinct().ToList();
 
     /// <summary>トグルのボタンの On を入れた物(トグルでない・無いボタンなら同じ物)。</summary>
     public Panel WithToggle(string buttonId, bool on) => this with
@@ -90,10 +126,13 @@ public sealed record Panel
         return null;
     }
 
-    /// <summary>スクリプトの動作をすべて「未承認」にした物(FR-12 の読み込み)。トグルの A・B とマルチのステップの中も戻す。</summary>
+    /// <summary>スクリプトの動作をすべて「未承認」にした物(FR-12 の読み込み)。トグルの A・B とマルチのステップの中も、長く押した時の動作も戻す。</summary>
     public Panel WithoutApprovals() => this with
     {
-        Pages = Pages.Select(p => p with { Buttons = p.Buttons.Select(b => b with { Action = Unapprove(b.Action) }).ToList() }).ToList(),
+        Pages = Pages.Select(p => p with
+        {
+            Buttons = p.Buttons.Select(b => b with { Action = Unapprove(b.Action), LongAction = b.LongAction is { } l ? Unapprove(l) : null }).ToList(),
+        }).ToList(),
     };
 
     private static ButtonAction Unapprove(ButtonAction a) => a switch
@@ -114,14 +153,38 @@ public sealed record PanelPageDef
     public int Cols { get; init; } = PanelLimits.DefaultCols;
     public IReadOnlyList<PanelButtonDef> Buttons { get; init; } = [];
 
-    public PanelPageDef Normalize() => this with
+    /// <summary>
+    /// 読み込んだ値を直す。範囲の外のボタンと、前のボタンと同じマスのボタンは、左上から順に空いたマスへ置く(どちらも画面に出ないので、直すことも消すこともできない)。
+    /// 1 枚に入らない分は、すぐ後ろに同じ名前と大きさのページを足して置く(ID は空。Panel.Normalize が付ける)。捨てると、次の保存で元のファイルからも消える。
+    /// </summary>
+    public IReadOnlyList<PanelPageDef> Normalize()
     {
-        Id = Id ?? "",
-        Name = Name ?? "",
-        Rows = Rows is >= PanelLimits.MinRows and <= PanelLimits.MaxRows ? Rows : PanelLimits.DefaultRows,
-        Cols = Cols is >= PanelLimits.MinCols and <= PanelLimits.MaxCols ? Cols : PanelLimits.DefaultCols,
-        Buttons = (Buttons ?? []).Where(b => b is not null).Select(b => b.Normalize()).ToList(),
-    };
+        var rows = Math.Clamp(Rows, PanelLimits.MinRows, PanelLimits.MaxRows);
+        var cols = Math.Clamp(Cols, PanelLimits.MinCols, PanelLimits.MaxCols);
+        var buttons = (Buttons ?? []).Where(b => b is not null).Select(b => b.Normalize()).ToList();
+        var free = Enumerable.Range(0, rows).SelectMany(r => Enumerable.Range(0, cols).Select(c => (Row: r, Col: c))).ToList();
+        var stays = buttons.Select(b => free.Remove((b.Row, b.Col))).ToList(); // 正しい場所の物が先
+        List<PanelButtonDef> placed = [], rest = [];
+        foreach (var (b, stay) in buttons.Zip(stays))
+        {
+            if (stay)
+            {
+                placed.Add(b);
+            }
+            else if (free.Count > 0)
+            {
+                placed.Add(b with { Row = free[0].Row, Col = free[0].Col });
+                free.RemoveAt(0);
+            }
+            else
+            {
+                rest.Add(b);
+            }
+        }
+
+        var page = this with { Id = Id ?? "", Name = Name ?? "", Rows = rows, Cols = cols, Buttons = placed };
+        return [page, .. rest.Chunk(rows * cols).Select(more => page with { Id = "", Buttons = more.Select((b, i) => b with { Row = i / cols, Col = i % cols }).ToList() })];
+    }
 }
 
 /// <summary>ボタン。Icon は内蔵の記号の名前(無しは null)。Action は 1 つ。</summary>
@@ -137,7 +200,25 @@ public sealed record PanelButtonDef
     /// <summary>ボタンの上に出し続ける値と状態(clock・cpu・memory・media・monitor:&lt;ID&gt;・mute:&lt;master|mic|exe 名&gt;・running:&lt;exe 名&gt;)。無しは null。PanelExtras.cs の LiveSources。</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Live { get; init; }
+
+    [JsonConverter(typeof(ActionConverter))]
     public ButtonAction Action { get; init; } = new MediaAction();
+
+    /// <summary>長く押した時の動作(2026-12-22)。無しは null で、書かない(古いファイルと同じ形)。付けられない組み合わせは PanelRules.CheckLong。</summary>
+    [JsonConverter(typeof(ActionConverter))]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ButtonAction? LongAction { get; init; }
+
+    /// <summary>押し間違いを防ぐ: 短く押しても動かさず、長く押した時だけ Action を動かす(2026-12-22)。LongAction があってもこちらが勝つ。偽なら書かない。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool LongOnly { get; init; }
+
+    /// <summary>短い押下を断るボタンか(押している間だけ押すキーは、長く押すのが普段の使い方なので当てはまらない)。</summary>
+    [JsonIgnore]
+    public bool NeedsLongPress => LongOnly && Action is not KeysAction { Hold: true };
+
+    /// <summary>押し方に合う動作。長く押した時に動く物が無いボタンの longPress は null。短い押下を断るかは NeedsLongPress。</summary>
+    public ButtonAction? ActionFor(bool longPress) => !longPress || NeedsLongPress ? Action : Action is KeysAction { Hold: true } ? null : LongAction;
 
     public PanelButtonDef Normalize() => this with
     {
@@ -147,6 +228,7 @@ public sealed record PanelButtonDef
         Icon = string.IsNullOrEmpty(Icon) ? null : Icon,
         Live = string.IsNullOrEmpty(Live) ? null : Live,
         Action = (Action ?? new MediaAction()).Normalize(),
+        LongAction = LongAction?.Normalize(),
     };
 }
 
@@ -157,7 +239,48 @@ public sealed record PageRule
     public string PageId { get; init; } = "";
 }
 
-/// <summary>ボタンの動作。JSON では "type" で種類を見分ける(§9.2)。知らない種類は JsonException(ファイル全体を壊れているとして扱う)。</summary>
+/// <summary>
+/// 読めない動作(新しい版の種類・手で直した間違い)。元の JSON のまま持ち、保存でそのまま書き戻す。押しても何も実行せず not_found を返す。
+/// トグルやマルチの中の 1 つが読めない時は、そのトグル・マルチごとこれになる(半分だけ実行しない)。
+/// </summary>
+public sealed record UnknownAction(JsonElement Raw) : ButtonAction
+{
+    [JsonIgnore]
+    public override Operation Op => Operation.ButtonPage; // 注入しない種類(PanelRunner が何も呼ばずに断る)
+
+    public override ButtonAction Normalize() => this;
+}
+
+/// <summary>ボタンの動作 1 つの読み書き。読めない動作で設定のファイル全体を壊れた物にしない(2026-12-22。仕様書 FR-30 からの変更)。</summary>
+internal sealed class ActionConverter : JsonConverter<ButtonAction>
+{
+    public override ButtonAction? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        var raw = JsonElement.ParseValue(ref reader);
+        try
+        {
+            return raw.Deserialize<ButtonAction>(options);
+        }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException) // "type" の無い動作は NotSupportedException で来る
+        {
+            return new UnknownAction(raw);
+        }
+    }
+
+    public override void Write(Utf8JsonWriter writer, ButtonAction value, JsonSerializerOptions options)
+    {
+        if (value is UnknownAction unknown)
+        {
+            unknown.Raw.WriteTo(writer);
+        }
+        else
+        {
+            JsonSerializer.Serialize(writer, value, options);
+        }
+    }
+}
+
+/// <summary>ボタンの動作。JSON では "type" で種類を見分ける(§9.2)。知らない種類は UnknownAction(PanelFile の読み込みでは JsonException)。</summary>
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
 [JsonDerivedType(typeof(OpenAction), "open")]
 [JsonDerivedType(typeof(KeysAction), "keys")]
@@ -192,7 +315,7 @@ public sealed record OpenAction : ButtonAction
     [JsonIgnore]
     public override Operation Op => Operation.ButtonOpen;
 
-    public override ButtonAction Normalize() => this with { Kind = Kind ?? "", Target = Target ?? "", Args = Args ?? [] };
+    public override ButtonAction Normalize() => this with { Kind = Kind ?? "", Target = Target ?? "", Args = (Args ?? []).Where(a => a is not null).ToList() };
 }
 
 public sealed record KeysAction : ButtonAction
@@ -208,7 +331,7 @@ public sealed record KeysAction : ButtonAction
 
     public override ButtonAction Normalize() => this with
     {
-        Steps = (Steps ?? []).Where(s => s is not null).Select(s => s with { Mods = (s.Mods ?? []).Select(m => m.ToLowerInvariant()).ToList(), Key = s.Key ?? "" }).ToList(),
+        Steps = (Steps ?? []).Where(s => s is not null).Select(s => s with { Mods = (s.Mods ?? []).Where(m => m is not null).Select(m => m.ToLowerInvariant()).ToList(), Key = s.Key ?? "" }).ToList(),
     };
 }
 
@@ -249,7 +372,7 @@ public sealed record ScriptAction : ButtonAction
 
     public override ButtonAction Normalize()
     {
-        var s = this with { Path = Path ?? "", Args = Args ?? [], Sha256 = (Sha256 ?? "").ToLowerInvariant() };
+        var s = this with { Path = Path ?? "", Args = (Args ?? []).Where(a => a is not null).ToList(), Sha256 = (Sha256 ?? "").ToLowerInvariant() };
         return s.Sha256.Length == 0 || PanelLimits.IsSha256(s.Sha256) ? s : s.Unapproved();
     }
 }

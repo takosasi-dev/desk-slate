@@ -15,6 +15,8 @@
     <!-- 窓のアイコンと起動画面の絵(tools/make_icons.py で作る)。起動画面は SplashScreen の build action にしない(自動起動のトレイだけの起動でも出てしまう)。App.OnStartup で出す -->
     <Resource Include="Assets\DeskSlate.ico" />
     <Resource Include="Assets\splash-card.png" />
+    <!-- ボタンの記号の線(端末の絵を書き出した物。Deck.cs の Glyphs.SymbolOf) -->
+    <EmbeddedResource Include="..\..\..\docs\test-vectors\key-icons.json" LogicalName="key-icons.json" />
   </ItemGroup>
   <ItemGroup>
     <!-- WPF と名前がぶつかるので、WinForms と System.Drawing は暗黙の using に入れない -->

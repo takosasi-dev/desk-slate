@@ -4,7 +4,9 @@
 package io.github.takosasidev.deskslate
 
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -12,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 
 /** 配色の表(PC 側と同じ値)。 */
@@ -99,13 +102,14 @@ private val COLORS = darkColorScheme(
 )
 
 /** 10 インチを横に持って腕の長さで読める大きさ(M3 の既定より本文を 1 段大きく)。 */
-private val TYPE = Typography().run {
+internal val TYPE = Typography().run {
     copy(
         headlineMedium = headlineMedium.copy(fontWeight = FontWeight.SemiBold),
         titleLarge = titleLarge.copy(fontWeight = FontWeight.SemiBold),
         titleMedium = titleMedium.copy(fontSize = 18.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold),
         titleSmall = titleSmall.copy(fontSize = 14.sp, letterSpacing = 1.sp, fontWeight = FontWeight.SemiBold),
-        bodyLarge = bodyLarge.copy(fontSize = 18.sp, lineHeight = 28.sp),
+        // 字間は 0(既定は 0.5)。Text の既定の書式なので、幅から字の大きさを決める所(Sizes の Fit)がこの前提で計算している
+        bodyLarge = bodyLarge.copy(fontSize = 18.sp, lineHeight = 28.sp, letterSpacing = 0.sp),
         bodyMedium = bodyMedium.copy(fontSize = 16.sp, lineHeight = 24.sp),
         labelLarge = labelLarge.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
     )
@@ -121,5 +125,9 @@ private val SHAPES = Shapes(
 
 @Composable
 fun DeskSlateTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = COLORS, typography = TYPE, shapes = SHAPES, content = content)
+    MaterialTheme(colorScheme = COLORS, typography = TYPE, shapes = SHAPES) {
+        // 書式を選ばない Text(字の大きさだけ変えた物)の行の高さは、字の大きさの倍率にする(sp のままだと、端末の文字を大きくした時に、小さい字の行だけが
+        // 高くなって下へずれる)。TYPE の側は sp のまま: 入力欄の見出しは bodyLarge と bodySmall の間を動くので、単位が違うと落ちる
+        ProvideTextStyle(LocalTextStyle.current.copy(lineHeight = 1.5.em), content)
+    }
 }

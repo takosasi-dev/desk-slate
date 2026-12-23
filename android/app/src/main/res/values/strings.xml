@@ -22,8 +22,16 @@
     <string name="status_route_last">Connecting… (last address)</string>
     <string name="status_route_manual">Connecting… (address you entered)</string>
     <string name="status_route_search">Searching for the PC… (LAN)</string>
-    <string name="status_reconnecting">Connection lost. Reconnecting… (%1$d s)</string>
-    <string name="status_not_found">PC not found. Check that DeskSlate is running on the PC, that USB is connected, and that LAN connection is on.</string>
+    <string name="status_not_found">PC not found. Check that DeskSlate is running on the PC, that USB is connected, and that LAN connection is on. Still searching every 10 seconds.</string>
+
+    <string name="lost_title">Reconnecting to %1$s</string>
+    <string name="lost_seconds">Lost %1$d s ago. You can continue from here as soon as the PC is back.</string>
+    <string name="lost_minutes">Lost %1$d min ago. You can continue from here as soon as the PC is back.</string>
+    <string name="lost_hours">Lost %1$d h %2$d min ago. You can continue from here as soon as the PC is back.</string>
+    <string name="lost_retry">Try now</string>
+    <string name="lost_home">Go to home</string>
+    <string name="standby_waiting">Waiting for %1$s. It connects by itself when found.</string>
+    <string name="standby_leave">Show the screen</string>
 
     <string name="reason_version">Versions do not match. Use the same version on the PC (%1$s) and this tablet (%2$s).</string>
     <string name="reason_auth">This PC is no longer paired. Pair again with \"Add PC\".</string>
@@ -50,7 +58,6 @@
     <string name="tab_dashboard">Dashboard</string>
     <string name="tab_scan">Scan</string>
     <string name="tab_pad">Pad</string>
-    <string name="tabs_waiting">Waiting for the list of features from the PC…</string>
     <string name="tabs_none">All features are turned off on the PC.</string>
     <string name="banner_panic">Control from this tablet is stopped on the PC.</string>
     <string name="banner_blocked_app">Keys and mouse are not sent to this app.</string>
@@ -58,11 +65,10 @@
     <string name="panel_waiting">Waiting for the panel from the PC…</string>
     <string name="panel_no_pages">Create a page in \"Panel\" on the PC.</string>
     <string name="panel_no_buttons">This page has no buttons. Add them in \"Panel\" on the PC.</string>
-    <string name="panel_auto">Switch automatically</string>
-    <string name="panel_prev">Previous page</string>
-    <string name="panel_next">Next page</string>
+    <string name="panel_auto">Auto</string>
+    <string name="panel_button_at">Button in row %1$d, column %2$d</string>
     <string name="panel_hold_state">Keeps the key pressed while you hold it</string>
-    <string name="panel_page_count" translatable="false">%1$d / %2$d</string>
+    <string name="panel_long_label">run the long-press action</string>
     <string name="result_ok" translatable="false">OK</string>
     <string name="result_not_approved">Needs approval (on the PC)</string>
     <string name="result_not_found">Not found</string>
@@ -70,11 +76,14 @@
     <string name="result_timeout">Timed out</string>
     <string name="result_exit_code">Failed (%1$s)</string>
     <string name="result_blocked_app">Not sent to this app</string>
+    <string name="key_blocked_app">Not sent to\nthis app</string>
     <string name="result_stopped">Stopped</string>
+    <string name="result_disabled">Off on the PC</string>
     <string name="result_unknown_button">Layout changed</string>
     <string name="result_no_response">No response</string>
     <string name="result_launch_failed">Could not start</string>
     <string name="result_failed">Failed</string>
+    <string name="result_long_press">Press and\nhold to run</string>
 
     <string name="scan_mode_barcode">Barcode</string>
     <string name="scan_mode_photo">Photo</string>
@@ -99,6 +108,7 @@
     <string name="scan_capturing">Taking the photo…</string>
     <string name="scan_capture_failed">Could not take the photo</string>
     <string name="scan_photo_hint">Frame the subject and press Take</string>
+    <string name="scan_photo_confirm">If this photo is fine, press Send</string>
     <string name="scan_photo_sending">Sending… %1$d%%</string>
     <string name="scan_photo_saved">Saved (%1$s)</string>
     <string name="scan_photo_saved_plain">Saved</string>
@@ -119,8 +129,21 @@
     <string name="settings_unpair">Unpair</string>
     <string name="settings_unpair_confirm">Unpair %1$s? To use it again, pair it again with \"Add PC\".</string>
     <string name="settings_auto_connect">Connect automatically on start</string>
+    <string name="settings_wake_screen">Turn this screen on when the PC wakes the tablet</string>
+    <string name="settings_wake_screen_note">A PC connected by USB opens this app when it wakes up or when DeskSlate starts. This turns the screen on at that moment (a PIN or other secure lock stays locked).</string>
     <string name="settings_connected_to">Connected to %1$s</string>
     <string name="settings_disconnect">Disconnect</string>
+    <string name="settings_section_screen">Screen</string>
+    <string name="settings_full_screen">Use the whole screen</string>
+    <string name="settings_full_screen_note">Hides the bars of this tablet. Swipe from the edge of the screen to show them for a moment.</string>
+    <string name="settings_dim">Dim the screen while it is not touched</string>
+    <string name="settings_dim_note">The first touch only brightens the screen and presses nothing. Alerts from monitors and earthquakes brighten it too.</string>
+    <string name="settings_dim_off">Never</string>
+    <string name="settings_dim_min">%1$d min</string>
+    <string name="battery_desc">Tablet battery %1$d%%</string>
+    <string name="battery_charging_desc">Tablet battery %1$d%%, charging</string>
+    <string name="link_usb" translatable="false">USB</string>
+    <string name="link_lan" translatable="false">LAN</string>
     <string name="settings_section_panel">Panel</string>
     <string name="settings_auto_page">Switch panel pages to match the app in front</string>
     <string name="settings_vibrate">Vibrate when a button is pressed</string>

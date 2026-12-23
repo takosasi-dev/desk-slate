@@ -14,8 +14,19 @@ android {
         applicationId = "io.github.takosasidev.deskslate"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
+    }
+
+    // 配るのは release。debug は確かめ用(debuggable の間、端末は最適化をあきらめるので、古い端末では画面の動きが目に見えて重い)。
+    // 鍵は当面デバッグ用の物のまま(正式な鍵の置き場所が決まるまで)。今入っている物に上書きで入る。
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName("debug")
+        }
     }
 
     buildFeatures {

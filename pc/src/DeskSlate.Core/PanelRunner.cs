@@ -62,25 +62,33 @@ public sealed class PanelRunner : IActionRunner
     /// <summary>実行の記録が変わった(UI 以外のスレッドからも来る)。</summary>
     public event Action? RecentChanged;
 
-    public Operation? KindOf(string buttonId) => _settings().Panel.Find(buttonId)?.Button.Action.Op;
+    public Operation? KindOf(string buttonId, bool longPress = false) => _settings().Panel.Find(buttonId)?.Button.ActionFor(longPress)?.Op;
 
     public Task<ButtonResultMsg> RunAsync(ButtonPressMsg press, CancellationToken ct)
     {
-        if (_settings().Panel.Find(press.ButtonId) is not { } found)
+        var longPress = press.Long == true;
+        if (_settings().Panel.Find(press.ButtonId) is not { } found || found.Button.ActionFor(longPress) is not { } action)
         {
             return Task.FromResult(new ButtonResultMsg(press.PressId, false, Reasons.UnknownButton));
         }
 
         var id = press.PressId;
         var label = found.Button.Label;
-        // スリープから戻った直後は、眠っている間に届いた押下(押し直し)を捨てる。また眠らないように(依頼者の判断 2026-11-26)
-        if (_clock.UtcNow.UtcTicks < Interlocked.Read(ref _quietUntilTicks))
+        // スリープから戻った直後は、眠っている間に届いた押下(押し直し)を捨てる。また眠らないように(依頼者の判断 2026-11-26)。非常停止だけは待たせない
+        if (action is not AppAction { Command: "panic" } && _clock.UtcNow.UtcTicks < Interlocked.Read(ref _quietUntilTicks))
         {
-            return Task.FromResult(Done(KindName(found.Button.Action.Op), new ButtonResultMsg(id, false, Reasons.Busy)));
+            return Task.FromResult(Done(KindName(action.Op), new ButtonResultMsg(id, false, Reasons.Busy)));
         }
 
-        return found.Button.Action switch
+        if (found.Button.NeedsLongPress && !longPress)
         {
+            return Task.FromResult(Done(KindName(action.Op), new ButtonResultMsg(id, false, Reasons.LongPress)));
+        }
+
+        return action switch
+        {
+            // 手で直した設定の歯止め: トグルの側(On)と押したままは、普段の動作の物しか覚えない
+            ToggleAction or KeysAction { Hold: true } when longPress && !found.Button.NeedsLongPress => Task.FromResult(Done(KindName(action.Op), new ButtonResultMsg(id, false, Reasons.NotFound))),
             ToggleAction t => ToggleAsync(id, label, t, IsOn(found.Button, Extras.LiveState), ct),
             MultiAction m => Exclusive(id, "multi", () => MultiAsync(id, label, m, ct)),
             TextAction x => Exclusive(id, "text", () => TextAsync(id, x, ct)),
@@ -124,7 +132,7 @@ public sealed class PanelRunner : IActionRunner
     // 1 つの動作(ボタン・トグルの側・マルチのステップで共用)。トグルとマルチは来ない(PanelRules が入れ子を断る)
     private Task<ButtonResultMsg> RunOneAsync(long id, string label, ButtonAction action, CancellationToken ct) => action switch
     {
-        OpenAction o => Task.FromResult(Done("open", Open(id, o))),
+        OpenAction o => OpenAsync(id, o),
         KeysAction k => KeysAsync(id, k, ct),
         MediaAction m => Task.FromResult(Done("media", Media(id, m))),
         ScriptAction s => ScriptAsync(id, label, s),
@@ -133,32 +141,34 @@ public sealed class PanelRunner : IActionRunner
         AudioAction a => Task.FromResult(Done("audio", Audio(id, a))),
         AppAction a => AppAsync(id, a),
         PowerAction p => Task.FromResult(Done("power", Power(id, p))),
-        _ => Task.FromResult(Done("unknown", new ButtonResultMsg(id, false, Reasons.UnknownButton))),
+        _ => Task.FromResult(Done("unknown", new ButtonResultMsg(id, false, Reasons.NotFound))), // 読めない動作(UnknownAction)
     };
 
     /// <summary>
     /// PC 側の画面の「試す」(FR-5)。端末の押下と同じ判定(非常停止・動作の種類のオフ・入力を送らないアプリ)を通す。
-    /// 違うのは、機能「パネル」をオフにしていても試せることだけ。pressId は 0。
+    /// 違うのは、機能「パネル」をオフにしていても試せることと、長く押した時だけ動くボタンも押すだけで試せること。pressId は 0。longPress は長く押した時の動作を試す。
     /// </summary>
-    public async Task<ButtonResultMsg> TryAsync(string buttonId, CancellationToken ct)
+    public async Task<ButtonResultMsg> TryAsync(string buttonId, CancellationToken ct, bool longPress = false)
     {
         // async の中で立てる(戻ると呼び手の側では元に戻る)。この中から続く await の間だけ「試す」になる
         _trying.Value = true;
-        return await TryCoreAsync(buttonId, ct).ConfigureAwait(false);
+        return await TryCoreAsync(buttonId, longPress, ct).ConfigureAwait(false);
     }
 
-    private Task<ButtonResultMsg> TryCoreAsync(string buttonId, CancellationToken ct)
+    private Task<ButtonResultMsg> TryCoreAsync(string buttonId, bool longPress, CancellationToken ct)
     {
         var s = _settings();
-        if (s.Panel.Find(buttonId) is not { } found)
+        var button = s.Panel.Find(buttonId)?.Button;
+        longPress |= button is { NeedsLongPress: true };
+        if (button?.ActionFor(longPress) is not { } action)
         {
             return Task.FromResult(new ButtonResultMsg(0, false, Reasons.UnknownButton));
         }
 
-        var op = found.Button.Action.Op;
+        var op = action.Op;
         var verdict = Decide(op, s);
         return verdict == GateVerdict.Allow
-            ? RunAsync(new ButtonPressMsg(buttonId, 0), ct)
+            ? RunAsync(new ButtonPressMsg(buttonId, 0, longPress ? true : null), ct)
             : Task.FromResult(Done(KindName(op), new ButtonResultMsg(0, false, InputGate.ToReason(verdict))));
     }
 
@@ -182,6 +192,9 @@ public sealed class PanelRunner : IActionRunner
             _running?.Kill();
         }
     }
+
+    // 応答しない共有フォルダでは、あるかを見るだけで数十秒かかる。呼んだ側(PC の画面の「試す」・マルチの続き)のスレッドを止めない
+    private async Task<ButtonResultMsg> OpenAsync(long id, OpenAction o) => Done("open", await Task.Run(() => Open(id, o)).ConfigureAwait(false));
 
     private ButtonResultMsg Open(long id, OpenAction o)
     {

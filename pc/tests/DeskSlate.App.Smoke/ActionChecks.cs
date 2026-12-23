@@ -54,6 +54,8 @@ internal static partial class Program
 
     private static void Pick(ComboBox box, string tag) => box.SelectedItem = box.Items.OfType<ComboBoxItem>().First(i => (string)i.Tag == tag);
 
+    private static void Pick(IconPicker icons, string key) => icons.Pick(icons.Choices.Single(c => c.Key == key && c.CanUse).Key);
+
     private static List<string> Tags(ComboBox box) => [.. box.Items.OfType<ComboBoxItem>().Select(i => (string)i.Tag)];
 
     private static void Commit(TextBox box, string text)
@@ -82,15 +84,21 @@ internal static partial class Program
             Strings.UseLanguage(lang);
             Check(NewErrorCodes.All(c => PanelEditor.ErrorText(c) != Strings.Get("Err_Generic")), $"[{lang}] 新しい誤りの符号 15 個に文がある");
             Check(new[] { "text", "toggle", "multi", "page", "audio", "app", "power" }.All(k => Strings.TryGet("Kind_" + k) is not null), $"[{lang}] 新しい種類 7 つの名前");
-            Check(PanelLimits.Icons.All(i => Strings.TryGet("Icon_" + i) is not null && Glyphs.IconOf(i) is not null), $"[{lang}] 記号 25 個の名前と字形");
+            Check(PanelLimits.Icons.SequenceEqual(Glyphs.Symbols.Value.Keys) && PanelLimits.Icons.All(i => Strings.TryGet("Icon_" + i) is not null && Glyphs.SymbolOf(i) is { IsFrozen: true, Bounds.IsEmpty: false }), $"[{lang}] 記号 48 個の名前と、端末から書き出した絵");
         }
 
         Strings.UseLanguage("ja");
-        Check(Tags(ed.KindBox).SequenceEqual(["open", "keys", "media", "script", "text", "toggle", "multi", "page", "audio", "app", "power"]), "動作の種類は 11 個");
-        Check(Tags(ed.SubKindBox).Count == 9 && !Tags(ed.SubKindBox).Contains("toggle") && !Tags(ed.SubKindBox).Contains("multi"), "中に入れる種類にトグルとマルチが無い");
+        string[] kinds = ["open", "keys", "media", "script", "text", "toggle", "multi", "page", "audio", "app", "power"];
+        var rows = ed.Gallery.Rows.ToList();
+        Check(rows.Count == 23 && rows.Select(r => r.Item.Kind).ToHashSet().SetEquals(kinds) && rows.All(r => PanelEditor.KindName(r.Item.Make("act-a")) == r.Item.Kind && ActionCatalog.Of(r.Item.Make("act-a")) == r.Item),
+            $"動作の一覧に 11 種類の全部がある({rows.Count} 行)");
 
         // 文字を打つ: 複数行・\r を捨てる・1000 文字まで・キーの動作に従う
         ed.CreateAt(0, 0);
+        ed.Inspector.SideFields.OpenGallery();
+        var inner = ed.Inspector.SideFields.Gallery.Rows.Select(r => r.Item).ToList();
+        ed.Inspector.SideFields.CloseGallery();
+        Check(inner.Select(i => i.Kind).ToHashSet().SetEquals(kinds.Except(["toggle", "multi"])) && inner.All(i => i.Make("act-a") is not KeysAction { Hold: true }), "中に入れる種類にトグルとマルチと「押している間だけ」が無い");
         var textId = ed.SelectedId;
         ed.SetKind("text");
         Check(ed.TextFields.Visibility == Visibility.Visible && ed.KindOffNote.Visibility == Visibility.Visible && ed.OpenFields.Visibility != Visibility.Visible,
@@ -100,7 +108,7 @@ internal static partial class Program
         ed.SetTypedText(new string('a', 1001));
         Check(ed.TextError.Text == Strings.Get("Err_text_too_long") && Saved(host, textId)!.Action is TextAction { Text.Length: 13 }, "1001 文字は保存せずに文");
         Commit(ed.TypeBox, new string('b', 1001));
-        Check(ed.TypeBox.Text.Length == 1001 && ed.TextCount.Text == "1001/1000" && ed.TextError.Text == Strings.Get("Err_text_too_long"), "断った長文は欄に残る(数も打った物)");
+        Check(ed.TypeBox.Text.Length == 1001 && ed.TextCount.Text == "1001/1000" && ed.TextError.Text == Strings.Get("Err_text_too_long") && Saved(host, textId)!.Action is TextAction { Text.Length: 13 }, "長すぎる文は欄に残る(数も打った物。保存はしない)");
         Commit(ed.TypeBox, "abc\r\n");
         Check(Saved(host, textId)!.Action is TextAction { Text: "abc\n" }, "欄を離れると保存する");
         Await(host.ApplySettingsAsync(host.Settings with { AllowKeyActions = true }));
@@ -112,7 +120,7 @@ internal static partial class Program
         ed.CreateAt(0, 1);
         var toggleId = ed.SelectedId;
         ed.SetKind("toggle");
-        Check(Saved(host, toggleId)!.Action is ToggleAction && ed.ToggleFields.Visibility == Visibility.Visible && ed.SubKindPanel.Visibility == Visibility.Visible
+        Check(Saved(host, toggleId)!.Action is ToggleAction && ed.ToggleFields.Visibility == Visibility.Visible && ed.Fields == ed.Inspector.SideFields && ed.Fields.Visibility == Visibility.Visible
             && ed.SideA.IsChecked == true && ed.LooksBFields.Visibility != Visibility.Visible && ed.SubKindCaption.Text == Strings.Format("Field_SideAction", "A")
             && ed.ToggleNextText.Text == Strings.Format("Toggle_Next", "A"), $"トグルは A から直す: {ed.SubKindCaption.Text}");
         ed.SetSubKind("toggle");
@@ -123,13 +131,15 @@ internal static partial class Program
             && ed.KindOffNote.Visibility == Visibility.Visible && ed.LooksBFields.Visibility == Visibility.Visible, "B を電源にすると電源の欄、電源の動作がオフなら『安全』の文");
         Commit(ed.LabelBBox, "ミュート中");
         ed.ColorBList.Children.OfType<RadioButton>().First(r => (string)r.Tag == "red").IsChecked = true;
-        Pick(ed.IconBBox, "micOff");
+        Pick(ed.IconBPick, "micOff");
         Check(Saved(host, toggleId)!.Action is ToggleAction { LabelB: "ミュート中", ColorB: "red", IconB: "micOff" }, "B の側のラベル・色・記号を保存する");
         ed.ColorBList.Children.OfType<RadioButton>().First(r => (string)r.Tag == "").IsChecked = true;
         Check(Saved(host, toggleId)!.Action is ToggleAction { ColorB: null }, "B の色を「A と同じ」に戻す");
         Commit(ed.LabelBBox, new string('x', 21));
         Check(ed.ToggleError.Text == Strings.Get("Err_label_too_long") && ed.LabelBBox.Text.Length == 21 && Saved(host, toggleId)!.Action is ToggleAction { LabelB: "ミュート中" },
             "B のラベルも 20 文字まで(欄に残して文)");
+        Commit(ed.LabelBBox, "ミュート中");
+        Check(ed.ToggleError.Visibility != Visibility.Visible && ed.DraftNote.Visibility != Visibility.Visible && ed.Draft?.Action is ToggleAction { LabelB: "ミュート中" }, "短くすると文が消えて、書きかけでなくなる");
         // On は Core が押下の成功で変える。外で変わった On を、画面の編集が古い値で書き戻さない
         var savedToggle = Saved(host, toggleId)!;
         Await(host.ApplySettingsAsync(host.Settings with
@@ -151,13 +161,13 @@ internal static partial class Program
         ed.CreateAt(0, 2);
         var multiId = ed.SelectedId;
         ed.SetKind("multi");
-        Check(Saved(host, multiId)!.Action is MultiAction { Steps.Count: 1 } && ed.MultiList.Items.Count == 1 && !ed.StepRemoveButton.IsEnabled, "マルチは 1 ステップから(最後の 1 つは消せない)");
+        Check(Saved(host, multiId)!.Action is MultiAction { Steps.Count: 1 } && ed.MultiRows.Count == 1 && !ed.StepRemoveButton.IsEnabled, "マルチは 1 ステップから(最後の 1 つは消せない)");
         for (var i = 0; i < 8; i++)
         {
             ed.AddMultiStep();
         }
 
-        Check(Saved(host, multiId)!.Action is MultiAction { Steps.Count: 8 } && !ed.AddMultiStepButton.IsEnabled && ed.SubKindCaption.Text == Strings.Format("Field_SideAction", Strings.Format("Multi_Step", 8)),
+        Check(Saved(host, multiId)!.Action is MultiAction { Steps.Count: 8 } && !ed.AddMultiStepButton.IsEnabled && ed.SubKindCaption.Text == Strings.Format("Multi_Step", 8),
             $"8 つで止まり、足したステップを選ぶ: {ed.SubKindCaption.Text}");
         ed.SelectPart(2);
         ed.SetSubKind("open");
@@ -165,13 +175,15 @@ internal static partial class Program
         Commit(ed.TargetBox, "https://example.com/");
         Check(Saved(host, multiId)!.Action is MultiAction m1 && m1.Steps[2].Action is OpenAction { Target: "https://example.com/" }, "ステップ 3 を開くにして保存する");
         ed.SetDelay("300");
-        Check(Saved(host, multiId)!.Action is MultiAction m2 && m2.Steps[2].DelayMs == 300 && ed.MultiList.Items.Cast<MultiRow>().ElementAt(2).Delay == "+300 ms", "待ち 300 ms を保存して並びに出す");
+        Check(Saved(host, multiId)!.Action is MultiAction m2 && m2.Steps[2].DelayMs == 300 && ed.MultiRows[2].Delay == "+300 ms", "待ち 300 ms を保存して並びに出す");
         Commit(ed.DelayBox, "6000");
         Check(ed.MultiError.Text == Strings.Get("Err_multi_delay") && Saved(host, multiId)!.Action is MultiAction m3 && m3.Steps[2].DelayMs == 300 && ed.DelayBox.Text == "6000",
             "5000 を超える待ちは保存しない(欄には残す)");
         ed.SetDelay("x");
-        Check(ed.MultiError.Text == Strings.Get("Err_multi_delay"), "数字でない待ちも保存しない");
-        ed.MoveMultiStep(-1);
+        Check(ed.MultiError.Text == Strings.Get("Err_multi_delay") && Saved(host, multiId)!.Action is MultiAction m7 && m7.Steps[2].DelayMs == 300, "数字でない待ちも保存しない");
+        Commit(ed.DelayBox, "300");
+        Check(ed.MultiError.Visibility != Visibility.Visible && ed.DraftNote.Visibility != Visibility.Visible, "範囲の中の数に直すと文が消えて、書きかけでなくなる");
+        ed.MoveMultiStep(2, 1);
         Check(Saved(host, multiId)!.Action is MultiAction m4 && m4.Steps[1].Action is OpenAction && ed.SubKindCaption.Text.Contains('2', StringComparison.Ordinal), "上へ動かすと選びも付いていく");
         ed.SelectPart(0);
         ed.SetSubKind("script");
@@ -182,7 +194,7 @@ internal static partial class Program
             && ed.CellGrid.Items.Cast<PanelCell>().Single(c => c.Id == multiId).NeedsApproval, "ステップのスクリプトも承認が要る(帯の数と盤の印)");
         ed.SelectPart(1);
         ed.SelectFirstUnapproved();
-        Check(ed.SubKindCaption.Text == Strings.Format("Field_SideAction", Strings.Format("Multi_Step", 1)), "帯の「パネルを開く」で承認の要るステップを開く");
+        Check(ed.SubKindCaption.Text == Strings.Format("Multi_Step", 1), "帯の「パネルを開く」で承認の要るステップを開く");
         ed.AskApprove();
         view.ConfirmOverlay();
         Check(Saved(host, multiId)!.Action is MultiAction m6 && m6.Steps[0].Action is ScriptAction { Approved: true } && PanelEditor.NeedsApproval(host.Settings.Panel) == 0, "ステップのスクリプトを承認する");
@@ -348,17 +360,18 @@ internal static partial class Program
         ed.SetSubKind("keys");
         Check(ed.KeysFields.Visibility == Visibility.Visible && ed.HoldCheck.Visibility != Visibility.Visible, "トグルの側のキーには「押している間だけ押す」を出さない");
 
-        // ひな形: 今のページは変えずに末尾へ足して選ぶ。切り替えの決まりは 1 回だけ足す。選びは先頭に戻る
+        // ひな形: 今のページは変えずに末尾へ足して選ぶ。切り替えの決まりは 1 回だけ足す
         var before = host.Settings.Panel.Pages[0];
-        Check(Tags(ed.TemplateBox).SequenceEqual(["", "discord"]) && TagOf(ed.TemplateBox) == "", "ひな形の選びは「ひな形から足す」と Discord");
-        Pick(ed.TemplateBox, "discord");
+        var add = ed.PagesList.AddMenu();
+        Check(add.Items.Cast<MenuItem>().Select(i => (string)i.Header).SequenceEqual([Strings.Get("Page_Blank"), Strings.Get("Template_discord")]), "「ページを足す」の中身は、空のページと Discord のひな形");
+        Choose(add, Strings.Get("Template_discord"));
         var pages = host.Settings.Panel.Pages;
-        Check(pages.Count == 2 && PanelFile.Export(new Panel { Pages = [pages[0]] }) == PanelFile.Export(new Panel { Pages = [before] }) && pages[1].Name == "Discord" && ed.PageId == pages[1].Id && TagOf(ed.TemplateBox) == ""
+        Check(pages.Count == 2 && PanelFile.Export(new Panel { Pages = [pages[0]] }) == PanelFile.Export(new Panel { Pages = [before] }) && pages[1].Name == "Discord" && ed.PageId == pages[1].Id
             && host.Settings.Panel.PageRules.SingleOrDefault(r => r.Exe == "discord.exe")?.PageId == pages[1].Id, "Discord のひな形を足して選び、discord.exe の切り替えの決まりを足す");
         var ptt = pages[1].Buttons.Single(b => b.Row == 0 && b.Col == 0);
         Check(ptt.Action is KeysAction { Hold: true, Steps: [{ Key: "F13" }] } && pages[1].Buttons.Any(b => b.Live == "mute:discord.exe")
             && PanelRules.CheckPanel(host.Settings.Panel).Count == 0, "押して話すは F13 の hold、Discord 消音は値を出す");
-        Pick(ed.TemplateBox, "discord");
+        Choose(ed.PagesList.AddMenu(), Strings.Get("Template_discord"));
         pages = host.Settings.Panel.Pages;
         Check(pages.Count == 3 && host.Settings.Panel.PageRules.Count(r => r.Exe == "discord.exe") == 1 && host.Settings.Panel.PageRules.Single().PageId == pages[1].Id
             && pages.Select(p => p.Id).Distinct().Count() == 3, "2 回目は決まりを足さない(ID は重ならない)");
@@ -367,7 +380,7 @@ internal static partial class Program
         Await(host.ApplySettingsAsync(host.Settings with { Panel = new Panel() }));
         ed.Refresh(force: true);
         Check(ed.NoPagesPanel.Visibility == Visibility.Visible, "ページが無い時の案内");
-        Pick(ed.EmptyTemplateBox, "discord");
+        Click(ed.FirstPages.Children.OfType<Button>().Single(b => b.Content is string t && t == Strings.Get("Template_discord")));
         Check(host.Settings.Panel.Pages.Count == 1 && ed.PageArea.Visibility == Visibility.Visible, "ページが無い時もひな形から足せる");
         Await(host.ApplySettingsAsync(host.Settings with
         {
@@ -375,7 +388,7 @@ internal static partial class Program
         }));
         ed.Refresh(force: true);
         ed.AddTemplatePage("discord");
-        Check(host.Settings.Panel.Pages.Count == PanelLimits.MaxPages && ed.PageMessageText.Text == Strings.Get("Err_too_many_pages") && !ed.TemplateBox.IsEnabled,
+        Check(host.Settings.Panel.Pages.Count == PanelLimits.MaxPages && ed.ToastText.Text == Strings.Get("Err_too_many_pages") && ed.Toast.Visibility == Visibility.Visible && !ed.PagesList.AddButton.IsEnabled,
             "20 ページなら足さずに文");
 
         Await(host.ApplySettingsAsync(keep));
@@ -443,7 +456,7 @@ internal static partial class Program
         }));
         view.Refresh();
         view.ShowSection(MainView.PanelSection);
-        ed.PageBox.SelectedItem = host.Settings.Panel.Pages[1];
+        ed.OpenPage(host.Settings.Panel.Pages[1].Id);
         var buttons = host.Settings.Panel.Pages[1].Buttons;
         string Id(string label) => buttons.Single(b => b.Label == label).Id;
 

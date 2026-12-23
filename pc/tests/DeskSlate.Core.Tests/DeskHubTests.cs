@@ -311,7 +311,7 @@ public sealed class DeskHubTests : IDisposable
 
         public List<InputEvent> Injected { get; } = [];
 
-        public Operation? KindOf(string buttonId) => Kind;
+        public Operation? KindOf(string buttonId, bool longPress = false) => Kind;
 
         public Task<ButtonResultMsg> RunAsync(ButtonPressMsg press, CancellationToken ct)
         {

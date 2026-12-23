@@ -8,7 +8,14 @@
     <string name="now_playing_pause">一時停止</string>
     <string name="now_playing_next">次の曲</string>
     <string name="now_playing_paused">一時停止中</string>
-    <string name="settings_now_playing">パネルの上に再生中の曲を出す</string>
+    <string name="song_title">再生中の曲</string>
+    <string name="song_open">曲を大きく出す</string>
+    <string name="song_position">位置 %1$s(全体 %2$s)</string>
+    <string name="song_back">−10 秒</string>
+    <string name="song_forward">+10 秒</string>
+    <string name="song_refused">このアプリでは位置を動かせません</string>
+    <string name="dock_no_song">再生中の曲はありません</string>
+    <string name="settings_now_playing">パネルの下に、再生中の曲と全体の音量を出す</string>
 
     <string name="pad_text">文字</string>
     <string name="text_label">PC に送る文</string>

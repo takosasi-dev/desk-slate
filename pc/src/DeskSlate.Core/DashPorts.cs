@@ -51,8 +51,8 @@ public interface ISensorTask
 /// <summary>P2P地震情報の口(§8.5・§9.7・INV-9)。WebSocket を 1 本と、接続のたびに 1 回の履歴。</summary>
 public interface IQuakeSocket
 {
-    /// <summary>つなぎ、閉じるまで 1 件ずつ JSON の文字を渡す。閉じたら戻る(例外も戻る)。</summary>
-    Task RunAsync(Uri ws, Func<string, Task> onMessage, CancellationToken ct);
+    /// <summary>つなぎ、つながったら opened を 1 回呼び、閉じるまで 1 件ずつ JSON の文字を渡す。閉じたら戻る(例外も戻る)。</summary>
+    Task RunAsync(Uri ws, Action opened, Func<string, Task> onMessage, CancellationToken ct);
 
     /// <summary>GET {rest}/history?codes=551&amp;codes=556&amp;limit=n の JSON の配列の文字。</summary>
     Task<string> HistoryAsync(Uri rest, int limit, CancellationToken ct);

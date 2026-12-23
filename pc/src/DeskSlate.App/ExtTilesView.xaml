@@ -1,0 +1,129 @@
+<UserControl x:Class="DeskSlate.App.ExtTilesView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:DeskSlate.App">
+    <!-- 「外部タイル」(追補1 FR-8・§9.3): ダッシュボードの画面の 2 枚目。使うかのスイッチ、フォルダと書き方を開くボタン、置かれたファイルごとの読んだ結果の表。
+         ファイルから来た文字(題)は TextBlock の Text にそのまま出す(INV-4。書式や行き先として読まない) -->
+    <StackPanel>
+        <GroupBox Header="{local:Str Dash_TabExt}" Tag="{x:Static local:DashKinds.ExtGlyph}">
+            <StackPanel>
+                <TextBlock Text="{local:Str Ext_Sub}" Style="{StaticResource NoteText}" Margin="0,0,0,6" />
+                <local:ClickCheckBox x:Name="UseCheck" Click="OnUse">
+                    <StackPanel>
+                        <TextBlock Text="{local:Str Ext_Switch}" />
+                        <TextBlock Text="{local:Str Ext_SwitchNote}" Style="{StaticResource NoteText}" Margin="0,2,0,0" />
+                    </StackPanel>
+                </local:ClickCheckBox>
+                <WrapPanel Margin="0,6,0,0">
+                    <Button x:Name="FolderButton" Style="{StaticResource CompactButton}" Margin="0,4,6,0" Click="OnOpenFolder">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Style="{StaticResource Icon}" FontSize="12" Text="{x:Static local:Glyphs.Browse}" Margin="0,1,6,0" />
+                            <TextBlock Text="{local:Str Ext_OpenFolder}" />
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="GuideButton" Style="{StaticResource CompactButton}" Margin="0,4,14,0" Click="OnOpenGuide">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Style="{StaticResource Icon}" FontSize="12" Text="{x:Static local:Glyphs.Open}" Margin="0,1,6,0" />
+                            <TextBlock Text="{local:Str Ext_OpenGuide}" />
+                        </StackPanel>
+                    </Button>
+                    <TextBlock x:Name="FolderText" FontFamily="{DynamicResource MonoFont}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"
+                               Margin="0,4,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                </WrapPanel>
+                <DockPanel x:Name="Message" Margin="0,10,0,0" Visibility="Collapsed">
+                    <TextBlock DockPanel.Dock="Left" Style="{StaticResource Icon}" FontSize="12" Text="{x:Static local:Glyphs.Warning}" Foreground="{DynamicResource WarningBrush}"
+                               Margin="0,3,8,0" VerticalAlignment="Top" />
+                    <TextBlock x:Name="MessageText" Style="{StaticResource NoteText}" Foreground="{DynamicResource WarningBrush}" />
+                </DockPanel>
+            </StackPanel>
+        </GroupBox>
+
+        <GroupBox Header="{local:Str Ext_Header}" Tag="{x:Static local:Glyphs.Page}">
+            <StackPanel>
+                <Grid x:Name="Heads" Margin="12,0,12,6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.3*" />
+                        <ColumnDefinition Width="1.2*" />
+                        <ColumnDefinition Width="72" />
+                        <ColumnDefinition Width="96" />
+                        <ColumnDefinition Width="44" />
+                        <ColumnDefinition Width="1.7*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.Resources>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="FontSize" Value="11" />
+                            <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+                            <Setter Property="TextWrapping" Value="Wrap" />
+                            <Setter Property="VerticalAlignment" Value="Bottom" />
+                            <Setter Property="Margin" Value="0,0,8,0" />
+                        </Style>
+                    </Grid.Resources>
+                    <TextBlock Text="{local:Str Ext_ColName}" />
+                    <TextBlock Grid.Column="1" Text="{local:Str Ext_ColTitle}" />
+                    <TextBlock Grid.Column="2" Text="{local:Str Ext_ColRead}" />
+                    <TextBlock Grid.Column="3" Text="{local:Str Ext_ColLeft}" />
+                    <TextBlock Grid.Column="4" Text="{local:Str Ext_ColTiles}" />
+                    <TextBlock Grid.Column="5" Text="{local:Str Ext_ColResult}" />
+                </Grid>
+                <ItemsControl x:Name="Rows" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type local:ExtRow}">
+                            <Border Background="{DynamicResource SurfaceAltBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="8" Padding="11,8" Margin="0,0,0,6">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="1.3*" />
+                                        <ColumnDefinition Width="1.2*" />
+                                        <ColumnDefinition Width="72" />
+                                        <ColumnDefinition Width="96" />
+                                        <ColumnDefinition Width="44" />
+                                        <ColumnDefinition Width="1.7*" />
+                                    </Grid.ColumnDefinitions>
+                                    <!-- 幅が足りなければ折り返す(名前は 32 字まで、題は 20 字まで来る) -->
+                                    <TextBlock Text="{Binding Name}" FontFamily="{DynamicResource MonoFont}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                    <TextBlock Grid.Column="1" Text="{Binding V.Title}" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                    <TextBlock Grid.Column="2" Text="{Binding V.ReadAt}" FontFamily="{DynamicResource MonoFont}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}"
+                                               VerticalAlignment="Center" Margin="0,0,8,0" />
+                                    <TextBlock Grid.Column="3" Text="{Binding V.Left}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                    <TextBlock Grid.Column="4" Text="{Binding V.Tiles}" FontFamily="{DynamicResource MonoFont}" FontSize="12" VerticalAlignment="Center" />
+                                    <DockPanel Grid.Column="5" VerticalAlignment="Center">
+                                        <!-- 灯: OK = 点いた丸、更新が止まった・無い・読んでいない = 注意の色の輪、通らない・読めない = 赤い四角(文でも分ける) -->
+                                        <Grid DockPanel.Dock="Left" Width="10" Height="10" Margin="0,4,8,0" VerticalAlignment="Top">
+                                            <Ellipse x:Name="LampWait" Stroke="{DynamicResource WarningBrush}" StrokeThickness="2" />
+                                            <Ellipse x:Name="LampOk" Fill="{DynamicResource AccentBrush}" Visibility="Hidden" />
+                                            <Border x:Name="LampBad" CornerRadius="2" Background="{DynamicResource DangerBrush}" Visibility="Hidden" />
+                                        </Grid>
+                                        <StackPanel>
+                                            <TextBlock x:Name="ResultText" Text="{Binding V.Result}" FontSize="12" TextWrapping="Wrap" />
+                                            <TextBlock x:Name="NoteLine" Text="{Binding V.Note}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Grid>
+                            </Border>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding V.Look}" Value="ok">
+                                    <Setter TargetName="LampOk" Property="Visibility" Value="Visible" />
+                                    <Setter TargetName="LampWait" Property="Visibility" Value="Hidden" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding V.Look}" Value="bad">
+                                    <Setter TargetName="LampBad" Property="Visibility" Value="Visible" />
+                                    <Setter TargetName="LampWait" Property="Visibility" Value="Hidden" />
+                                    <Setter TargetName="ResultText" Property="Foreground" Value="{DynamicResource DangerBrush}" />
+                                    <Setter TargetName="ResultText" Property="FontWeight" Value="SemiBold" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding V.Note}" Value="">
+                                    <Setter TargetName="NoteLine" Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock x:Name="UnlistedText" Style="{StaticResource NoteText}" Margin="2,2,0,2" Visibility="Collapsed" />
+                <!-- まだ 1 つも無い・オフ -->
+                <DockPanel x:Name="EmptyPanel" Margin="0,4,0,6" Visibility="Collapsed">
+                    <TextBlock DockPanel.Dock="Left" Style="{StaticResource Icon}" FontSize="18" Text="{x:Static local:DashKinds.ExtGlyph}" Foreground="{DynamicResource LineHoverBrush}" Margin="4,0,14,0" />
+                    <TextBlock x:Name="EmptyText" Style="{StaticResource NoteText}" VerticalAlignment="Center" />
+                </DockPanel>
+            </StackPanel>
+        </GroupBox>
+    </StackPanel>
+</UserControl>

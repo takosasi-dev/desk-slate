@@ -40,8 +40,8 @@ internal static partial class Program
     }
 
     /// <summary>AppHost は必ずここで作る(電源とマイク・再生中の曲・アイコン・窓を前へ出す口も偽。null を渡すと本物のロック・スリープ・マイク・依頼者の曲になる)。</summary>
-    private static AppHost NewHost(Fakes f, FakeRunKey? runKey = null, FakeAdb? adb = null, FakeHotKeys? hotKeys = null) =>
-        new(runKey ?? new FakeRunKey(), adb ?? new FakeAdb(), (hotKeys ?? new FakeHotKeys()).Register, null, f.Opener, f.Keys, f.Scripts, f.Foreground, f.Running,
+    private static AppHost NewHost(Fakes f, FakeRunKey? runKey = null, FakeAdb? adb = null, FakeHotKeys? hotKeys = null, IClock? clock = null) =>
+        new(runKey ?? new FakeRunKey(), adb ?? new FakeAdb(), (hotKeys ?? new FakeHotKeys()).Register, clock, f.Opener, f.Keys, f.Scripts, f.Foreground, f.Running,
             f.Audio, f.Clipboard, f.Metrics, f.Probes, f.Sensors, f.SensorTask, f.Quake, f.Resume.Watch, f.Power, f.Mic, f.Windows,
             f.NowPlaying, f.Icons, f.Focus);
 
@@ -66,7 +66,7 @@ internal static partial class Program
         public NowPlayingInfo? Current => new("Sample Song", "Sample Artist", Playing, 30_000, 180_000, _art);
     }
 
-    /// <summary>偽のアイコン: どの場所にも同じ単色の PNG(96×96)。呼ばれた数を数える。</summary>
+    /// <summary>偽のアイコン: どの場所にも同じ単色の PNG(96×96)。Missing の場所は、まだ入れていないアプリ。呼ばれた数を数える。</summary>
     private sealed class FakeIcons : IIconSource
     {
         private readonly byte[] _png = SolidImage(new System.Windows.Media.Imaging.PngBitmapEncoder(), 96);
@@ -74,10 +74,12 @@ internal static partial class Program
 
         public int Calls => _calls;
 
+        public string? Missing { get; set; }
+
         public byte[]? PngFor(string exePath)
         {
             Interlocked.Increment(ref _calls);
-            return _png;
+            return exePath == Missing ? null : _png;
         }
     }
 
@@ -99,12 +101,18 @@ internal static partial class Program
     {
         public int Opens { get; private set; }
 
+        public OpenAction? Last { get; private set; }
+
+        /// <summary>開けたかの返事(関連付けの無い PC・無いフォルダのふり)。</summary>
+        public bool Result { get; set; } = true;
+
         public bool Exists(string kind, string target) => true;
 
         public bool Open(OpenAction action)
         {
             Opens++;
-            return true;
+            Last = action;
+            return Result;
         }
     }
 
@@ -173,9 +181,13 @@ internal static partial class Program
         var page = host.Settings.Panel.Pages.Single();
         Check(page.Rows == 3 && page.Cols == 5 && ed.PageArea.Visibility == Visibility.Visible && ed.CellGrid.Items.Count == 15, "ページを足すと 3x5 の盤");
 
-        ed.CreateAt(0, 0);
+        ed.PickCell(0, 0);
+        Check(host.Settings.Panel.Pages.Single().Buttons.Count == 0 && ed.SlotFields.Visibility == Visibility.Visible && ed.GalleryFields.Visibility == Visibility.Visible
+            && ed.EditorBody.Visibility != Visibility.Visible, "空のマスを押すと「ここに作る」と動作の一覧(押しただけでは作らない)");
+        ed.Gallery.Choose(ActionCatalog.Get("playPause"));
         var id = ed.SelectedId;
-        Check(Saved(host, id) is { Action: MediaAction, Row: 0, Col: 0 } && ed.EditorBody.Visibility == Visibility.Visible, "空のマスを押すとボタンができて選ばれる(既定はメディア)");
+        Check(Saved(host, id) is { Action: MediaAction, Row: 0, Col: 0, Color: "green", Icon: "play" } made && made.Label == ActionCatalog.Get("playPause").Name && ed.EditorBody.Visibility == Visibility.Visible,
+            "一覧で動作を選ぶと、そのマスにボタンができて選ばれる(名前と色と記号は動作の既定)");
 
         // 開く: 空の対象と ftp は保存しない(AC-8)、https は保存する
         ed.SetKind("open");
@@ -191,15 +203,18 @@ internal static partial class Program
         ed.Apply(d => d with { Label = "作業モード", Color = "blue", Icon = "play" });
         Check(Saved(host, id) is { Label: "作業モード", Color: "blue", Icon: "play" }, "ラベル・色・記号を保存する");
 
-        // 欄のハンドラ: ラベルの欄を離れると保存し、盤は変わったマスだけ差し替える(押している最中のマスを木から外さない)
+        // 欄のハンドラ: ラベルの欄を離れると保存し、盤はマスを 1 つも作り直さず(押している最中のマスを木から外さない)、直したマスの中身だけが替わる
         var before = ed.CellGrid.Items.Cast<PanelCell>().ToList();
+        var changed = new HashSet<PanelCell>();
+        before.ForEach(c => c.PropertyChanged += (_, _) => changed.Add(c));
         ed.LabelBox.Text = "作業モード2";
         ed.LabelBox.RaiseEvent(new RoutedEventArgs(UIElement.LostFocusEvent));
-        var after = ed.CellGrid.Items.Cast<PanelCell>().ToList();
-        Check(Saved(host, id)!.Label == "作業モード2" && !ReferenceEquals(after[0], before[0]) && after.Skip(1).SequenceEqual(before.Skip(1)),
-            "ラベルの欄を離れると保存し、触っていないマスは同じ実体のまま");
-        ed.KindBox.SelectedIndex = 2;
-        Check(Saved(host, id)!.Action is MediaAction, "動作の種類の選びを変えると下書きと保存が変わる");
+        Check(Saved(host, id)!.Label == "作業モード2" && ed.CellGrid.Items.Cast<PanelCell>().SequenceEqual(before) && changed.SetEquals([before[0]]),
+            $"ラベルの欄を離れると保存し、マスは同じ実体のまま、直したマスだけが替わる({changed.Count})");
+        Click(ed.ChangeButton);
+        Check(ed.Fields.GalleryBox.Visibility == Visibility.Visible && ed.Fields.Body.Visibility != Visibility.Visible, "「変える」で動作の一覧が開く");
+        ed.Fields.Gallery.Choose(ActionCatalog.Get("playPause"));
+        Check(Saved(host, id)!.Action is MediaAction && ed.Fields.GalleryBox.Visibility != Visibility.Visible && ed.MediaFields.Visibility == Visibility.Visible, "一覧で動作を選び直すと、下書きと保存が変わって一覧が閉じる");
         ed.Apply(d => d with { Label = "作業モード", Action = new OpenAction { Kind = "url", Target = "https://example.com/" } });
 
         // キー: 押した組み合わせ、修飾キーだけ、表に無いキー、4 つまで、登録できない組み合わせ
@@ -293,9 +308,12 @@ internal static partial class Program
         Check(Saved(host, id) is { Row: 0, Col: 1 } && Saved(host, sid) is { Row: 2, Col: 4 }, "ボタンのあるマスへ移すと入れ替わる");
 
         // 行と列: はみ出るなら変えない
+        ed.SelectButton(null);
+        Check(ed.PageProps.Visibility == Visibility.Visible && ed.EditorBody.Visibility != Visibility.Visible, "何も選んでいない時はページの設定");
         page = host.Settings.Panel.Pages.Single();
         ed.SetSize(page, 2, 2);
-        Check(host.Settings.Panel.Pages.Single() is { Rows: 3, Cols: 5 } && ed.PageMessageText.Text == Strings.Format("Panel_Overflow", 1), $"はみ出るボタンがあると行と列を変えない: {ed.PageMessageText.Text}");
+        Check(host.Settings.Panel.Pages.Single() is { Rows: 3, Cols: 5 } && ed.SizeError.Text == Strings.Format("Panel_Overflow", 1) && ed.SizeError.Visibility == Visibility.Visible,
+            $"はみ出るボタンがあると行と列を変えない: {ed.SizeError.Text}");
         ed.SetSize(page, 4, 6);
         Check(host.Settings.Panel.Pages.Single() is { Rows: 4, Cols: 6 } && ed.CellGrid.Items.Count == 24 && ed.GridColumns == 6, "はみ出なければ変える");
 
@@ -313,21 +331,21 @@ internal static partial class Program
         var file = Path.Combine(dir, "panel.json");
         ed.Pick = _ => file;
         ed.Export();
-        Check(File.Exists(file) && ed.FileResult.Text.Contains("panel.json", StringComparison.Ordinal), "書き出す");
+        Check(File.Exists(file) && ed.Toast.Visibility == Visibility.Visible && ed.ToastText.Text.Contains("panel.json", StringComparison.Ordinal), "書き出す");
         ed.Import();
         Check(view.Overlay.Visibility == Visibility.Visible, "読み込むと置き換えの確かめ");
         view.ConfirmOverlay();
         Check(host.Settings.Panel.Pages.Single().Buttons.Single(b => b.Id == sid).Action is ScriptAction { Approved: false }, "読み込んだスクリプトは未承認");
         File.WriteAllText(file, "{ \"pages\": [ { \"buttons\": [ { \"action\": { \"type\": \"teleport\" } } ] } ] }");
         ed.Import();
-        Check(view.Overlay.Visibility != Visibility.Visible && ed.FileResult.Text == Strings.Get("Import_Failed"), "知らない種類の動作のファイルは読み込まない");
+        Check(view.Overlay.Visibility != Visibility.Visible && ed.Toast.Visibility == Visibility.Visible && ed.ToastText.Text == Strings.Get("Import_Failed"), "知らない種類の動作のファイルは読み込まない");
 
         // 消す(確かめ)
         ed.SelectButton(id);
         ed.AskDeleteButton();
         Check(view.Overlay.Visibility == Visibility.Visible && view.OverlayTitle.Text == Strings.Format("Confirm_Delete", "作業モード"), $"ボタンを消す確かめ: {view.OverlayTitle.Text}");
         view.ConfirmOverlay();
-        Check(Saved(host, id) is null && ed.EditorEmpty.Visibility == Visibility.Visible, "消すとボタンが無くなり、欄は空の案内");
+        Check(Saved(host, id) is null && ed.EditorBody.Visibility != Visibility.Visible && ed.SlotFields.Visibility == Visibility.Visible, "消すとボタンが無くなり、欄は空いたマスの「ここに作る」");
 
         // 帯の「パネルを開く」で承認の要るボタンを選ぶ
         view.ShowSection(MainView.StatusSection);

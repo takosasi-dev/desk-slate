@@ -1,44 +1,40 @@
-// 端末側の画面: ホーム(状態の灯のカード・PC の一覧・空の絵)、ペアリング(6 桁の升)、つながった後のタブ(横はレール、縦は下のバー。中身は
-// PanelScreen・MixerScreen・DashScreen・ScanScreen・PadScreen。ダッシュボードの知らせの印)と非常停止の帯・入力を送らないアプリの帯。設定は上に重ねる。状態は Connector が持つ。
+// 端末側の入口: 窓(端末の帯を隠す・PC に起こされたら画面を点ける・触らない間は暗くする・PC を待つ間は時計を重ねる)、ホーム(状態の灯のカード・PC の一覧・空の絵)、ペアリング(6 桁の升)。
+// つながった後の画面は Shell.kt、設定(SettingsScreen.kt)は上に重ねる。状態は Connector が持つ。
 // 起動画面は起動用のテーマの窓の地で出し、onCreate で普段のテーマに戻す(Android 7 には SplashScreen の API が無い)。
 package io.github.takosasidev.deskslate
 
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -46,41 +42,49 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import io.github.takosasidev.deskslate.link.PcEntry
 import java.text.DateFormat
 import java.util.Date
 
 class MainActivity : ComponentActivity() {
     private lateinit var connector: Connector
+    /** 前に出てから、つなぎ始めの合図を出したか。 */
+    private var fronted = false
+    /** 最後に触った・画面に戻った時刻(PC を待つ間の時計を出すまでを数える)。 */
+    private var touchedAt by mutableLongStateOf(0L)
+    /** 画面いっぱいの時計が出ている。 */
+    private var covered = false
+    private val dim = IdleDim()
+    private val clock = Handler(Looper.getMainLooper())
+    private val idle = Runnable {
+        dim.expire(typing = ViewCompat.getRootWindowInsets(window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true)
+        if (dim.on) applyDim() else stayBright()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // 起動画面のテーマ(Theme.DeskSlate.Launch)から普段のテーマへ。窓の地を無地に戻す
@@ -88,53 +92,159 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         AppLog.i("app ${BuildConfig.VERSION_NAME} on ${Build.MODEL} API ${Build.VERSION.SDK_INT}")
         connector = Connector.get(this)
+        applyWakeScreen(connector.ui.wakeScreen)
+        // 帯の分の余白は Compose が空ける(窓の側で縮めると、帯を出し入れするたびに中身が伸び縮みする)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        keepBarsHidden()
         setContent {
             DeskSlateTheme {
                 val ui = connector.ui
+                LaunchedEffect(ui.wakeScreen) { applyWakeScreen(ui.wakeScreen) }
+                LaunchedEffect(ui.fullScreen) { applyBars(ui.fullScreen) }
+                LaunchedEffect(ui.dimAfterMin, ui.alertAt) { stayBright() }
+                // 設定を開いて戻る・タブを替える間も、打ちかけの物や選んだ見方(rememberSaveable)を残す
+                val saved = rememberSaveableStateHolder()
                 // タブの画面での戻る操作は既定のまま(アプリを閉じる → onStop で Bye を送って切る)
                 BackHandler(enabled = ui.settingsOpen || ui.screen == Screen.PAIRING) {
                     if (ui.settingsOpen) connector.closeSettings() else connector.cancel()
                 }
-                if (ui.settingsOpen) {
-                    SettingsScreen(ui, connector)
-                } else {
-                    when (ui.screen) {
-                        Screen.HOME -> HomeScreen(ui, connector)
-                        Screen.PAIRING -> PairingScreen(ui, connector)
-                        Screen.TABS -> TabsScreen(ui, connector)
+                val standby = rememberStandby(ui) { touchedAt }
+                SideEffect { covered = standby }
+                Box(if (standby) Modifier.clearAndSetSemantics {} else Modifier) {
+                    when {
+                        ui.settingsOpen -> SettingsScreen(ui, connector)
+                        ui.screen == Screen.PAIRING -> PairingScreen(ui, connector)
+                        ui.screen == Screen.TABS -> saved.SaveableStateProvider(Screen.TABS) { TabsScreen(ui, connector) }
+                        // 覚えておく物が無いので、時計の下では消す(灯の明滅を続けない)
+                        !standby -> HomeScreen(ui, connector)
                     }
                 }
+                // 時計の間の「戻る」は、時計を消すだけ。時計が出てから加えて、下に残した小窓より先に受ける
+                if (standby) BackHandler { stayBright() }
+                AnimatedVisibility(standby, enter = fadeIn(tween(600)), exit = fadeOut(tween(160))) { StandbyClock(ui, onTouch = ::stayBright) }
             }
+        }
+        // Android 8.1 までは、画面が戻るたびに端末が最初の入力欄へ焦点を当て、触っていないのにキーボードを出す。窓の地に受けさせる
+        if (Build.VERSION.SDK_INT < 28) findViewById<View>(android.R.id.content).run {
+            isFocusableInTouchMode = true
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO // 読み上げの対象にはしない(中身は読まれる)
         }
     }
 
     override fun onStart() {
         super.onStart()
-        connector.onForeground()
+        front()
     }
 
-    // PC の DeskSlate は起動した時に、このアプリを起動し直す。もう前に出ていると onStart は来ないので、ここでつなぎ直す
-    // (5 分つながらずにあきらめた後に PC を起動した時、押し直さなくてもつながるように)
+    override fun onResume() {
+        super.onResume()
+        front()
+        stayBright()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        clock.removeCallbacks(idle)
+    }
+
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        val pass = dim.touch(down = e.actionMasked == MotionEvent.ACTION_DOWN, up = e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL)
+        if (e.actionMasked != MotionEvent.ACTION_MOVE) stayBright()
+        return !pass || super.dispatchTouchEvent(e)
+    }
+
+    /** 暗い画面と時計の間の「戻る」は、元の画面を出すだけ。押した時点で出るので、離した分も渡さない(渡すとアプリが閉じる)。 */
+    @SuppressLint("RestrictedApi") // Activity の公開のメソッド。間に入る androidx の型の印に lint が誤って反応する
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        if (e.keyCode == KeyEvent.KEYCODE_BACK && !dim.back(down = e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0, up = e.action == KeyEvent.ACTION_UP, covered)) {
+            stayBright()
+            return true
+        }
+        return super.dispatchKeyEvent(e)
+    }
+
+    /** キーと、読み上げソフトでなぞる指(触る動きは dispatchTouchEvent で受ける)。 */
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        stayBright()
+    }
+
+    /** 触った・画面に戻った: 明るさを普段に戻し、暗くするまでと時計にするまでの時間を数え直す。 */
+    private fun stayBright() {
+        touchedAt = SystemClock.uptimeMillis()
+        clock.removeCallbacks(idle)
+        dim.wake()
+        applyDim()
+        val minutes = connector.ui.dimAfterMin
+        if (minutes > 0) clock.postDelayed(idle, minutes * 60_000L)
+    }
+
+    /** この窓が前にある間の明るさ。0 は画面が消える端末があるので、少しだけ残す。 */
+    private fun applyDim() {
+        val want = if (dim.on) 0.01f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        if (window.attributes.screenBrightness != want) window.attributes = window.attributes.apply { screenBrightness = want }
+    }
+
+    // PC の DeskSlate はこの端末を見つけるたびに、このアプリを起動し直す。もう前に出ていると onStart は来ないので、ここですぐ探し直す。
+    // 画面を点ける印(applyWakeScreen)は窓が新しく出る時にしか効かないので、消えている間に起こされたら窓を作り直す
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         AppLog.i("launch request while in front")
-        connector.onForeground()
+        fronted = false
+        front()
+        if (connector.ui.wakeScreen && !screenOn()) recreate()
+    }
+
+    /**
+     * Android 10 までは、キーボードや別の窓(解除の確かめ、許可を求める窓)が出ると、帯を隠す印を端末が消し、閉じても帯が出たままになる。
+     * 消されたその場で付け直す: 出ている間は端末が帯を見せ続け、閉じた時に自分で隠す(閉じたのを見て隠す形だと、一瞬だけ出たキーボードを見落とす)。
+     */
+    @Suppress("DEPRECATION")
+    private fun keepBarsHidden() = window.decorView.setOnSystemUiVisibilityChangeListener { flags ->
+        if (flags and View.SYSTEM_UI_FLAG_HIDE_NAVIGATION == 0) window.decorView.post { applyBars(connector.ui.fullScreen) }
+    }
+
+    /** 設定「画面いっぱいに使う」: 端末の上下の帯を隠す(端からなぞると、しばらくだけ出る)。 */
+    private fun applyBars(full: Boolean) {
+        val bars = WindowCompat.getInsetsController(window, window.decorView)
+        bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (full) bars.hide(WindowInsetsCompat.Type.systemBars()) else bars.show(WindowInsetsCompat.Type.systemBars())
     }
 
     override fun onStop() {
         super.onStop()
-        connector.onBackground()
+        fronted = false
+        if (!isChangingConfigurations) connector.onBackground()
+    }
+
+    /** つなぎ始める(1 回の表示で 1 度)。画面が消えたまま PC に起動された時は、つないでもすぐ裏に回るので、点くまで待つ。 */
+    private fun front() {
+        if (fronted) return
+        if (!connector.ui.wakeScreen && !screenOn()) return
+        fronted = true
+        connector.onForeground()
+    }
+
+    private fun screenOn(): Boolean = getSystemService(PowerManager::class.java).isInteractive
+
+    /** 設定「PC に起こされたら画面も点ける」。鍵の掛かっていない画面ロックは退かし、掛かっている物(PIN など)はそのまま。 */
+    @Suppress("DEPRECATION")
+    private fun applyWakeScreen(on: Boolean) {
+        var flags = WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) setTurnScreenOn(on) else flags = flags or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+        if (on) window.addFlags(flags) else window.clearFlags(flags)
     }
 }
 
+/** 状態の文(Connector が選んだ文言と引数)。 */
 @Composable
-private fun text(t: UiText): String = stringResource(t.id, *t.args)
+fun text(t: UiText): String = stringResource(t.id, *t.args)
 
 /** ホームとペアリングの地: 上に見出しの行、その下を中央寄せの幅 640dp の列にする(10 インチの横でも行が長くなりすぎない)。 */
 @Composable
-private fun Page(header: @Composable () -> Unit, body: @Composable () -> Unit) {
+private fun Page(full: Boolean, header: @Composable () -> Unit, body: @Composable () -> Unit) {
     Column(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).screenPadding(full)
             .padding(horizontal = 32.dp, vertical = 8.dp),
     ) {
         header()
@@ -174,7 +284,7 @@ private val Wide = Modifier.fillMaxWidth()
 @Composable
 private fun HomeScreen(ui: UiState, connector: Connector) {
     val tone = toneOf(ui)
-    Page(header = {
+    Page(ui.fullScreen, header = {
         ScreenHeader(stringResource(R.string.app_name), R.string.btn_settings, logo = true, icon = Glyphs.Tune) { connector.openSettings() }
     }) {
         val label = when (tone) {
@@ -232,7 +342,7 @@ private fun PcSummary(pc: PcEntry) {
 
 @Composable
 private fun PairingScreen(ui: UiState, connector: Connector) {
-    Page(header = { ScreenHeader(stringResource(R.string.pair_title)) }) {
+    Page(ui.fullScreen, header = { ScreenHeader(stringResource(R.string.pair_title)) }) {
         val code = ui.pairCode
         if (code != null) {
             Panel {
@@ -314,253 +424,5 @@ private fun DigitCell(digit: Char) {
         contentAlignment = Alignment.Center,
     ) {
         Text(digit.toString(), fontSize = 52.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, color = Palette.Accent)
-    }
-}
-
-private fun tabLabel(tab: Tab) = when (tab) {
-    Tab.PANEL -> R.string.tab_panel
-    Tab.MIXER -> R.string.tab_mixer
-    Tab.DASHBOARD -> R.string.tab_dashboard
-    Tab.SCAN -> R.string.tab_scan
-    Tab.PAD -> R.string.tab_pad
-}
-
-private fun tabGlyph(tab: Tab): ImageVector = when (tab) {
-    Tab.PANEL -> Glyphs.Panel
-    Tab.MIXER -> Glyphs.Mixer
-    Tab.DASHBOARD -> Glyphs.Dashboard
-    Tab.SCAN -> Glyphs.Scan
-    Tab.PAD -> Glyphs.Pad
-}
-
-/** つながった後: 横向きは左のレール、縦向きは下のバー(記号つき。設定は端)。中身の上に、つながっている PC の行と非常停止の帯。 */
-@Composable
-private fun TabsScreen(ui: UiState, connector: Connector) {
-    val visible = Tabs.visible(ui.features)
-    BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
-        val portrait = maxWidth < maxHeight
-        if (portrait) {
-            Column(Modifier.fillMaxSize()) {
-                TabBody(ui, connector, Modifier.fillMaxWidth().weight(1f))
-                TabBottomBar(visible, ui.tab, ui.dashMark, connector)
-            }
-        } else {
-            Row(Modifier.fillMaxSize()) {
-                TabRail(visible, ui.tab, ui.dashMark, connector)
-                TabBody(ui, connector, Modifier.fillMaxHeight().weight(1f))
-            }
-        }
-    }
-}
-
-/** タブの中身の側: つながっている PC の行、非常停止の帯(出る・消えるは 180ms)、中身。 */
-@Composable
-private fun TabBody(ui: UiState, connector: Connector, modifier: Modifier) {
-    Column(modifier) {
-        ui.connectedPc?.let { pc ->
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-                Lamp(Palette.Connecting, lit = true, diameter = 12.dp)
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    stringResource(R.string.settings_connected_to, pc.pcName), style = MaterialTheme.typography.bodyMedium,
-                    color = Palette.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        AnimatedVisibility(
-            visible = ui.panic,
-            enter = expandVertically(tween(180)) + fadeIn(tween(180)),
-            exit = shrinkVertically(tween(160)) + fadeOut(tween(160)),
-        ) { PanicBanner() }
-        AnimatedVisibility(
-            visible = ui.blockedBanner && !ui.panic,
-            enter = expandVertically(tween(180)) + fadeIn(tween(180)),
-            exit = shrinkVertically(tween(160)) + fadeOut(tween(160)),
-        ) { BlockedBanner() }
-        TabContent(ui, connector, Modifier.fillMaxWidth().weight(1f).padding(24.dp))
-    }
-}
-
-@Composable
-private fun TabContent(ui: UiState, connector: Connector, modifier: Modifier) {
-    val tab = ui.tab
-    // 非常停止の間は、ダッシュボードのほかの中身を薄くする(画面設計書 §4.1)
-    val dim by animateFloatAsState(if (ui.panic && tab != null && tab != Tab.DASHBOARD) 0.4f else 1f, tween(200), label = "panicDim")
-    Box(modifier.graphicsLayer { alpha = dim }, contentAlignment = Alignment.Center) {
-        when {
-            ui.features == null -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                StateDot(Tone.BUSY, size = 20.dp)
-                Text(stringResource(R.string.tabs_waiting), style = MaterialTheme.typography.bodyLarge, color = Palette.TextMuted, textAlign = TextAlign.Center)
-            }
-            tab == null -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                GlyphBadge(Glyphs.Tune, Palette.TextMuted)
-                Text(stringResource(R.string.tabs_none), style = MaterialTheme.typography.bodyLarge, color = Palette.TextMuted, textAlign = TextAlign.Center)
-            }
-            else -> Crossfade(tab, animationSpec = tween(180), label = "tab") { t ->
-                when (t) {
-                    Tab.PANEL -> PanelTab(ui, connector, Modifier.fillMaxSize())
-                    Tab.MIXER -> MixerTab(ui, connector, Modifier.fillMaxSize())
-                    Tab.PAD -> PadTab(ui, connector, Modifier.fillMaxSize())
-                    // 中身は ScanScreen.kt。非常停止の間は読んでも送らない
-                    Tab.SCAN -> ScanTab(
-                        ui.scanHistory, ui.photo, enabled = !ui.panic && ui.features?.scan == true,
-                        onScanned = connector::scanned, onPhoto = connector::photo, modifier = Modifier.fillMaxSize(),
-                    )
-                    Tab.DASHBOARD -> DashboardTab(ui, connector, Modifier.fillMaxSize())
-                }
-            }
-        }
-    }
-}
-
-/** タブの記号。ダッシュボードに知らせの印があれば、右上に点いた灯を重ねる(FR-21)。 */
-@Composable
-private fun TabIcon(tab: Tab, mark: Boolean) {
-    Box {
-        Icon(tabGlyph(tab), contentDescription = null, modifier = Modifier.size(26.dp))
-        if (mark && tab == Tab.DASHBOARD) {
-            val desc = stringResource(R.string.dash_mark)
-            Lamp(
-                Palette.Warning, lit = true, diameter = 12.dp,
-                modifier = Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-4).dp).semantics { contentDescription = desc },
-            )
-        }
-    }
-}
-
-/** 横向きのレール: 上にロゴ、記号つきのタブ、下の端に「設定」。右の縁に細い線。 */
-@Composable
-private fun TabRail(visible: List<Tab>, selected: Tab?, mark: Boolean, connector: Connector) {
-    val colors = NavigationRailItemDefaults.colors(
-        selectedIconColor = Palette.Accent, selectedTextColor = Palette.Accent, indicatorColor = Palette.Accent.copy(alpha = 0.18f),
-        unselectedIconColor = Palette.TextMuted, unselectedTextColor = Palette.TextMuted,
-    )
-    NavigationRail(
-        modifier = Modifier.fillMaxHeight().drawBehind {
-            drawLine(Palette.Border, Offset(size.width - 0.5f, 0f), Offset(size.width - 0.5f, size.height), 1.dp.toPx())
-        },
-        containerColor = Palette.Surface,
-        header = {
-            Image(painterResource(R.drawable.splash_logo), contentDescription = null, modifier = Modifier.padding(top = 12.dp, bottom = 8.dp).size(40.dp))
-        },
-        windowInsets = WindowInsets(0, 0, 0, 0),
-    ) {
-        visible.forEach { tab ->
-            NavigationRailItem(
-                selected = tab == selected,
-                onClick = { connector.selectTab(tab) },
-                icon = { TabIcon(tab, mark) },
-                label = { RailLabel(stringResource(tabLabel(tab))) },
-                colors = colors,
-                modifier = Modifier.width(RAIL_ITEM_WIDTH).padding(vertical = 4.dp),
-            )
-        }
-        Spacer(Modifier.weight(1f))
-        NavigationRailItem(
-            selected = false,
-            onClick = { connector.openSettings() },
-            icon = { Icon(Glyphs.Tune, contentDescription = null, modifier = Modifier.size(26.dp)) },
-            label = { RailLabel(stringResource(R.string.btn_settings)) },
-            colors = colors,
-            modifier = Modifier.width(RAIL_ITEM_WIDTH).padding(bottom = 12.dp),
-        )
-    }
-}
-
-/** レールの項目の幅。M3 の既定 80dp では「ダッシュボード」が収まらず左の端で切れた(dtab で確認)ので広げる。 */
-private val RAIL_ITEM_WIDTH = 120.dp
-
-/** レールの字: 1 行。万一幅を超えても切れずに「…」で終える。 */
-@Composable
-private fun RailLabel(label: String) {
-    Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium)
-}
-
-/** 縦向きの下のバー: 記号つきのタブと、右端に「設定」。上の縁に細い線。 */
-@Composable
-private fun TabBottomBar(visible: List<Tab>, selected: Tab?, mark: Boolean, connector: Connector) {
-    val colors = NavigationBarItemDefaults.colors(
-        selectedIconColor = Palette.Accent, selectedTextColor = Palette.Accent, indicatorColor = Palette.Accent.copy(alpha = 0.18f),
-        unselectedIconColor = Palette.TextMuted, unselectedTextColor = Palette.TextMuted,
-    )
-    NavigationBar(
-        modifier = Modifier.drawBehind { drawLine(Palette.Border, Offset(0f, 0.5f), Offset(size.width, 0.5f), 1.dp.toPx()) },
-        containerColor = Palette.Surface,
-        windowInsets = WindowInsets(0, 0, 0, 0),
-    ) {
-        visible.forEach { tab ->
-            NavigationBarItem(
-                selected = tab == selected,
-                onClick = { connector.selectTab(tab) },
-                icon = { TabIcon(tab, mark) },
-                label = { Text(stringResource(tabLabel(tab)), maxLines = 1, style = MaterialTheme.typography.labelMedium) },
-                colors = colors,
-            )
-        }
-        NavigationBarItem(
-            selected = false,
-            onClick = { connector.openSettings() },
-            icon = { Icon(Glyphs.Tune, contentDescription = null, modifier = Modifier.size(26.dp)) },
-            label = { Text(stringResource(R.string.btn_settings), maxLines = 1, style = MaterialTheme.typography.labelMedium) },
-            colors = colors,
-        )
-    }
-}
-
-/** 非常停止の帯: 両端に斜線(危険の縞)、上下に Danger の線、真ん中に止めるの記号と文。PC 側で解くまで出し続ける。 */
-@Composable
-private fun PanicBanner() {
-    Row(
-        Modifier.fillMaxWidth().height(IntrinsicSize.Min)
-            .background(Palette.Danger.copy(alpha = 0.14f))
-            .drawBehind {
-                val w = 2.dp.toPx()
-                drawLine(Palette.Danger, Offset(0f, w / 2), Offset(size.width, w / 2), w)
-                drawLine(Palette.Danger, Offset(0f, size.height - w / 2), Offset(size.width, size.height - w / 2), w)
-            },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        HazardStripes(Modifier.width(64.dp).fillMaxHeight())
-        Icon(Glyphs.Stop, contentDescription = null, tint = Palette.Danger, modifier = Modifier.padding(start = 20.dp).size(28.dp))
-        Text(
-            stringResource(R.string.banner_panic), style = MaterialTheme.typography.titleMedium, color = Palette.Danger,
-            modifier = Modifier.weight(1f).padding(horizontal = 16.dp, vertical = 16.dp),
-        )
-        HazardStripes(Modifier.width(64.dp).fillMaxHeight())
-    }
-}
-
-/** 入力を送らないアプリの帯(blocked_app を受けて 3 秒): Warning の地と上下の線、キーボードの記号と文。exe 名は届かないので名前なし。 */
-@Composable
-private fun BlockedBanner() {
-    Row(
-        Modifier.fillMaxWidth()
-            .background(Palette.Warning.copy(alpha = 0.12f))
-            .drawBehind {
-                val w = 1.dp.toPx()
-                drawLine(Palette.Warning, Offset(0f, w / 2), Offset(size.width, w / 2), w)
-                drawLine(Palette.Warning, Offset(0f, size.height - w / 2), Offset(size.width, size.height - w / 2), w)
-            }
-            .padding(horizontal = 24.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Glyphs.Keyboard, contentDescription = null, tint = Palette.Warning, modifier = Modifier.size(26.dp))
-        Spacer(Modifier.width(16.dp))
-        Text(stringResource(R.string.banner_blocked_app), style = MaterialTheme.typography.titleMedium, color = Palette.Warning)
-    }
-}
-
-/** 危険の縞: 暗い赤の地に Danger の 45 度の斜線。 */
-@Composable
-private fun HazardStripes(modifier: Modifier) {
-    Canvas(modifier.clipToBounds()) {
-        drawRect(Palette.DangerShade)
-        val step = 20.dp.toPx()
-        val w = 8.dp.toPx()
-        var x = -size.height
-        while (x < size.width + size.height) {
-            drawLine(Palette.Danger, Offset(x, size.height), Offset(x + size.height, 0f), w)
-            x += step
-        }
     }
 }

@@ -104,6 +104,13 @@ class HeadlineTest {
         // On* の無い項目は普段のまま(点いていることは lit で分かる)
         val plain = PanelButton("c", 0, 0, "Run", "teal", null)
         assertEquals(ButtonFace("Run", "teal", null, true), buttonFace(plain, true))
+        // 絵: 点いている間の絵が無ければ、点いている間の記号、それも無ければ普段の絵のまま
+        val pic = PanelButton("p", 0, 0, "Mic", "gray", null, art = "0123456789abcdef")
+        assertEquals("0123456789abcdef", buttonFace(pic, false).art)
+        assertEquals("0123456789abcdef", buttonFace(pic, true).art)
+        assertEquals("fedcba9876543210", buttonFace(pic.copy(onArt = "fedcba9876543210"), true).art)
+        val named = buttonFace(pic.copy(onIcon = "micOff"), true)
+        assertEquals(null to "micOff", named.art to named.icon)
     }
 
     // ---- 再生中の曲 ----
@@ -118,9 +125,9 @@ class HeadlineTest {
     fun nowPlayingEmptyAndLenient() {
         val np = NowPlaying.parse(bytes("""{"title":"","artist":"","playing":false}"""))
         assertEquals(NowPlaying("", "", false), np)
-        assertFalse(NowPlayingClock.showBand(np, true))
+        assertNull(NowPlayingClock.song(np))
         // 形の違う項目は無いもの
-        assertEquals(NowPlaying("", "", false), NowPlaying.parse(bytes("""{"title":1,"playing":"yes","positionMs":"x"}""")))
+        assertEquals(NowPlaying("", "", false), NowPlaying.parse(bytes("""{"title":1,"playing":"yes","positionMs":"x","canSeek":"true"}""")))
     }
 
     @Test
@@ -163,11 +170,10 @@ class HeadlineTest {
     }
 
     @Test
-    fun bandNeedsTitleAndSetting() {
+    fun songNeedsTitle() {
         val np = NowPlaying("T", "", false)
-        assertTrue(NowPlayingClock.showBand(np, true))
-        assertFalse(NowPlayingClock.showBand(np, false))
-        assertFalse(NowPlayingClock.showBand(null, true))
+        assertEquals(np, NowPlayingClock.song(np))
+        assertNull(NowPlayingClock.song(null))
     }
 
     // ---- ボタンの絵 ----
@@ -180,14 +186,14 @@ class HeadlineTest {
     }
 
     @Test
-    fun artMemoKeepsAtMost64() {
+    fun artMemoKeepsAtMostMax() {
         var m: Map<String, Int> = emptyMap()
-        for (i in 0 until 70) m = ArtMemo.put(m, "k$i", i)
+        for (i in 0 until ArtMemo.MAX + 6) m = ArtMemo.put(m, "k$i", i)
         assertEquals(ArtMemo.MAX, m.size)
         assertNull(m["k0"])
         assertNull(m["k5"])
         assertEquals(6, m["k6"])
-        assertEquals(69, m["k69"])
+        assertEquals(ArtMemo.MAX + 5, m["k${ArtMemo.MAX + 5}"])
     }
 
     @Test
@@ -261,6 +267,6 @@ class HeadlineTest {
         val f = DashFormat.face(t, DashTileValue("ok", null, "Song — Band", null))
         assertEquals(TileFace(null, null, listOf("Song — Band"), null), f)
         assertEquals(DashFormat.NONE, DashFormat.face(t, null).big)
-        assertEquals(2, DashGrid.span(DashKind.MEDIA, 4))
+        assertEquals(2 to 1, DashGrid.span(DashKind.MEDIA, null))
     }
 }

@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- ミキサーの音量プリセット(PC に保存した物を端末から選ぶ)の文。英語は values/strings_preset.xml(キーは同じ)。 -->
 <resources>
+    <string name="mixer_output_choose">音の出力先</string>
+    <string name="mixer_presets_title">プリセット</string>
     <string name="mixer_output">出力: %1$s</string>
     <string name="mixer_preset_choose">プリセットを選ぶ</string>
     <string name="mixer_preset_applying">切り替え中…</string>
@@ -15,7 +17,6 @@
     <string name="mixer_save_note">今の再生デバイスと、全体・アプリごとの音量とミュートを PC に保存します。保存した物が使用中のプリセットになります。</string>
     <string name="mixer_save_name">名前(%1$d 文字まで)</string>
     <string name="mixer_save_ok">保存する</string>
-    <string name="mixer_save_cancel">やめる</string>
     <string name="mixer_saving">保存しています…</string>
     <string name="mixer_save_no_device">再生デバイスが無いので保存できません</string>
     <string name="mixer_preset_full">プリセットは %1$d 個までです。PC で消してください</string>

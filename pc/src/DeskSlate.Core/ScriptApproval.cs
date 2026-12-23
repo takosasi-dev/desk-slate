@@ -52,10 +52,13 @@ public static class ScriptApproval
         return action with { Sha256 = facts.Sha256, ApprovedAt = now.ToString("yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture) };
     }
 
-    /// <summary>今のファイルを読み直して状態を返す(画面の表示と、実行の直前の照合の両方で使う)。</summary>
-    public static ScriptStatus StatusOf(ScriptAction action)
+    /// <summary>今のファイルを読み直して状態を返す(実行の直前の照合は必ずこれ)。</summary>
+    public static ScriptStatus StatusOf(ScriptAction action) => StatusOf(action, Inspect);
+
+    /// <summary>inspect で読んだ事実から状態を返す(画面の表示は、変わっていないファイルを毎回読み直さない口を渡す)。</summary>
+    public static ScriptStatus StatusOf(ScriptAction action, Func<string, ScriptFacts?> inspect)
     {
-        if (Inspect(action.Path) is not { } facts)
+        if (inspect(action.Path) is not { } facts)
         {
             return ScriptStatus.Missing;
         }

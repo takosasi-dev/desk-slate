@@ -1,5 +1,5 @@
-// 目玉の 4 機能の決まり(時刻は引数でもらう純粋な部分): 状態で点くボタンの見た目(ButtonLive の states と On*)、ボタンの絵の覚え方(64 枚まで)、
-// 再生中の曲の位置の進め方と帯を出すか、端末で打った文を送る前の確かめと結果の文。
+// 目玉の 4 機能の決まり(時刻は引数でもらう純粋な部分): 状態で点くボタンの見た目(ButtonLive の states と On*)、ボタンの絵の覚え方(128 枚まで)、
+// 再生中の曲の位置の進め方、端末で打った文を送る前の確かめと結果の文。
 // Compose と android.* を参照しない(JVM の単体テストで確かめる)。
 package io.github.takosasidev.deskslate
 
@@ -16,17 +16,17 @@ object LiveStates {
     }
 }
 
-/** ボタンに出す見た目(ラベル・色の名前・記号の名前)と、点いているか。 */
-data class ButtonFace(val label: String, val color: String, val icon: String?, val lit: Boolean)
+/** ボタンに出す見た目(ラベル・色の名前・記号の名前・絵の印)と、点いているか。[art] があれば記号の代わりに絵を出す。 */
+data class ButtonFace(val label: String, val color: String, val icon: String?, val lit: Boolean, val art: String? = null)
 
-/** 点いているボタンは On* があればそれに差し替える(無い項目は普段のまま。枠を点けるのは描く側)。 */
+/** 点いているボタンは On* があればそれに差し替える(無い項目は普段のまま。普段が絵でも、点いている間の記号があれば記号。枠を点けるのは描く側)。 */
 fun buttonFace(b: PanelButton, lit: Boolean): ButtonFace =
-    if (lit) ButtonFace(b.onLabel ?: b.label, b.onColor ?: b.color, b.onIcon ?: b.icon, true) else ButtonFace(b.label, b.color, b.icon, false)
+    if (lit) ButtonFace(b.onLabel ?: b.label, b.onColor ?: b.color, b.onIcon ?: b.icon, true, b.onArt ?: b.art.takeIf { b.onIcon == null }) else ButtonFace(b.label, b.color, b.icon, false, b.art)
 
 /** ボタンの絵とジャケットの絵の覚え方と上限。 */
 object ArtMemo {
-    /** 覚えるボタンの絵の数(セッションの間だけ)。 */
-    const val MAX = 64
+    /** 覚える絵の数(ボタンとミキサーの行。セッションの間だけ)。 */
+    const val MAX = 128
     /** 1 枚の上限(PC の上限と同じ)。超えた物は使わない。 */
     const val MAX_BYTES = 64 * 1024
     /** 一辺の上限。超えた物は使わない。 */
@@ -45,7 +45,7 @@ object ArtMemo {
     fun usable(bytes: Int, w: Int, h: Int): Boolean = bytes in 1..MAX_BYTES && w in 1..MAX_SIDE && h in 1..MAX_SIDE
 }
 
-/** 再生中の曲の帯。 */
+/** 再生中の曲。 */
 object NowPlayingClock {
     /**
      * 今の位置(ms)。[receivedAt] は NowPlaying を受けた時刻、[now] は今(どちらも端末の単調な時計)。再生中だけ時計で進め、
@@ -70,8 +70,8 @@ object NowPlayingClock {
         return if (h > 0) String.format(Locale.ROOT, "%d:%02d:%02d", h, s / 60 % 60, s % 60) else String.format(Locale.ROOT, "%d:%02d", s / 60, s % 60)
     }
 
-    /** 帯を出すか: 端末の設定がオンで、題がある時だけ(title が空 = 再生の情報が無い)。 */
-    fun showBand(np: NowPlaying?, enabled: Boolean): Boolean = enabled && np != null && np.title.isNotEmpty()
+    /** 出せる曲(題が空 = 再生の情報が無い時は null)。 */
+    fun song(np: NowPlaying?): NowPlaying? = np?.takeIf { it.title.isNotEmpty() }
 }
 
 /** 端末で打った文の、送る前の確かめ(PC の上限と同じ。文字の数は UTF-16 の数で数える: PC の string.Length と同じ)。 */
@@ -118,7 +118,8 @@ fun textStatusText(mode: String?, state: ScanState, reason: String?): UiText = w
     ScanState.SENDING -> UiText(R.string.text_sending)
     ScanState.OK -> UiText(if (mode == TextSend.CLIPBOARD) R.string.text_done_clipboard else R.string.text_done_type)
     else -> when (reason) {
-        "disabled", "panic" -> UiText(R.string.result_stopped)
+        "panic" -> UiText(R.string.result_stopped)
+        "disabled" -> UiText(R.string.result_disabled)
         "blocked_app" -> UiText(R.string.result_blocked_app)
         "busy" -> UiText(R.string.text_busy)
         "too_long" -> UiText(R.string.scan_state_too_long)

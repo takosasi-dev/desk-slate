@@ -1,5 +1,6 @@
-// probe の画面。起動時に端末の情報を出し、EAN-13 を 10 回・QR を 3 回読む計測と振動の確認をする。
-// adb の `--es action <info|vibrate|ean|qr>` でも動かせる。出す行はすべて Log.i("DeskSlateProbe") にも出す。
+// probe の画面。起動時に端末の情報を出し、EAN-13 と QR の計測、振動の確認、センサー(追補2)・顔の検出(追補3)・ネットの測り方(追補5)の調べをする。
+// adb の `--es action <info|vibrate|ean|qr|sensor|sensor-dark|face|face-empty|net>` でも動かせる(顔は --ei sec <秒>、ネットは --es hosts <host:port,…> と --es name <名前>)。
+// 出す行はすべて Log.i("DeskSlateProbe") にも出す。
 package io.github.takosasidev.deskslate.probe
 
 import android.Manifest
@@ -16,7 +17,10 @@ import android.util.Size
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.WindowManager
 import android.widget.Button
+import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -40,6 +44,9 @@ class MainActivity : ComponentActivity() {
         private const val TIMEOUT_MS = 10_000L
         private const val VIBRATE_MS = 200L
         private const val END = "--- 終わり ---"
+        private const val FACE_EVERY_MS = 500L // 追補3 の presenceFps = 2
+        private const val SIT_S = 30 * 60
+        private const val AWAY_S = 5 * 60
     }
 
     /** 1 つの計測の流れ(EAN-13 を 10 回、QR を 3 回)。 */
@@ -48,17 +55,37 @@ class MainActivity : ComponentActivity() {
         val times = mutableListOf<Long?>()
     }
 
+    /** 顔の見張り 1 回。[last] は解析の糸だけが触る。 */
+    private class FaceRun(val label: String, val seconds: Int) {
+        val start = SystemClock.elapsedRealtime()
+        val stats = FaceStats(start)
+        val eye = FaceEye()
+        var last = 0L
+        var minutes = 0
+    }
+
     private val main = Handler(Looper.getMainLooper())
+    private val netExecutor = Executors.newSingleThreadExecutor()
     private lateinit var analysisExecutor: ExecutorService
     private lateinit var logView: TextView
     private lateinit var logScroll: ScrollView
     private lateinit var previewView: PreviewView
     private lateinit var readButton: Button
+    private lateinit var facePanel: LinearLayout
+    private lateinit var faceView: ImageView
+    private lateinit var faceState: TextView
+    private lateinit var hostsBox: EditText
+    private lateinit var nameBox: EditText
 
     private var provider: ProcessCameraProvider? = null
     private var session: Session? = null
-    private var pendingSession: Session? = null
+    private var afterPermission: (() -> Unit)? = null
+    @Volatile private var face: FaceRun? = null
     private var autoStartFirst = false
+
+    private val sensors by lazy { SensorProbe(this, ::log) }
+    private val net by lazy { NetProbe(this) { main.post { log(it) } } }
+    private val faceDone = Runnable { endFace("時間になった") }
 
     // 解析のスレッドからも読む物
     @Volatile private var measuring = false
@@ -79,10 +106,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        val s = pendingSession ?: return@registerForActivityResult
-        pendingSession = null
+        val next = afterPermission ?: return@registerForActivityResult
+        afterPermission = null
         if (ok) {
-            startSession(s)
+            next()
         } else {
             log("カメラの権限がもらえなかった")
             log(END)
@@ -106,6 +133,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
+        if (sensors.stop()) {
+            log("画面を離れたのでセンサーを外した")
+            log(END)
+        }
+        if (face != null) endFace("画面を離れたので止めた")
         if (session != null) {
             log("画面を離れたので読み取りを止めた")
             log(END)
@@ -116,6 +148,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         super.onDestroy()
         analysisExecutor.shutdown()
+        netExecutor.shutdown()
     }
 
     private fun handleAction(action: String) {
@@ -124,8 +157,17 @@ class MainActivity : ComponentActivity() {
             "vibrate" -> runVibrate()
             "ean" -> requestSession(eanSession(), autoStart = true)
             "qr" -> requestSession(qrSession(), autoStart = true)
+            "sensor" -> runSensors(dark = false)
+            "sensor-dark" -> runSensors(dark = true)
+            "face" -> requestFace("座っている", intent.getIntExtra("sec", SIT_S))
+            "face-empty" -> requestFace("空席", intent.getIntExtra("sec", AWAY_S))
+            "net" -> {
+                intent.getStringExtra("hosts")?.let(hostsBox::setText)
+                intent.getStringExtra("name")?.let(nameBox::setText)
+                runNet()
+            }
             else -> {
-                log("知らない action: $action(info / vibrate / ean / qr)")
+                log("知らない action: $action(info / vibrate / ean / qr / sensor / sensor-dark / face / face-empty / net)")
                 log(END)
             }
         }
@@ -149,12 +191,45 @@ class MainActivity : ComponentActivity() {
         row.addView(button("EAN-13 を 10 回") { requestSession(eanSession(), autoStart = false) }, weighted())
         row.addView(button("QR を 3 回") { requestSession(qrSession(), autoStart = false) }, weighted())
         root.addView(row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row2.addView(button("センサー(明かりを点けて 10 秒)") { runSensors(dark = false) }, weighted())
+        row2.addView(button("センサー(明かりを消して 10 秒)") { runSensors(dark = true) }, weighted())
+        root.addView(row2, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        val row3 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row3.addView(button("顔(ふだんどおり座って 30 分)") { requestFace("座っている", SIT_S) }, weighted())
+        row3.addView(button("顔(席を立って 5 分)") { requestFace("空席", AWAY_S) }, weighted())
+        root.addView(row3, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        val row4 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun box(hint: String, text: String) = EditText(this).apply {
+            this.hint = hint
+            setText(text)
+            setSingleLine()
+        }
+        hostsBox = box("足す相手(例 192.168.1.1:80, 1.1.1.1:443)", "")
+        nameBox = box("DNS で聞く名前", "example.com")
+        row4.addView(button("ネット(Wi-Fi で測る)") { runNet() }, weighted())
+        row4.addView(hostsBox, weighted())
+        row4.addView(nameBox, weighted())
+        root.addView(row4, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        root.isFocusableInTouchMode = true // 開いた時に、入れる欄がキーボードを出さないように
+
+        val density = resources.displayMetrics.density
+        faceView = ImageView(this).apply { contentDescription = "検出にかけた絵" }
+        faceState = TextView(this).apply { setPadding(16, 16, 16, 16) }
+        facePanel = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            visibility = View.GONE
+            addView(faceView, LinearLayout.LayoutParams((density * 240).toInt(), (density * 180).toInt()))
+            addView(faceState, weighted())
+            addView(button("止める") { endFace("止めた") }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        }
+        root.addView(facePanel, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
         readButton = button("読む") { startAttempt() }.apply { visibility = View.GONE }
         root.addView(readButton, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
         previewView = PreviewView(this).apply { visibility = View.GONE }
-        val previewHeight = (resources.displayMetrics.density * 280).toInt()
+        val previewHeight = (density * 280).toInt()
         root.addView(previewView, LinearLayout.LayoutParams(MATCH_PARENT, previewHeight))
 
         logView = TextView(this).apply {
@@ -205,18 +280,140 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // ---- センサー(追補2) ----
+
+    private fun runSensors(dark: Boolean) {
+        stopCamera()
+        log("=== センサー(部屋の明かり: ${if (dark) "消した" else "点けた"}) ===")
+        if (!dark) sensors.list()
+        sensors.watch { log(END) }
+    }
+
+    // ---- ネット(追補5) ----
+
+    private fun runNet() {
+        val extra = hostsBox.text.split(',').map { it.trim() }.filter { it.isNotEmpty() }.mapNotNull { one ->
+            val port = one.substringAfterLast(':', "").toIntOrNull()?.takeIf { it in 1..65535 }
+            if (port == null) log("相手の形が違うので飛ばす: $one(host:port で書く)")
+            port?.let { one.substringBeforeLast(':') to it }
+        }
+        val name = nameBox.text.toString().trim()
+        log("=== ネット ===")
+        netExecutor.execute {
+            net.run(extra, name)
+            main.post { log(END) }
+        }
+    }
+
+    // ---- 顔(追補3) ----
+
+    private fun requestFace(label: String, seconds: Int) {
+        stopCamera()
+        withCamera { startFace(FaceRun(label, seconds)) }
+    }
+
+    private fun startFace(run: FaceRun) {
+        face = run
+        log("=== 顔の検出(${run.label}、${run.seconds} 秒) ===")
+        faceState.text = ""
+        facePanel.visibility = View.VISIBLE
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val future = ProcessCameraProvider.getInstance(this)
+        future.addListener({
+            if (face !== run) return@addListener
+            try {
+                val p = future.get()
+                provider = p
+                p.unbindAll()
+                val analysis = ImageAnalysis.Builder()
+                    .setResolutionSelector(
+                        ResolutionSelector.Builder()
+                            .setResolutionStrategy(ResolutionStrategy(Size(320, 240), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER))
+                            .build(),
+                    )
+                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                    .build()
+                analysis.setAnalyzer(analysisExecutor) { lookForFace(it, run) }
+                p.bindToLifecycle(this, CameraSelector.DEFAULT_FRONT_CAMERA, analysis)
+                log("カメラ: 前のカメラにつないだ")
+                main.postDelayed(faceDone, run.seconds * 1000L)
+            } catch (e: Exception) {
+                endFace("前のカメラを開けない: ${e.javaClass.simpleName}: ${e.message}")
+            }
+        }, { main.post(it) })
+    }
+
+    /** 解析のスレッドで呼ばれる。必ず close する。 */
+    private fun lookForFace(image: ImageProxy, run: FaceRun) {
+        try {
+            val now = SystemClock.elapsedRealtime()
+            if (face !== run || now - run.last < FACE_EVERY_MS) return
+            run.last = now
+            var w = image.width
+            var h = image.height
+            var y = Luma.packY(image.planes[0].buffer, w, h, image.planes[0].rowStride)
+            val turn = image.imageInfo.rotationDegrees
+            repeat(turn / 90) {
+                y = Luma.rotate90(y, w, h)
+                w = h.also { h = w }
+            }
+            val seen = run.eye.look(y, w, h)
+            main.post { showFace(run, seen, now, "${image.width}x${image.height} を $turn 度回す") }
+        } catch (e: Exception) {
+            main.post { log("顔の検出で例外: ${e.javaClass.simpleName}: ${e.message}") }
+        } finally {
+            image.close()
+        }
+    }
+
+    private fun showFace(run: FaceRun, seen: FaceEye.Seen, at: Long, shape: String) {
+        if (face !== run) return
+        if (run.stats.isEmpty) log("検出の絵: $shape")
+        run.stats.add(at, seen.face, seen.motion, seen.brightness, seen.ms)
+        faceView.setImageBitmap(seen.picture)
+        val passed = (at - run.start) / 1000
+        faceState.text = "${run.label} $passed / ${run.seconds} 秒\n${seen.note}\n動き ${seen.motion ?: "—"}\n明るさ ${seen.brightness}"
+        if (passed / 60 > run.minutes) {
+            run.minutes = (passed / 60).toInt()
+            log("${run.minutes} 分: ${run.stats.lines().take(2).joinToString("。")}")
+        }
+    }
+
+    private fun endFace(why: String) {
+        val run = face ?: return
+        face = null
+        main.removeCallbacks(faceDone)
+        provider?.unbindAll()
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        facePanel.visibility = View.GONE
+        faceView.setImageDrawable(null)
+        log("${run.label}: $why")
+        run.stats.lines().forEach { log("${run.label}: $it") }
+        log(END)
+    }
+
     // ---- 読み取り ----
 
-    private fun requestSession(s: Session, autoStart: Boolean) {
+    /** カメラを使う調べは 1 つずつ。 */
+    private fun stopCamera() {
+        endFace("別の調べを始めた")
         if (session != null) endSession()
-        autoStartFirst = autoStart
+    }
+
+    private fun withCamera(next: () -> Unit) {
         if (granted(Manifest.permission.CAMERA)) {
-            startSession(s)
+            next()
         } else {
             log("カメラの権限を求める")
-            pendingSession = s
+            afterPermission = next
             cameraPermission.launch(Manifest.permission.CAMERA)
         }
+    }
+
+    private fun requestSession(s: Session, autoStart: Boolean) {
+        stopCamera()
+        autoStartFirst = autoStart
+        withCamera { startSession(s) }
     }
 
     private fun startSession(s: Session) {

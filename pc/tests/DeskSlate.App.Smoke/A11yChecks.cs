@@ -27,12 +27,18 @@ internal static partial class Program
         root.UpdateLayout();
     }
 
-    private static List<AutomationPeer> Peers(AutomationPeer root)
+    /// <param name="fresh">前にたどった時の子の覚えを捨てる(その時に隠れていた画面は、子が空のまま覚えられている)。</param>
+    private static List<AutomationPeer> Peers(AutomationPeer root, bool fresh = false)
     {
         var all = new List<AutomationPeer>();
         void Walk(AutomationPeer p)
         {
             all.Add(p);
+            if (fresh)
+            {
+                p.ResetChildrenCache();
+            }
+
             foreach (var c in p.GetChildren() ?? [])
             {
                 Walk(c);
@@ -88,6 +94,19 @@ internal static partial class Program
         Check(switchNames.SequenceEqual(switches.Select(Strings.Get)), $"動作の種類のスイッチに名前がある: {string.Join("/", switchNames)}");
         Check(names.Contains(Strings.Get("Safety_Add")) && names.Contains(Strings.Get("Safety_AddRunning")), "記号と字を並べたボタン(追加・今動いているアプリから足す)に名前がある");
 
+        // 全部の画面の、打つ欄・選びの箱・つまみに名前がある(隣の見出しの字は、読み上げの名前にならない)
+        var nameless = new List<string>();
+        for (var i = 0; i < view.NavList.Items.Count; i++)
+        {
+            view.ShowSection(i);
+            Layout(view);
+            nameless.AddRange(FindAll<Control>(view).Where(c => c is TextBox or ComboBox or Slider && c.TemplatedParent is not ComboBox)
+                .Where(c => UIElementAutomationPeer.CreatePeerForElement(c)?.GetName() is null or "").Select(c => $"{i}:{c.GetType().Name} {c.Name}"));
+        }
+
+        view.ShowSection(MainView.SafetySection);
+        Check(nameless.Count == 0, $"全部の画面の、打つ欄・選びの箱・つまみに名前がある: {string.Join(", ", nameless.Distinct())}");
+
         // ----- 3. 入力を送らないアプリの「外す」が、描き直しの後も UI オートメーションに出る -----
         // WPF は行の部品(ItemAutomationPeer)を行の中身の Equals で引いて使い回す。文字列をそのまま並べると、描き直しの後も前の行の部品が残り、
         // その子(外す)は画面から外れた古いボタンを指す(実物の UI オートメーションでは行の中が空に見えた)
@@ -126,10 +145,10 @@ internal static partial class Program
         Layout(view);
         var gridPeer = UIElementAutomationPeer.CreatePeerForElement(view.PanelPage.CellGrid);
         gridPeer.ResetChildrenCache();
-        var cells = Peers(gridPeer).Where(p => p.GetAutomationControlType() == AutomationControlType.Button).ToList();
-        Check(cells.Count > 0 && cells.All(c => c.GetName().Length > 0), $"パネルのマスのボタンに名前がある: {cells.Count(c => c.GetName().Length > 0)}/{cells.Count}");
-        var picks = view.PanelPage.TemplateBox.Items.OfType<ComboBoxItem>().Select(System.Windows.Automation.AutomationProperties.GetName).ToList();
-        Check(picks.Count >= 2 && picks.All(n => n.Length > 0) && picks.Contains("Discord"), $"コードで作る選び口の項目(ひな形)に名前がある: {string.Join("/", picks)}");
+        var cells = Peers(gridPeer).Where(p => p.GetAutomationControlType() == AutomationControlType.ListItem).ToList();
+        Check(cells.Count > 0 && cells.All(c => c.GetName().Length > 0), $"パネルのマスに名前がある: {cells.Count(c => c.GetName().Length > 0)}/{cells.Count}");
+        var picks = view.PanelPage.PagesList.AddMenu().Items.Cast<MenuItem>().Select(i => UIElementAutomationPeer.CreatePeerForElement(i).GetName()).ToList();
+        Check(picks.Count >= 2 && picks.All(n => n.Length > 0) && picks.Contains("Discord"), $"コードで作る項目(ページを足す)に名前がある: {string.Join("/", picks)}");
         view.ShowSection(MainView.SafetySection);
     }
 }

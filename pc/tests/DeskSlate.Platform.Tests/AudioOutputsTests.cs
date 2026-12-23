@@ -29,5 +29,47 @@ public class AudioOutputsTests
         Assert.True(PolicyConfig.Available());
     }
 
+    [Fact]
+    public void 役割ごとの既定は_今使えるデバイスの中にある()
+    {
+        var audio = new CoreAudioDevice();
+        if (audio.Roles() is not { } roles)
+        {
+            Assert.False(audio.Read().HasDevice);
+            return;
+        }
+
+        var ids = audio.Outputs().Select(o => o.Id).ToHashSet();
+        Assert.Equal(audio.Read().DeviceId, roles.Multimedia);
+        Assert.All([roles.Console, roles.Multimedia, roles.Communications], id => Assert.Contains(id, ids));
+    }
+
+    [Fact]
+    public void 音の高さは読むだけ_全体と今のセッションの値が_0_から_1_で出て_閉じられる()
+    {
+        var audio = new CoreAudioDevice();
+        var snap = audio.Read();
+        using var meter = audio.OpenMeter();
+        if (!snap.HasDevice)
+        {
+            Assert.Null(meter);
+            return;
+        }
+
+        for (var i = 0; i < 3; i++)
+        {
+            var peaks = meter!.Read()!;
+            Assert.True(peaks.ContainsKey(""));
+            Assert.All(peaks.Values, p => Assert.InRange(p, 0f, 1.01f));
+            Assert.Contains(snap.Sessions, s => peaks.ContainsKey(s.Id)); // 名前の付け方が Read と同じ(音の高さを行に結べる)
+        }
+    }
+
+    [Fact]
+    public void セッションの_exe_の場所と名前は同じ物を指す()
+    {
+        Assert.All(new CoreAudioDevice().Read().Sessions, s => Assert.Equal(s.Exe, s.ExePath is null ? null : Path.GetFileName(s.ExePath).ToLowerInvariant()));
+    }
+
     // SetDefault の本物は、無い ID でもテストでは呼ばない(非公開の口なので、どう振る舞うかを依頼者の機械で試さない)
 }

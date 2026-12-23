@@ -65,6 +65,9 @@ public class VectorTests
             MessageType.MixerPreset => MessageJson.Serialize(MessageJson.Deserialize<MixerPresetMsg>(payload)),
             MessageType.MixerUndo => MessageJson.Serialize(MessageJson.Deserialize<MixerUndoMsg>(payload)),
             MessageType.MixerPresetSave => MessageJson.Serialize(MessageJson.Deserialize<MixerPresetSaveMsg>(payload)),
+            MessageType.MixerOutput => MessageJson.Serialize(MessageJson.Deserialize<MixerOutputMsg>(payload)),
+            MessageType.MixerWatch => MessageJson.Serialize(MessageJson.Deserialize<MixerWatchMsg>(payload)),
+            MessageType.DashLayout => MessageJson.Serialize(MessageJson.Deserialize<DashLayoutMsg>(payload)),
             MessageType.ScanText => MessageJson.Serialize(MessageJson.Deserialize<ScanTextMsg>(payload)),
             MessageType.ScanResult => MessageJson.Serialize(MessageJson.Deserialize<ScanResultMsg>(payload)),
             MessageType.PhotoBegin => MessageJson.Serialize(MessageJson.Deserialize<PhotoBeginMsg>(payload)),
@@ -74,7 +77,7 @@ public class VectorTests
             MessageType.TextResult => MessageJson.Serialize(MessageJson.Deserialize<TextResultMsg>(payload)),
             MessageType.ClipboardGet => MessageJson.Serialize(MessageJson.Deserialize<ClipboardGetMsg>(payload)),
             MessageType.ClipboardText => MessageJson.Serialize(MessageJson.Deserialize<ClipboardTextMsg>(payload)),
-            _ => null, // 知らない type とバイナリ(NowPlayingArt・ButtonArt)は枠だけ。TextSend は enter を省いてよいので下の別のテスト
+            _ => null, // 知らない type とバイナリ(NowPlayingArt・ButtonArt・MixerLevels)は枠だけ。TextSend は enter を省いてよいので下の別のテスト
         };
         if (again is not null)
         {
@@ -99,6 +102,11 @@ public class VectorTests
         var buttons = MessageJson.Deserialize<PanelLayoutMsg>(P("panel_layout_on_art")).Pages[0].Buttons;
         Assert.Equal(("消音中", "red", "mute"), (buttons[0].OnLabel, buttons[0].OnColor, buttons[0].OnIcon));
         Assert.Equal(("0123456789abcdef", null), (buttons[1].Art, buttons[1].Icon));
+        Assert.Equal([true, null], MessageJson.Deserialize<PanelLayoutMsg>(P("panel_layout_long")).Pages[0].Buttons.Select(b => b.Long));
+        Assert.Equal([("0123456789abcdef", "fedcba9876543210"), ("0123456789abcdef", null)], MessageJson.Deserialize<PanelLayoutMsg>(P("panel_layout_pictures")).Pages[0].Buttons.Select(b => (b.Art, b.OnArt)));
+        Assert.Equal(P("panel_layout_pictures"), MessageJson.Serialize(MessageJson.Deserialize<PanelLayoutMsg>(P("panel_layout_pictures"))));
+        Assert.Equal(new ButtonPressMsg("b-long", 9, true), MessageJson.Deserialize<ButtonPressMsg>(P("button_press_long")));
+        Assert.Equal(P("button_press_long"), MessageJson.Serialize(new ButtonPressMsg("b-long", 9, true)));
         Assert.Equal(new Dictionary<string, bool> { ["b-song"] = true, ["b-app"] = false }, MessageJson.Deserialize<ButtonLiveMsg>(P("button_live_states")).States);
         Assert.Null(MessageJson.Deserialize<ButtonLiveMsg>(Hex(all["button_live"], "payloadHex")).States);
         Assert.Equal(1u, MessageJson.Deserialize<NowPlayingMsg>(P("now_playing")).ArtId);

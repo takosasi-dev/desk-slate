@@ -1,5 +1,6 @@
 // パネルの動作の本物(Platform)を、OS に何もさせずに確かめる: INPUT の並びと大きさ、開き方の形、exe 名の引き方、窓を出さない cmd.exe でのジョブ。
 // SendInput を呼ぶ・何かを開く・前面の窓を変えるテストは書かない(Send・Open は呼ばない)。
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using DeskSlate.Core;
@@ -221,17 +222,72 @@ public class PanelPlatformTests
         Assert.StartsWith("0123456789", p.OutputHead, StringComparison.Ordinal);
     }
 
+    // 子(ping)を起動して番号を書き出すスクリプト。子は標準出力の口を受け継いで 30 秒動く。窓は出ない
+    private static ScriptCommand Parent(string then) => new(
+        Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
+        ["-NoProfile", "-NonInteractive", "-Command", $"$p = Start-Process ping.exe -ArgumentList '-n 30 127.0.0.1' -NoNewWindow -PassThru; 'pid=' + $p.Id; {then}"],
+        Path.GetTempPath());
+
+    private static async Task<Process> ChildOf(IScriptProcess p)
+    {
+        for (var i = 0; i < 600; i++) // 30 秒まで。PC が混んでいると、PowerShell の起動だけで 10 秒を超える
+        {
+            var line = p.OutputHead.Split('\n').FirstOrDefault(l => l.StartsWith("pid=", StringComparison.Ordinal));
+            if (line is not null)
+            {
+                return Process.GetProcessById(int.Parse(line[4..], System.Globalization.CultureInfo.InvariantCulture));
+            }
+
+            await Task.Delay(50);
+        }
+
+        throw new TimeoutException("子の番号が出ない");
+    }
+
     [Fact]
     public async Task ジョブ_Kill_で子まで終わる()
     {
-        // cmd の子の ping が生き残るとパイプが閉じず Exited が終わらない。終わることが子まで止めた証拠
-        using var p = new JobScriptHost().Start(CmdOf("ping", "-n", "30", "127.0.0.1"));
+        using var p = new JobScriptHost().Start(Parent("Start-Sleep 30"));
         Assert.NotNull(p);
-        await Task.Delay(500);
+        using var child = await ChildOf(p);
         Assert.False(p.Exited.IsCompleted);
         p.Kill();
         await p.Exited.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(child.WaitForExit(5000));
         p.Kill(); // 2 回目も例外にならない
+    }
+
+    [Fact]
+    public async Task ジョブ_終わったスクリプトは子を待たず_子は残る()
+    {
+        // 「アプリを開くだけのスクリプト」のまね: 子が出力の口を持ったまま動き続ける
+        var p = new JobScriptHost().Start(Parent("exit 0"));
+        Assert.NotNull(p);
+        using var child = await ChildOf(p);
+        try
+        {
+            Assert.Equal(0, await p.Exited.WaitAsync(TimeSpan.FromSeconds(10)));
+            p.Dispose();
+            await Task.Delay(500);
+            Assert.False(child.HasExited);
+        }
+        finally
+        {
+            if (!child.HasExited)
+            {
+                child.Kill();
+            }
+        }
+    }
+
+    [Fact]
+    public async Task ジョブ_動いている途中で閉じると子まで終わる()
+    {
+        var p = new JobScriptHost().Start(Parent("Start-Sleep 30"));
+        Assert.NotNull(p);
+        using var child = await ChildOf(p);
+        p.Dispose(); // DeskSlate の終了
+        Assert.True(child.WaitForExit(5000));
     }
 
     [Fact]

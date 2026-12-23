@@ -56,8 +56,8 @@ internal static partial class Program
         Pick(ed.LiveBox, "");
 
         // ----- 2. 記号「アプリのアイコン」は開く・app のボタンだけ -----
-        var exeItem = ed.IconBox.Items.OfType<ComboBoxItem>().Single(i => (string)i.Tag == PanelLimits.ExeIcon);
-        Check(!exeItem.IsEnabled && System.Windows.Automation.AutomationProperties.GetName(exeItem) == Strings.Get("Icon_exe"), "メディアのボタンでは「アプリのアイコン」を選べない");
+        var exeItem = ed.IconPick.Choices.Single(c => c.Key == PanelLimits.ExeIcon);
+        Check(!exeItem.CanUse && exeItem.Name == Strings.Get("Icon_exe"), "メディアのボタンでは「アプリのアイコン」を選べない");
         ed.Apply(d => d with { Icon = PanelLimits.ExeIcon });
         Check(Saved(host, id)!.Icon != PanelLimits.ExeIcon && ed.IconError.Text == Strings.Get("Err_exe_icon") && ed.LabelError.Visibility != Visibility.Visible,
             $"開く・app でないボタンの exe は保存せず、記号の下に文: {ed.IconError.Text}");
@@ -69,16 +69,16 @@ internal static partial class Program
         Check(ed.OpenAppPanel.Visibility == Visibility.Visible && ed.FocusCheck.Visibility == Visibility.Visible, "開く・app で「アプリから作る」と「動いていれば前へ出す」");
         ed.ShowOpenApps();
         Check(ed.OpenAppsPanel.Visibility == Visibility.Visible && ed.OpenAppsList.Items.Cast<WindowAppRow>().Count(r => r.CanUse) == 3, "アプリから作るの一覧(偽の 3 つ、どれも場所あり)");
-        var rows = PanelEditor.AppRows([new("a.exe", "A", null), new("a.exe", "A2", @"C:\x\a.exe"), new("b.exe", "B", @"C:\x\b.exe")]);
+        var rows = WindowAppRow.Of([new("a.exe", "A", null), new("a.exe", "A2", @"C:\x\a.exe"), new("b.exe", "B", @"C:\x\b.exe")], needPath: true);
         Check(rows.Count == 2 && !rows[0].CanUse && rows[0].Detail.StartsWith(Strings.Get("Open_NoPath"), StringComparison.Ordinal) && rows[1].CanUse,
             "場所の無いアプリは選べない行(同じ exe は手前の 1 つだけ)");
         var iconCalls = fakes.Icons.Calls;
         ed.MakeFromApp("game.exe", GamePath);
         Check(Saved(host, id) is { Label: "game", Icon: PanelLimits.ExeIcon, Action: OpenAction { Kind: "app", Target: GamePath, FocusIfRunning: true, Args.Count: 0 } }
-            && ed.OpenAppsPanel.Visibility != Visibility.Visible && ed.FocusCheck.IsChecked == true && exeItem.IsEnabled,
+            && ed.OpenAppsPanel.Visibility != Visibility.Visible && ed.FocusCheck.IsChecked == true && exeItem.CanUse,
             "選ぶと 開く・app・場所・ラベル(新しいボタンの名前は空と同じ扱い)・記号 exe・前へ出す を入れて保存");
         var cell = ed.CellGrid.Items.Cast<PanelCell>().Single(c => c.Id == id);
-        Check(cell.Art is not null && cell.Glyph is null && fakes.Icons.Calls > iconCalls, "盤のボタンにアプリのアイコンの絵(偽の口の PNG)");
+        Check(cell.Look is { Art: not null, Symbol: null } && fakes.Icons.Calls > iconCalls, "盤のボタンにアプリのアイコンの絵(偽の口の PNG)");
         ed.Apply(d => d with { Label = "ゲーム" });
         ed.MakeFromApp("discord.exe", DiscordPath);
         Check(Saved(host, id) is { Label: "ゲーム", Action: OpenAction { Target: DiscordPath } }, "ラベルがあれば変えない");
@@ -98,8 +98,11 @@ internal static partial class Program
         Await(ed.TrySelectedAsync());
         Check(fakes.Focus.Calls == focuses + 2 && fakes.Opener.Opens == opens + 1, "前へ出せなければ起動する");
 
+        // 自動で付いた記号 exe は、種類を変えると新しい動作の記号に替わる(2026-12-23)。手で exe を選べない事と、exe のままでは保存しない事は、上の 2. で見た
         ed.SetKind("media");
-        Check(Saved(host, id)!.Action is OpenAction && ed.IconError.Text == Strings.Get("Err_exe_icon"), "記号が exe のまま種類を変えると保存せず、記号の下に文");
+        Check(Saved(host, id) is { Icon: "play", Action: MediaAction } && ed.IconError.Visibility != Visibility.Visible && !exeItem.CanUse, $"記号が exe のボタンの種類を変えると、新しい動作の記号で保存する: {Saved(host, id)!.Icon}");
+        ed.Undo();
+        Check(Saved(host, id) is { Icon: PanelLimits.ExeIcon, Action: OpenAction { Target: DiscordPath } }, "元に戻すと、アプリとそのアイコンに戻る");
         ed.SelectButton(id);
 
         // トグルとマルチの中の「開く」から作っても、記号は変えない(exe はボタンの動作が開く・app の時だけ)
@@ -109,8 +112,10 @@ internal static partial class Program
         ed.SetKind("toggle");
         ed.SetSubKind("open");
         ed.Apply(d => d with { Action = ((ToggleAction)d.Action) with { A = new OpenAction { Kind = "app", Target = DiscordPath } } });
+        var nestedIcon = Saved(host, nestedId)!.Icon;
         ed.MakeFromApp("game.exe", GamePath);
-        Check(Saved(host, nestedId) is { Icon: null, Action: ToggleAction { A: OpenAction { Target: GamePath, FocusIfRunning: true } } }, "トグルの側の「開く」から作ると、記号は変えない");
+        Check(Saved(host, nestedId) is { Action: ToggleAction { A: OpenAction { Target: GamePath, FocusIfRunning: true } } } nested && nested.Icon == nestedIcon && nestedIcon != PanelLimits.ExeIcon,
+            "トグルの側の「開く」から作ると、記号は変えない");
 
         // ----- 4. 状態で決まるトグルの「試す」 -----
         ed.SelectButton(null);
@@ -294,7 +299,7 @@ internal static partial class Program
         Shot(stage, W, null, P("main-nowplaying-full"));
         Shot(stage, NarrowW, null, P("main-nowplaying-narrow-full"));
 
-        // ダッシュボード: タイルの種類 media(タイルの行と、足す欄の種類)
+        // ダッシュボード: タイルの種類 media(下絵と、選んだ時の欄)
         Await(host.ApplySettingsAsync(host.Settings with
         {
             Dashboard = new Dashboard { Pages = [new DashPageDef { Id = "dash-hl", Name = "PC", Tiles = [new DashTileDef { Id = "t-media", Kind = "media", Title = DashboardView.KindName("media") }] }] },
@@ -302,7 +307,7 @@ internal static partial class Program
         view.ShowSection(MainView.DashboardSection);
         view.Refresh();
         view.DashboardPage.Refresh(force: true);
-        view.DashboardPage.SelectKind("media");
+        view.DashboardPage.SelectTile("t-media");
         Shot(stage, W, 800, P("dash-media-kind"));
 
         Await(host.ApplySettingsAsync(keep with { Panic = false }));

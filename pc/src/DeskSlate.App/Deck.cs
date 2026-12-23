@@ -1,6 +1,7 @@
 // 操作卓の見た目の小物: 記号の字形の一覧(Segoe Fluent Icons と Segoe MDL2 Assets の両方にある符号位置だけ。絵文字は使わない)と、短い動き。
 // 動きは 120〜220 ms、意味のある所だけ(状態の灯が変わった・出てきた)。Windows の「アニメーションを表示する」が切れていれば動かさない。
 // 確かめ(Smoke の --shots)は Motion.Off を立て、動きの途中を写さない。
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -47,6 +48,7 @@ internal static class Glyphs
     public const string Next = "";
 
     public const string Undo = "";
+    public const string Redo = "";
 
     public const string Hide ="";
     public const string Mute = "";
@@ -59,7 +61,19 @@ internal static class Glyphs
     public const string Up = "";
     public const string Down = "";
 
+    // パネルの下絵の操作: 写す・切る・貼る
+    public const string Copy = "\uE8C8";
+    public const string Cut = "\uE8C6";
+    public const string Paste = "\uE77F";
+
+    // ミキサーの卓: 先頭に固定・固定を外す・ほかの操作・システム音
+    public const string Pin = "\uE718";
+    public const string Unpin = "\uE77A";
+    public const string More = "\uE712";
+    public const string Bell = "\uEA8F";
+
     // 動作の種類の追加(文字・トグル・マルチ・ページ・音量とマイク・DeskSlate・電源)
+    public const string Picture = "\uEB9F"; // 自分の画像を選ぶ
     public const string Text = "";
     public const string Toggle = "";
     public const string Layers = "";
@@ -67,17 +81,31 @@ internal static class Glyphs
     public const string Volume = "";
     public const string Power = "";
 
-    /// <summary>ボタンの記号 25 個(PanelLimits.Icons と同じ名前)の字形。</summary>
+    /// <summary>動作の一覧と、ミキサー・操作の記録の行の頭に使う字形(ボタンに出る絵は SymbolOf)。</summary>
     public static readonly IReadOnlyDictionary<string, string> PanelIcons = new Dictionary<string, string>
     {
-        ["play"] = "", ["pause"] = "", ["next"] = "", ["prev"] = "", ["volumeUp"] = "", ["volumeDown"] = "",
-        ["mute"] = "", ["mic"] = "", ["folder"] = "", ["file"] = "", ["web"] = "", ["terminal"] = "",
-        ["code"] = "", ["keyboard"] = "", ["camera"] = "", ["star"] = "", ["home"] = "", ["power"] = "",
-        ["micOff"] = "", ["lock"] = "", ["sleep"] = "", ["pages"] = Page, ["text"] = Text, ["toggle"] = Toggle, ["layers"] = Layers,
+        ["play"] = "\uE768", ["next"] = "\uE893", ["prev"] = "\uE892", ["volumeUp"] = "\uE995", ["volumeDown"] = "\uE993", ["mic"] = "\uE720",
+        ["micOff"] = "\uEC54", ["folder"] = "\uE8B7", ["file"] = "\uE8A5", ["web"] = "\uE774", ["lock"] = "\uE72E", ["sleep"] = "\uE708",
     };
 
-    /// <summary>記号の名前から字形。無し・知らない名前は null(記号なしで出す)。</summary>
-    public static string? IconOf(string? name) => name is not null && PanelIcons.TryGetValue(name, out var g) ? g : null;
+    /// <summary>ボタンの記号 48 個の線(24×24 の升)。端末の Glyphs.kt から書き出した docs/test-vectors/key-icons.json をそのまま描く(同じかは、端末の試験が見る)。</summary>
+    internal static readonly Lazy<IReadOnlyDictionary<string, Geometry>> Symbols = new(() =>
+    {
+        using var file = typeof(Glyphs).Assembly.GetManifestResourceStream("key-icons.json")!;
+        using var json = JsonDocument.Parse(file);
+        return json.RootElement.GetProperty("icons").EnumerateObject().ToDictionary(p => p.Name, p => Shape(p.Value.GetString()!));
+    });
+
+    /// <summary>記号の名前から、端末と同じ絵。無し・知らない名前は null(記号なしで出す)。</summary>
+    public static Geometry? SymbolOf(string? name) => name is not null && Symbols.Value.TryGetValue(name, out var g) ? g : null;
+
+    /// <summary>線の書き方(M・L・Q・C・A・Z)から、凍らせた形。</summary>
+    internal static Geometry Shape(string path)
+    {
+        var shape = Geometry.Parse(path);
+        shape.Freeze();
+        return shape;
+    }
 
     /// <summary>動作の種類の字形(グリッドのボタンの隅の小さな印と、種類の選び)。</summary>
     public static string KindOf(ButtonAction action) => action switch
@@ -92,10 +120,11 @@ internal static class Glyphs
         AudioAction => Volume,
         AppAction => Panel,
         PowerAction => Power,
-        _ => Media,
+        MediaAction => Media,
+        _ => Warning, // 読めない動作
     };
 
-    /// <summary>確かめ用: 画面で使う字形の全部(名前と字形)。ボタンの記号は i: を付けて足す。</summary>
+    /// <summary>確かめ用: 画面で使う字形の全部(名前と字形)。名前で引く字形は i: を付けて足す。</summary>
     internal static IEnumerable<(string Name, string Glyph)> All() =>
         typeof(Glyphs).GetFields().Where(f => f.IsLiteral).Select(f => (f.Name, (string)f.GetRawConstantValue()!))
             .Concat(PanelIcons.Select(p => ("i:" + p.Key, p.Value)));

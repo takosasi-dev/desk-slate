@@ -109,7 +109,7 @@ class MixerPresetTest {
     fun refusalTexts() {
         assertEquals(R.string.mixer_preset_not_found, MixerPresets.refusalText("not_found").id)
         assertEquals(R.string.mixer_preset_write_failed, MixerPresets.refusalText("write_failed").id)
-        assertEquals(R.string.result_stopped, MixerPresets.refusalText("disabled").id)
+        assertEquals(R.string.result_disabled, MixerPresets.refusalText("disabled").id)
         assertEquals(R.string.result_stopped, MixerPresets.refusalText("panic").id)
         assertEquals(R.string.result_failed, MixerPresets.refusalText("something_new").id)
     }

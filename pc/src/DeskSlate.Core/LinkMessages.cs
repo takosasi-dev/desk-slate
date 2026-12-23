@@ -1,7 +1,7 @@
 // 接続・ペアリングのメッセージ(0x01〜0x06、0x30、0x31、0x3F、0x40)の中身の型と変換。TabSpan の仕様書 §9.3 と同じ形。
 // TabSpan の実装(Messages.cs)から写した(仕様書 D-2・§8.9)。違いは Hello だけ: decoder を除き、app を足した(DeskSlate の仕様書 §9.3)。
 // JSON はキーが camelCase、null の項目は書かない。null 許容でない項目が無い・null・型違いは FormatException(Link はこの例外で接続を閉じる)。
-// 決定(2026-11-25): HelloAck の touchEnabled は TabSpan と同じ形のまま残し、DeskSlate はいつも false を送る。
+// 決定(2026-11-25): HelloAck の touchEnabled は TabSpan と同じ形のまま残し、DeskSlate はいつも false を送る。port は 2026-12-23 に足した(通した時だけ。無い PC もある)。
 using System.Buffers.Binary;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -12,7 +12,9 @@ namespace DeskSlate.Core;
 /// <summary>App は null 許容にしてある。無い・"deskslate" でない Hello には、Link が HelloAck(reason=version) を返す。</summary>
 public sealed record HelloMsg(int ProtocolVersion, string? App, string DeviceId, string? Token, string DeviceName, string AppVersion, ScreenInfo Screen);
 public sealed record ScreenInfo(int WidthPx, int HeightPx, int DensityDpi);
-public sealed record HelloAckMsg(bool Ok, string? Reason, string PcInstanceId, string PcName, string AppVersion, bool TouchEnabled);
+
+/// <param name="Port">待ち受けの番号(通した時だけ)。USB の口の番号はいつも同じなので、端末はここで知り、無線でつなぐ時に使う。</param>
+public sealed record HelloAckMsg(bool Ok, string? Reason, string PcInstanceId, string PcName, string AppVersion, bool TouchEnabled, int? Port = null);
 public sealed record PairRequestMsg(int ProtocolVersion, string DeviceId, string DeviceName, string ClientNonce); // Base64
 public sealed record PairChallengeMsg(string PcInstanceId, string PcName, string ServerNonce);
 public sealed record PairAcceptMsg(string Token);

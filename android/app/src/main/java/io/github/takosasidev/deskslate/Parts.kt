@@ -1,10 +1,13 @@
-// 画面どうしで使い回す部品: 状態の灯(小さな丸のランプ)、見出しの行、入れ物のカード、スイッチの行、厚みのあるボタン(操作卓の鍵)。
+// 画面どうしで使い回す部品: 状態の灯(小さな丸のランプ)、見出しの行、入れ物のカード、スイッチ、厚みのあるボタン(操作卓の鍵)、フェーダーの入力、指に付いてくるページ。
 // 押せる物は高さ 48dp 以上(行は 64dp)、間は 8dp の倍数でそろえる。動くのは押した手応えと状態の切り替わり(120〜220 ms)と、
 // 「途中」の灯の明滅だけ(明滅の値は描く時に読み、描き直しだけにして組み直しを起こさない)。
 package io.github.takosasidev.deskslate
 
+import android.os.SystemClock
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -13,12 +16,16 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -28,12 +35,20 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
@@ -44,11 +59,15 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -58,23 +77,69 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+
+/** 端末の単調な時計(uptime の ms)。[running] の間だけ [periodMs] ごとに読み直し、[keys] が変わった時はすぐ読み直す。 */
+@Composable
+fun rememberUptime(periodMs: Long, running: Boolean, vararg keys: Any?): Long {
+    var now by remember { mutableLongStateOf(SystemClock.uptimeMillis()) }
+    LaunchedEffect(periodMs, running, *keys) {
+        now = SystemClock.uptimeMillis()
+        while (running) {
+            delay(periodMs)
+            now = SystemClock.uptimeMillis()
+        }
+    }
+    return now
+}
+
+/** dp で決めた字の大きさ。升の大きさから決めた字だけに使う(端末の文字の大きさの設定で、升からはみ出さないように)。 */
+@Composable
+fun dpSp(dp: Float): TextUnit = with(LocalDensity.current) { dp.dp.toSp() }
+
+/** キーボードが出ているか。 */
+@Composable
+fun rememberTyping(): Boolean {
+    val ime = WindowInsets.ime
+    val density = LocalDensity.current
+    val open by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
+    return open
+}
+
+/**
+ * 端末の帯と切り欠きを避ける余白。帯を隠している([full])間は切り欠きだけにする(Android 10 までは、隠していても帯の高さが返ってくる)。
+ * その Android でも、キーボードが出ている間は帯も出るので、よける。
+ */
+@Composable
+fun Modifier.screenPadding(full: Boolean): Modifier =
+    windowInsetsPadding(if (full && !rememberTyping()) WindowInsets.displayCutout else WindowInsets.systemBars.union(WindowInsets.displayCutout))
 
 /** 押せる物の高さ(主のボタン。厚みの分を含む)。 */
 val BUTTON_HEIGHT = 56.dp
@@ -88,8 +153,7 @@ enum class Tone { IDLE, BUSY, OK, PROBLEM }
 /** 「途中」の文(これ以外の文はすべて、問題か断りの理由)。 */
 private val BUSY_TEXTS = setOf(
     R.string.status_connecting, R.string.status_route_usb, R.string.status_route_last,
-    R.string.status_route_manual, R.string.status_route_search, R.string.status_reconnecting,
-    R.string.pair_searching,
+    R.string.status_route_manual, R.string.status_route_search, R.string.pair_searching,
 )
 
 /** 状態は Connector の UiState をそのまま読む(busy でも断りの文を出したままつなぎ直すことがあるので、文で決める)。 */
@@ -274,23 +338,149 @@ fun SettingSwitch(
             supporting?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Palette.TextMuted) }
         }
         Spacer(Modifier.width(16.dp))
-        Switch(
-            checked = checked,
-            onCheckedChange = null, // 行の toggleable が受ける
-            enabled = enabled,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Palette.OnAccent,
-                checkedTrackColor = Palette.Accent,
-                uncheckedThumbColor = Palette.TextMuted,
-                uncheckedTrackColor = Palette.SurfaceAlt,
-                uncheckedBorderColor = Palette.Border,
-            ),
+        DeskSwitch(checked, enabled)
+    }
+}
+
+/** スイッチの見た目だけ(押すのは行の toggleable が受ける)。 */
+@Composable
+fun DeskSwitch(checked: Boolean, enabled: Boolean = true) {
+    Switch(
+        checked = checked, onCheckedChange = null, enabled = enabled,
+        colors = SwitchDefaults.colors(
+            checkedThumbColor = Palette.OnAccent, checkedTrackColor = Palette.Accent,
+            uncheckedThumbColor = Palette.TextMuted, uncheckedTrackColor = Palette.SurfaceAlt, uncheckedBorderColor = Palette.Border,
+        ),
+    )
+}
+
+/** 中身が無い時の文。[busy] は待っている間の灯、[glyph] は記号の印(どちらか)。 */
+@Composable
+fun EmptyState(text: String, modifier: Modifier = Modifier, glyph: ImageVector? = null, busy: Boolean = false) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)) {
+        if (busy) StateDot(Tone.BUSY, size = 20.dp)
+        glyph?.let { GlyphBadge(it, Palette.TextMuted) }
+        Text(
+            text, style = MaterialTheme.typography.bodyLarge, color = Palette.TextMuted, textAlign = TextAlign.Center,
+            modifier = Modifier.widthIn(max = 560.dp).padding(horizontal = 24.dp),
         )
     }
 }
 
-/** 鍵の色: 面・上の縁・側面・文字・枠(無ければ null)。 */
-private class KeyColors(val face: Color, val edge: Color, val side: Color, val ink: Color, val rim: Color?)
+/**
+ * 指に付いて動くページの位置。[index] は出すべきページ(PC からの切り替えと札で変わる)、[ids] はページの ID の並び。
+ * 指で動かして止まった所が [index] と違えば [onSettled] に知らせる(指の途中で PC が替えても、止まった所にそろう)。
+ */
+@Composable
+fun rememberPages(ids: List<String>, index: Int, onSettled: (String) -> Unit): PagerState {
+    val latest by rememberUpdatedState(ids)
+    val want by rememberUpdatedState(index)
+    val settled by rememberUpdatedState(onSettled)
+    // 覚えておかない(rememberPagerState は前の位置に戻る): いつも今のページから始める
+    val pager = remember { PagerState(index) { latest.size } }
+    LaunchedEffect(pager) {
+        snapshotFlow { pager.isScrollInProgress }.collect { moving ->
+            if (!moving && pager.currentPage != want) latest.getOrNull(pager.currentPage)?.let(settled)
+        }
+    }
+    LaunchedEffect(index, ids.size) { if (pager.currentPage != index) pager.animateScrollToPage(index) }
+    return pager
+}
+
+/** PC から値が変わった時に、フェーダーの塗りとつまみが滑る時間(ミリ秒)。 */
+private const val SLIDE_MS = 450
+
+/** フェーダーの描く位置。PC からの変更はなめらかに動かし、指で動かしている間はそのまま追う。[number] は見せる数字。 */
+class FaderPos(value: Int) {
+    val shown = Animatable(value.toFloat())
+    var dragging by mutableStateOf(false)
+    val number by derivedStateOf { shown.value.roundToInt() }
+}
+
+@Composable
+fun rememberFaderPos(value: Int): FaderPos {
+    val pos = remember { FaderPos(value) }
+    LaunchedEffect(value, pos.dragging) {
+        if (pos.dragging) pos.shown.snapTo(value.toFloat()) else pos.shown.animateTo(value.toFloat(), tween(SLIDE_MS, easing = FastOutSlowInEasing))
+    }
+    return pos
+}
+
+/**
+ * フェーダーの面。なぞった分だけ値が動き(溝の長さ = 100。触れただけでは跳ばない)、離したら [onRelease]。[vertical] でない時は左右になぞる。
+ * [knob] はつまみの長さ。描くのは [draw](今の位置 0〜100 をもらう。動いている間は描き直しだけ)。読み上げでは 0〜100 の進み具合として扱える。
+ */
+@Composable
+fun FaderArea(
+    name: String, value: Int, pos: FaderPos, enabled: Boolean, vertical: Boolean, knob: Dp,
+    onMove: (Int) -> Unit, onRelease: () -> Unit, modifier: Modifier, draw: DrawScope.(Float) -> Unit,
+) {
+    val current by rememberUpdatedState(value)
+    val move by rememberUpdatedState(onMove)
+    val release by rememberUpdatedState(onRelease)
+    Canvas(
+        modifier
+            .semantics {
+                contentDescription = name
+                progressBarRangeInfo = ProgressBarRangeInfo(value.toFloat(), 0f..100f)
+                if (enabled) {
+                    setProgress { v ->
+                        move(v.roundToInt().coerceIn(0, 100))
+                        release()
+                        true
+                    }
+                }
+            }
+            .pointerInput(enabled, vertical) {
+                if (!enabled) return@pointerInput
+                var start = 0
+                var last = 0
+                var total = 0f
+                fun begin() {
+                    start = current
+                    last = current
+                    total = 0f
+                    pos.dragging = true
+                }
+                fun end() {
+                    pos.dragging = false
+                    release()
+                }
+                fun drag(change: PointerInputChange, up: Float) {
+                    change.consume()
+                    total += up
+                    val track = maxOf(1f, (if (vertical) size.height else size.width) - knob.toPx())
+                    val v = (start + total / track * 100f).roundToInt().coerceIn(0, 100)
+                    if (v != last) {
+                        last = v
+                        move(v)
+                    }
+                }
+                // 作り直される時(非常停止・行が消える・タブが替わる)は終わりの知らせが来ないので、finally でも離す(二重でも何もしない)
+                try {
+                    if (vertical) {
+                        detectVerticalDragGestures({ begin() }, ::end, ::end) { c, dy -> drag(c, -dy) }
+                    } else {
+                        detectHorizontalDragGestures({ begin() }, ::end, ::end) { c, dx -> drag(c, dx) }
+                    }
+                } finally {
+                    end()
+                }
+            },
+    ) { draw(pos.shown.value) }
+}
+
+/** フェーダーのつまみ(鍵と同じ作り: 下に影、上の縁が明るい面)。 */
+fun DrawScope.knob(topLeft: Offset, size: Size) {
+    val k = CornerRadius(6.dp.toPx())
+    drawRoundRect(Palette.KeyShade, topLeft + Offset(0f, 3.dp.toPx()), size, k)
+    drawRoundRect(Palette.KeyEdge, topLeft, size, k)
+    val e = 1.5.dp.toPx()
+    drawRoundRect(Palette.SurfaceAlt, topLeft + Offset(0f, e), Size(size.width, size.height - e), k)
+}
+
+/** 鍵の色: 面・上の縁・側面・文字・枠(無ければ null)と、枠の太さ。 */
+private class KeyColors(val face: Color, val edge: Color, val side: Color, val ink: Color, val rim: Color?, val rimWidth: Dp = 1.dp)
 
 /**
  * 操作卓の鍵のようなボタン。面の下に側面(厚み [KEY_DEPTH])が見え、上の縁が明るい。押している間は面が沈んで側面が隠れる(90ms)。
@@ -311,8 +501,9 @@ private fun DeckKey(label: String, colors: KeyColors, modifier: Modifier, icon: 
 
 /**
  * 鍵の形(面・側面・上の縁と、押すと沈む動き)に [content] を載せる。[enabled] が偽なら押せず、沈まない。
- * [padding] は面の左右の余白。
+ * [padding] は面の左右の余白。[onLongClick] があれば、長く押した時(端末の「長押しと判断する時間」)に、離すのを待たずに 1 回呼ぶ([onClick] は呼ばない)。
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun KeyCap(
     colors: KeyColors,
@@ -320,15 +511,20 @@ private fun KeyCap(
     enabled: Boolean = true,
     padding: Dp = 24.dp,
     onClick: () -> Unit,
+    longLabel: String? = null,
+    onLongClick: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    KeyBody(
-        colors, pressed && enabled, modifier,
-        Modifier.clickable(interactionSource = source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick),
-        padding, content,
-    )
+    val press = if (onLongClick == null) {
+        Modifier.clickable(interactionSource = source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
+    } else {
+        Modifier.combinedClickable(
+            interactionSource = source, indication = null, enabled = enabled, role = Role.Button, onLongClickLabel = longLabel, onLongClick = onLongClick, onClick = onClick,
+        )
+    }
+    KeyBody(colors, pressed && enabled, modifier, press, padding, content)
 }
 
 /** 鍵の見た目だけ([sunk] の間は面が沈む)。押す仕組みは [input] で渡す。 */
@@ -357,7 +553,10 @@ private fun KeyBody(colors: KeyColors, sunk: Boolean, modifier: Modifier, input:
                     // 上の縁(光の当たる側)を残して面を塗る
                     drawRoundRect(colors.edge, cornerRadius = k)
                     drawRoundRect(colors.face, Offset(0f, e), Size(size.width, size.height - e), k)
-                    colors.rim?.let { drawRoundRect(it, cornerRadius = k, style = Stroke(1.dp.toPx())) }
+                    colors.rim?.let {
+                        val w = colors.rimWidth.toPx()
+                        drawRoundRect(it, Offset(w / 2, w / 2), Size(size.width - w, size.height - w), CornerRadius(radius.toPx() - w / 2), Stroke(w))
+                    }
                     // 押している間は面を少し暗くする
                     if (sink > 0f) drawRoundRect(Palette.KeyShade.copy(alpha = 0.18f * sink), cornerRadius = k)
                 }
@@ -369,18 +568,21 @@ private fun KeyBody(colors: KeyColors, sunk: Boolean, modifier: Modifier, input:
 
 /**
  * パネルのボタンの鍵: 面に [color] をうっすら混ぜ、上の縁と枠をその色にする(色つきの二番目のボタンと同じ作り)。
- * 中身(記号とラベル)は呼ぶ側が置く。
+ * [lit] は点いている間: 面の色を濃く、枠を太くする(鍵と一緒に沈む)。中身(記号とラベル)は呼ぶ側が置く。[onLongClick] は長く押した時の別の動作(無ければ null)。
  */
 @Composable
-fun TintedKey(color: Color, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit, content: @Composable () -> Unit) {
-    KeyCap(tinted(color), modifier, enabled, padding = 8.dp, onClick = onClick, content = content)
+fun TintedKey(
+    color: Color, modifier: Modifier = Modifier, lit: Boolean = false, enabled: Boolean = true, onClick: () -> Unit,
+    longLabel: String? = null, onLongClick: (() -> Unit)? = null, content: @Composable () -> Unit,
+) {
+    KeyCap(tinted(color, lit), modifier, enabled, padding = 8.dp, onClick = onClick, longLabel = longLabel, onLongClick = onLongClick, content = content)
 }
 
-/** 記号だけの四角い鍵(ページの「<」「>」)。押せないときは薄くする。 */
+/** 記号だけの四角い鍵(再生の操作・閉じる・消音)。[color] があれば色つき。押せないときは薄くする。 */
 @Composable
-fun GlyphKey(glyph: ImageVector, contentDescription: String, enabled: Boolean, onClick: () -> Unit) {
-    val colors = KeyColors(Palette.SurfaceAlt, Palette.KeyEdge, Palette.KeyShade, Palette.Text, Palette.TextMuted.copy(alpha = 0.35f))
-    KeyCap(colors, Modifier.size(width = 64.dp, height = BUTTON_HEIGHT).alpha(if (enabled) 1f else 0.35f), enabled, padding = 0.dp, onClick = onClick) {
+fun GlyphKey(glyph: ImageVector, contentDescription: String, enabled: Boolean, color: Color? = null, onClick: () -> Unit) {
+    val colors = if (color == null) darkKey() else tinted(color)
+    KeyCap(colors, Modifier.size(BUTTON_HEIGHT).alpha(if (enabled) 1f else 0.35f), enabled, padding = 0.dp, onClick = onClick) {
         Icon(glyph, contentDescription = contentDescription, tint = colors.ink, modifier = Modifier.size(24.dp))
     }
 }
@@ -439,6 +641,7 @@ fun TintedHoldKey(
     sunk: Boolean,
     stateDescription: String,
     modifier: Modifier = Modifier,
+    lit: Boolean = false,
     enabled: Boolean = true,
     onDown: () -> Unit,
     onUp: () -> Unit,
@@ -462,13 +665,15 @@ fun TintedHoldKey(
             }
         }
     }
-    KeyBody(tinted(color), sunk && enabled, modifier, input, 8.dp, content)
+    KeyBody(tinted(color, lit), sunk && enabled, modifier, input, 8.dp, content)
 }
 
 private fun darkKey() = KeyColors(Palette.SurfaceAlt, Palette.KeyEdge, Palette.KeyShade, Palette.Text, Palette.TextMuted.copy(alpha = 0.35f))
 
-private fun tinted(color: Color) =
-    KeyColors(color.copy(alpha = 0.14f).compositeOn(Palette.SurfaceAlt), color.copy(alpha = 0.5f), Palette.KeyShade, color, color.copy(alpha = 0.55f))
+private fun tinted(color: Color, lit: Boolean = false) = KeyColors(
+    color.copy(alpha = if (lit) 0.36f else 0.14f).compositeOn(Palette.SurfaceAlt), color.copy(alpha = if (lit) 0.9f else 0.5f), Palette.KeyShade, color,
+    if (lit) color else color.copy(alpha = 0.55f), if (lit) 3.dp else 1.dp,
+)
 
 /** 主のボタン(Accent の鍵)。押せない([enabled] が偽)ときは薄くする。 */
 @Composable
@@ -481,13 +686,7 @@ fun PrimaryButton(label: String, modifier: Modifier = Modifier, icon: ImageVecto
 fun SecondaryButton(
     label: String, modifier: Modifier = Modifier, color: Color? = null, icon: ImageVector? = null, enabled: Boolean = true, onClick: () -> Unit,
 ) {
-    val colors = if (color == null) {
-        KeyColors(Palette.SurfaceAlt, Palette.KeyEdge, Palette.KeyShade, Palette.Text, Palette.TextMuted.copy(alpha = 0.35f))
-    } else {
-        // 色つきは面にうっすら色を混ぜる
-        tinted(color)
-    }
-    DeckKey(label, colors, modifier, icon, enabled, onClick)
+    DeckKey(label, if (color == null) darkKey() else tinted(color), modifier, icon, enabled, onClick)
 }
 
 /** 半透明の色を不透明な地に重ねた色(鍵の面を 1 回で塗るため)。 */

@@ -1,4 +1,5 @@
-// 再生中の曲(目玉の 4 機能 §2)の本物: Windows.Media.Control の今のセッション(GlobalSystemMediaTransportControlsSessionManager)を読むだけ。操作はしない(操作はメディアキー)。
+// 再生中の曲(目玉の 4 機能 §2)の本物: Windows.Media.Control の今のセッション(GlobalSystemMediaTransportControlsSessionManager)を読む。
+// 操作はふだんメディアキーで送り、ここの ControlAsync は、位置を移す時と、入力を送らないアプリが前面の時だけ使う(キーを送らず、再生中のアプリへ直に頼む)。
 // Current は覚えた値をすぐ返し、古ければ(0.9 秒)裏で読み直しを 1 本だけ始める(呼んだスレッド・UI のスレッドを塞がない)。例外は握って null。
 // ジャケットの絵は曲が変わった時だけ読み、長辺 256 以下・64 KiB 以下の JPEG に縮める(ArtShrinker)。題・歌手はログに出さない(このクラスはログを持たない)。
 using System.Drawing;
@@ -15,6 +16,7 @@ public sealed class WindowsNowPlaying : INowPlaying
 {
     private const long FreshMs = 900;
     private const int MaxText = 200;
+    private const long MaxPositionMs = 7L * 24 * 3600 * 1000;
     private const int MaxThumbnailBytes = 16 * 1024 * 1024;
 
     private readonly Lock _lock = new();
@@ -41,6 +43,45 @@ public sealed class WindowsNowPlaying : INowPlaying
         }
     }
 
+    public async Task<bool> ControlAsync(string command, long positionMs)
+    {
+        try
+        {
+            _manager ??= await GlobalSystemMediaTransportControlsSessionManager.RequestAsync().AsTask().ConfigureAwait(false);
+            if (_manager.GetCurrentSession() is not { } session || session.GetPlaybackInfo()?.Controls is not { } can)
+            {
+                return false;
+            }
+
+            var ask = command switch
+            {
+                "playPause" when can.IsPlayPauseToggleEnabled => session.TryTogglePlayPauseAsync(),
+                "next" when can.IsNextEnabled => session.TrySkipNextAsync(),
+                "prev" when can.IsPreviousEnabled => session.TrySkipPreviousAsync(),
+                "seek" when can.IsPlaybackPositionEnabled && session.GetTimelineProperties() is { } t =>
+                    session.TryChangePlaybackPositionAsync(t.StartTime.Ticks + (Math.Min(positionMs, MaxPositionMs) * TimeSpan.TicksPerMillisecond)),
+                _ => null,
+            };
+            return ask is not null && await ask.AsTask().WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            return true; // 頼みは届いている。返事の遅いアプリ
+        }
+        catch (Exception e) when (Unreadable(e))
+        {
+            return false;
+        }
+        finally
+        {
+            Volatile.Write(ref _readAt, long.MinValue / 2); // 次の見回りですぐ読み直す
+        }
+    }
+
+    // 再生のアプリが途中で閉じた・読めないセッション
+    private static bool Unreadable(Exception e) => e is COMException or InvalidOperationException or UnauthorizedAccessException or ObjectDisposedException
+        or ArgumentException or IOException or NotSupportedException;
+
     private async Task RefreshAsync()
     {
         NowPlayingInfo? info = null;
@@ -48,10 +89,9 @@ public sealed class WindowsNowPlaying : INowPlaying
         {
             info = await ReadAsync().ConfigureAwait(false);
         }
-        catch (Exception e) when (e is COMException or InvalidOperationException or UnauthorizedAccessException or ObjectDisposedException
-            or ArgumentException or IOException or NotSupportedException)
+        catch (Exception e) when (Unreadable(e))
         {
-            // 再生のアプリが途中で閉じた・読めないセッション。無い物として扱う
+            // 無い物として扱う
         }
         finally
         {
@@ -81,7 +121,8 @@ public sealed class WindowsNowPlaying : INowPlaying
         }
 
         var artist = Cut(props?.Artist);
-        var playing = session.GetPlaybackInfo()?.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+        var state = session.GetPlaybackInfo();
+        var playing = state?.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
         var (position, duration) = Timeline(session.GetTimelineProperties(), playing);
 
         // 絵は曲(題・歌手・アルバム)が変わった時だけ読む。絵がまだ無い間は覚えない(後から付くアプリがある)
@@ -103,7 +144,7 @@ public sealed class WindowsNowPlaying : INowPlaying
             }
         }
 
-        return new NowPlayingInfo(title, artist, playing, position, duration, _art);
+        return new NowPlayingInfo(title, artist, playing, position, duration, _art, duration is not null && state?.Controls?.IsPlaybackPositionEnabled == true);
     }
 
     /// <summary>位置と長さ(ミリ秒)。長さの分からないセッションはどちらも null。再生中は最後に更新された時からの進みを足す。</summary>

@@ -2,9 +2,9 @@
 
 [日本語](setup.ja.md) | English
 
-DeskSlate is a work in progress. The features that actually act on the PC (key and mouse injection, volume, scripts, temperature readings, live earthquake data) have not been checked on real hardware yet. Read [security.en.md](security.en.md) before using it.
+DeskSlate is a work in progress. The features that actually act on the PC (key and mouse injection, volume, scripts) have not been checked on real hardware in this version yet. Temperature readings and live earthquake data have never been checked on real hardware (details in the [README](../README.en.md#status)). Read [security.en.md](security.en.md) before using it.
 
-The PC app shows Japanese or English depending on the Windows display language (you can choose in Settings). Some texts that the PC generates for the tablet (earthquake tiles, monitor alerts) are Japanese only.
+The PC app shows Japanese or English depending on the Windows display language (you can choose in Settings). The earthquake texts on the tablet are Japanese only.
 
 ## Contents
 
@@ -17,13 +17,14 @@ The PC app shows Japanese or English depending on the Windows display language (
 7. [Connecting over the LAN](#7-connecting-over-the-lan)
 8. [Start with Windows](#8-start-with-windows)
 9. [Building the panel](#9-building-the-panel)
-10. [Scanning and photos](#10-scanning-and-photos)
-11. [Dashboard and monitors](#11-dashboard-and-monitors)
-12. [Temperatures and fans (SensorHost and PawnIO)](#12-temperatures-and-fans-sensorhost-and-pawnio)
-13. [Earthquakes](#13-earthquakes)
-14. [Situations to watch for](#14-situations-to-watch-for)
-15. [Where data is kept](#15-where-data-is-kept)
-16. [Removing DeskSlate](#16-removing-deskslate)
+10. [Mixer](#10-mixer)
+11. [Scanning and photos](#11-scanning-and-photos)
+12. [Dashboard and monitors](#12-dashboard-and-monitors)
+13. [Temperatures and fans (SensorHost and PawnIO)](#13-temperatures-and-fans-sensorhost-and-pawnio)
+14. [Earthquakes](#14-earthquakes)
+15. [Situations to watch for](#15-situations-to-watch-for)
+16. [Where data is kept, and backups](#16-where-data-is-kept-and-backups)
+17. [Removing DeskSlate](#17-removing-deskslate)
 
 ## 1. What you need
 
@@ -34,7 +35,7 @@ The PC app shows Japanese or English depending on the Windows display language (
 | USB cable | The first pairing works only over USB |
 | adb | `adb.exe` from Android SDK Platform-Tools. Used to connect over USB |
 
-There are two files to install (built by `tools\publish.ps1`; once a version is released they will be on [Releases](https://github.com/takosasi-dev/desk-slate/releases)).
+There are two files to install. They are on [Releases](https://github.com/takosasi-dev/desk-slate/releases) (to build them yourself, use `tools\publish.ps1`).
 
 | File | Content |
 |---|---|
@@ -43,7 +44,7 @@ There are two files to install (built by `tools\publish.ps1`; once a version is 
 
 ## 2. Install the PC side
 
-1. Right-click the zip and choose "Extract All". It can go under your own folders (for example, under Documents). However, to read temperatures and fans (section 12), it must be in a place only administrators can write to (for example `C:\Program Files\DeskSlate`). Moving it later means redoing "Start with Windows" and the firewall permission, so if you plan to use sensors, put it there from the start.
+1. Right-click the zip and choose "Extract All". It can go under your own folders (for example, under Documents). However, to read temperatures and fans (section 13), it must be in a place only administrators can write to (for example `C:\Program Files\DeskSlate`). Moving it later means redoing "Start with Windows" and the firewall permission, so if you plan to use sensors, put it there from the start.
 2. Start `DeskSlate.App.exe` in the extracted folder. The exe is not signed, so SmartScreen may ask for confirmation.
 3. A window and a tray icon appear. The window's close button hides it to the tray; to quit, choose "Exit" in the tray menu.
 
@@ -53,14 +54,26 @@ Pages in the list on the left of the window:
 
 | Page | Content |
 |---|---|
-| Status | Connection, emergency stop, features shown on the device, paired devices (add and unpair) |
+| Status | Connection (response time, how long it has been connected, and what to do next when it is not), emergency stop, recent actions, features shown on the device, paired devices (add and unpair) |
 | Panel | Pages, buttons and actions; script approval; page switching rules; export and import |
-| Mixer | Pinning rows to the top and hiding apps in the tablet's mixer |
-| Dashboard | Pages and tiles, temperature and fan readings, earthquake display |
-| Monitors | Monitor targets and their recent results |
+| Mixer | The same console as on the tablet (volume, mute, sound levels), sound output, microphone, volume presets, pinning and hiding apps |
+| Dashboard | Pages and tiles, external tiles (values from your own tools), temperature and fan readings, earthquake display |
+| Monitors | Monitor targets, their recent results, and why a target is down |
 | Scan and pad | Barcode delivery, key after the code, photo folder, cursor speed |
 | Safety | Emergency stop and its hotkey, turning key, script and power actions on and off, apps that never receive input, run history |
-| Settings | Port, USB and LAN, start with Windows, language |
+| Settings | USB and LAN, this PC's address, port, start with Windows, language, folders of the settings and logs, version, backups of the settings |
+
+- Switches and choices take effect right away, and text fields when you leave them. The port under Settings, the hotkey under Safety and the monitors change when you press "Save". The language changes the next time DeskSlate starts.
+- The window can be made as small as 720×460; the list on the left then shows symbols only. The size is remembered, and the window opens at that size in the middle of the screen.
+
+### Recent actions
+
+"Recent actions" on the Status page lists the results of operations from the tablet, newest first, up to 50. When a button did nothing, the reason (such as "Off on the PC" or "Not sent to this app") and how to fix it appear here.
+
+- Pointer, scroll and number pad input from the pad is not listed, even when it is refused (there is too much of it).
+- The same operation repeated in a row (a fader, for example) becomes one line with a count.
+- Only the kind of operation, the name of the button or app, and the result are shown. Scanned barcodes, typed text, clipboard contents, photos and song titles never appear.
+- The list is kept in memory only and disappears when DeskSlate exits. "Clear" empties it at any time.
 
 ## 3. adb and USB debugging
 
@@ -77,7 +90,7 @@ DeskSlate looks for `adb.exe` in this order:
 2. Folders in the `PATH` environment variable
 3. winget's default location (`%LOCALAPPDATA%\Microsoft\WinGet\Packages\Google.PlatformTools_*\platform-tools\`)
 
-If it is not found, the bar at the top of the window says "adb was not found". If you extracted the zip yourself, add that folder to `PATH` or write the location of `adb.exe` into `adbPath` in the settings file (see [15. Where data is kept](#15-where-data-is-kept)).
+If it is not found, the bar at the top of the window says "adb was not found". If you extracted the zip yourself, add that folder to `PATH` or write the location of `adb.exe` into `adbPath` in the settings file (see [16. Where data is kept, and backups](#16-where-data-is-kept-and-backups)).
 
 ### Enable USB debugging on the tablet
 
@@ -87,7 +100,7 @@ If it is not found, the bar at the top of the window says "adb was not found". I
 
 Until you allow it, the PC window says: On the device, tap "Allow" on "Allow USB debugging?".
 
-While the tablet is connected by USB, DeskSlate forwards the port to the PC with adb (`adb reverse tcp:47816 tcp:47816`) and opens the tablet app. It removes the forwarding when it exits.
+While the tablet is connected by USB, DeskSlate forwards the port to the PC with adb (`adb reverse tcp:47816 tcp:47816`; if you change "Port" on the PC, only the second number changes) and opens the tablet app. It removes the forwarding when it exits.
 
 ## 4. Install the tablet side
 
@@ -102,6 +115,12 @@ adb install -r DeskSlate-v<version>-android.apk
 - On the tablet: copy the APK to the tablet, open it from a file manager, allow installing from unknown sources, and install it (where that setting lives depends on the Android version).
 
 The APK is a **temporary build signed with a debug key**. Builds signed with the real key later will not install over it; when that happens, uninstall it, install the new one and pair again.
+
+To make the screen run more smoothly, run this once from the PC after installing (optional; run it again after reinstalling the app). Android does this optimization by itself while the tablet is idle, but on a tablet that stays on all the time that moment may never come.
+
+```powershell
+adb shell cmd package compile -m speed -f io.github.takosasidev.deskslate
+```
 
 The app asks for four permissions: internet, network state, camera and vibration. The camera permission is asked the first time you open the Scan tab.
 
@@ -121,16 +140,25 @@ The first pairing must be done over USB. Pairing does not work over the LAN.
 ## 6. Connecting day to day
 
 - When the tablet is connected by USB, the PC opens the tablet app (`autoLaunchAndroidApp` in the settings file; on by default).
-- Tap "Connect" on the tablet. With "Connect automatically on start" turned on in the tablet's Settings, it connects by itself when opened.
-- If the connection drops, the tablet shows "Connection lost. Reconnecting…" and reconnects.
+- With "Connect automatically on start" on in the tablet's Settings (the default), the app connects by itself when opened. When it is off, tap "Connect".
+- If the connection drops, the tablet keeps the last screen, dimmed, and shows "Reconnecting to (PC name)". Buttons cannot be pressed during that time. Once connected, you continue where you left off.
+- While the app is in front, it keeps looking for the PC until it connects (every 2 seconds for the first 5 minutes, then every 10 seconds). It comes back without touching the tablet when the PC wakes from sleep or DeskSlate is restarted. If the tablet's screen may be off at that moment, also turn on "Turn this screen on when the PC wakes the tablet" below.
+- When the tablet has been waiting for the PC for 1 minute without a touch, it turns into a full-screen clock. Touch it to go back to the screen; it also goes back by itself when connected.
+- The tablet app fills the whole screen. The first time, Android shows a full-screen notice once. Press its OK button (nothing else can be pressed until then).
 
 Tablet Settings:
 
 | Item | Content |
 |---|---|
+| Connect automatically on start | On by default |
+| Turn this screen on when the PC wakes the tablet | Off by default. A PC connected by USB opens this app when it wakes up or when DeskSlate starts; this turns the screen on at that moment. A PIN or other secure lock stays locked |
+| Use the whole screen | On by default. Hides the bars of the tablet. Swipe from the edge of the screen to show them for a moment |
+| Dim the screen while it is not touched | "Never" by default; 1, 5 or 15 minutes can be chosen. The first touch only brightens the screen and presses nothing. Alerts from monitors and earthquakes brighten it too |
 | Switch panel pages to match the app in front | On by default. When an app listed in the PC's page switching rules comes to the front, show that page |
 | Switch to the dashboard on alerts | On by default. When a monitor changes state or an Earthquake Early Warning arrives, move to that dashboard page. When off, only mark the tab |
 | Vibrate when a button is pressed | On by default |
+| Show what is playing and the master volume below the panel | On by default ([Now playing](#now-playing)) |
+| Show moving sound levels | On by default. The PC sends the sound level of each app only while the mixer is on the screen |
 | Enter the address manually | Enter the PC's IP address when LAN discovery cannot find it |
 
 ## 7. Connecting over the LAN
@@ -138,61 +166,118 @@ Tablet Settings:
 The LAN listener is closed by default. If you only use USB, you do not need to do anything.
 
 1. Pair over USB first.
-2. On the PC's Settings page, turn on "Also connect over LAN" and save.
-3. If Windows Firewall asks, allow **private networks** only. DeskSlate uses TCP 47816 (connection) and UDP 47816 (the tablet's discovery query). You can change the port with "Port" on the Settings page.
-4. Put the tablet on the same network and tap "Connect". The tablet tries USB → the last address → the manually entered address → LAN discovery, in that order.
+2. On the PC's Settings page, turn on "Also connect over LAN" (it takes effect right away). "Address of this PC" appears below it.
+3. If Windows Firewall asks, allow **private networks** only. DeskSlate uses TCP 47816 (connection) and UDP 47816 (the tablet's discovery query). "Port" on the Settings page changes only the connection port (TCP).
+4. Put the tablet on the same network and tap "Connect". The tablet tries USB → the last address → the manually entered address → LAN discovery, in that order. If it cannot find the PC, enter the address from step 2 in "Enter the address manually" in the tablet's settings.
 
 - The PC answers discovery queries only from paired tablets.
+- After you change "Port", connect once over USB and the tablet remembers the new number (it also does when LAN discovery finds the PC).
 - Traffic is TLS and only paired tablets with the right key can connect. Even so, on school or office networks, check first that you are allowed to use it.
 - Do not use the LAN connection on public Wi-Fi.
 
 ## 8. Start with Windows
 
-Turn on "Start with Windows" on the PC's Settings page and save. DeskSlate then starts in the tray only every time you sign in (it writes the value `DeskSlate` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`). Turning it off removes the value.
+Turn on "Start with Windows" on the PC's Settings page. DeskSlate then starts in the tray only every time you sign in (it writes the value `DeskSlate` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`). Turning it off removes the value.
 
-If you move the folder, start `DeskSlate.App.exe` from the new place, turn this setting off and save, then turn it on and save again (otherwise the old location stays registered).
+If you move the folder, start `DeskSlate.App.exe` from the new place, turn this setting off, then turn it on again (otherwise the old location stays registered).
 
 ## 9. Building the panel
 
 Buttons are edited on the PC only. The tablet cannot edit them.
 
-1. On the Panel page, add a page and press an empty cell to create a button. Choose a label (up to 20 characters), a color, a symbol and an action.
-2. There are eleven kinds of action.
+The Panel page has the list of pages on the left, a board that looks like the tablet in the middle, and the fields of what you selected on the right (in a narrow window the list moves above the board, and in an even narrower one the fields move below it). Changes are saved right away and appear on the tablet at once. There is no Save button.
 
-| Action | Content | Default |
-|---|---|---|
-| Open | Opens an app, file, folder or URL (`http://` or `https://` only) with the Windows default association. Apps can get the arguments you registered | Available |
-| Keys | Sends up to 4 steps, each a set of modifiers (Ctrl, Shift, Alt, Win) and one main key. Ctrl+Alt+Delete and Win+L cannot be registered. With "Hold while pressed" on, the set (only one) is held down for as long as the tablet button is held ("Try" on the PC presses and releases it once) | **Off** |
-| Type text | Types the registered text (up to 1,000 characters, with at most 20 line breaks and tabs in total) into the app in front. Line breaks are sent as Enter and tabs as Tab. The interval is "Typing interval" on the Scan and pad page | **Off** (on with "Use key actions") |
-| Media | Play/pause, next, previous, volume up, volume down, mute | Available |
-| Volume and mic | Toggle mute and raise or lower (by 1 to 25) the master volume or an exe's volume; toggle the microphone (default recording device) mute | Available |
-| Script | Runs a registered and approved `.ps1`, `.bat`, `.cmd` or `.exe` | **Off** |
-| Power | Lock the screen or sleep (not hibernate). There is no shutdown, restart or sign-out | **Off** |
-| Toggle | Runs two actions, A and B, in turn on each press. It moves to the other side only when the action succeeds, and the tablet button shows the current side's look (you can set B's label, color and symbol). A and B cannot be toggles or multi-actions | Depends on the actions inside |
-| Multi-action | Runs the registered actions once each, top to bottom (up to 8, with a 0 to 5,000 ms wait after each step). Cannot be nested. Stops at the first step that is refused or fails | Depends on the actions inside |
-| Go to page | Moves the tablet's panel to another page (even when "Switch panel pages to match the app in front" is off on the tablet) | Available |
-| DeskSlate | Opens a tab on the tablet, or turns on emergency stop (only the PC can resume; this button works even while stopped) | Available |
+### Making pages
 
-3. Key, type-text, script and power actions do nothing until you turn on "Use key actions", "Use script actions" and "Use power actions" on the Safety page (the tablet shows "Stopped"). Actions inside toggles and multi-actions follow the switch for their own kind.
+1. Press "+ Page" and choose "Blank page" or a template ("Discord"). You can have up to 20 pages.
+2. Press a page in the list to see its "Page settings" on the right. Set the name and the number of rows (2 to 6) and columns (2 to 8). You cannot reduce them while a button would fall outside.
+3. Drag pages to reorder them (or press Alt+arrows). Double-click a page or press F2 to rename it in place. To duplicate or delete it, use the page's "…" button or right-click it.
+
+### Placing buttons
+
+1. Press an empty slot on the board. "Create here" and "Actions" appear on the right. Choose an action to make a button in that slot. You can also drag an action from the list to the board.
+2. Then set what the action does (which app to open, which keys to press and so on) and how the button looks. Use "Change" to turn it into a different action later.
+3. While something is missing or cannot be registered, the field shows a red message and "Some changes are not saved yet" appears. Fix the red field ("Take me there" moves to it) and the action and the look are saved together. Until then, the button on the tablet works as last saved (a button you just made does nothing). If you exit DeskSlate without fixing it, the unsaved changes are lost (a half-made button stays as a button that does nothing).
 4. "Try" runs the action once on the PC, with the same emergency stop and blocked-app checks as a press from the tablet.
-5. With "Show a value on the button", the tablet shows the time, CPU, memory, the now-playing title, a monitor's state (`OK` / `NG`) or a mute state (`MUTE` / `ON`) under the button's label, updated every second. It can be added to a button of any kind.
-6. Some values also light up: mute state (while muted), monitor (while failing), now playing (while playing) and "App is running" (while a process of that exe exists). While lit, the button's frame glows on the tablet. On a toggle button, these values make the tablet show the B look while lit and the A look while unlit, and the side run on a press also follows the current state (B while lit). Example: a recording toggle with "App is running" set to `obs64.exe`.
-   - For "App is running", type the exe name (for example `discord.exe`) or use "Pick from apps" to choose from apps that have a window. It shows no value text; it only lights up.
+5. When a button on the board has a warning mark, point at it to see why (not approved, off on the PC, the page it opens is gone, it opens the page it is on, and so on).
 
-### App icon buttons (Make from an app)
+You can also drop files and folders from Explorer, or an address (`http://` or `https://`) from a browser, on an empty slot of the board to make a button that opens it. Drop several at once to make that many buttons. A dropped `.ps1`, `.bat` or `.cmd` becomes a "Run script" button instead, and does not run until you have checked and approved it.
 
-1. Set the button's action to "Open" and its type to "App", then press "Make from an app". Apps that are running with a window are listed with their exe name and window title.
-2. Pressing one fills in the target (the exe location), the label (only when empty: the exe name without its extension), the symbol "App icon" and "Bring to front if running". Apps whose exe location cannot be read (such as ones running as administrator) cannot be picked. You can also choose the target with "Browse" (then set the symbol to "App icon" yourself).
+### Kinds of action
+
+| Name in the list | Content | Default |
+|---|---|---|
+| Open app, Open file, Open folder, Open web page | Opens it with the Windows default association. Apps can get the arguments you registered. Web pages are `http://` or `https://` only. A script such as a `.bat` set as "Open file" runs without approval ("Run script" is safer) | Available |
+| Press keys | Sends up to 4 steps, each a set of modifiers (Ctrl, Shift, Alt, Win) and one main key. Ctrl+Alt+Delete and Win+L cannot be registered | **Off** |
+| Hold a key | Holds the set (only one) down for as long as the tablet button is held ("Try" on the PC presses and releases it once) | **Off** |
+| Type text | Types the registered text (up to 1,000 characters, with at most 20 line breaks and tabs in total) into the app in front. Line breaks are sent as Enter and tabs as Tab. The interval is "Typing interval" on the Scan and pad page | **Off** (on with "Use key actions") |
+| Mute, Volume up, Volume down | Toggles mute and raises or lowers (by 1 to 25) the master volume or an exe's volume | Available |
+| Mute mic | Toggles mute of the microphone (default recording device) | Available |
+| Volume preset | Applies a saved volume preset ([§10](#10-mixer)) | Available |
+| Play/pause, Next track, Previous track | The same as the media keys of a keyboard | Available |
+| Go to page | Moves the tablet's panel to another page (even when "Switch panel pages to match the app in front" is off on the tablet) | Available |
+| Open a tab | Shows the mixer, dashboard and so on on the tablet | Available |
+| Emergency stop | Stops operations from the tablet (only the PC can resume; this button works even while stopped) | Available |
+| Run script | Runs a registered and approved `.ps1`, `.bat`, `.cmd` or `.exe` | **Off** |
+| Lock screen, Sleep | Locks this PC or puts it to sleep (not hibernate). There is no shutdown, restart or sign-out | **Off** |
+| Toggle | Runs two actions, A and B, in turn on each press. It moves to the other side only when the action succeeds, and the tablet button shows the current side's look (you can set B's label, color and symbol). A and B cannot be toggles or multi actions | Depends on the actions inside |
+| Multi action | Runs the registered actions once each, top to bottom (up to 8, with a 0 to 5,000 ms wait after each step). Cannot be nested. Stops at the first step that is refused or fails | Depends on the actions inside |
+
+Key, type-text, script and power (lock and sleep) actions do nothing until you turn on "Use key actions", "Use script actions" and "Use power actions" on the Safety page (the tablet shows "Off on the PC", and the list of actions shows "Off on this PC"). Actions inside toggles and multi actions follow the switch for their own kind.
+
+### Setting the look
+
+- A label can have up to 20 characters. There are 8 colors.
+- Press "Change" to choose a symbol from the list (48 of them). "Find a symbol" searches by name.
+- "Choose picture…" uses your own picture as the symbol (png, jpg, webp, gif, bmp, ico or tif, up to 32 MB). Dropping a picture from Explorer on a button of the board does the same. DeskSlate keeps a small copy (up to 192×192), so you can delete the original file.
+- A button that opens an app can also use the app's own icon (see "App icon buttons" below).
+- With an empty label and no value, the tablet shows the symbol or picture large.
+- "When lit" under the board shows how the button looks while it is lit (lit and unlit are explained in the next part, "Showing a value on a button").
+
+### Showing a value on a button
+
+- With "Show a value on the button", the tablet shows the time, CPU, memory, the now-playing title, a monitor's state (`OK` / `NG`) or a mute state (`MUTE` / `ON`) under the button's label, updated every second. It can be added to a button of any kind.
+- Some values also light up: mute state (while muted), monitor (while failing), now playing (while playing) and "App is running" (while a process of that exe exists). While lit, the button's frame glows on the tablet. On a toggle button, these values make the tablet show the B look while lit and the A look while unlit, and the side run on a press also follows the current state (B while lit). Example: a recording toggle with "App is running" set to `obs64.exe`.
+- For "App is running", type the exe name (for example `discord.exe`) or use "Pick from apps" to choose from apps that have a window. It shows no value text; it only lights up.
+
+### Long press
+
+A button can have another action for a long press. Choose it under "When held down" on the right.
+
+- "Another action": a short press runs the usual action, and a long press runs this one.
+- "Long press only": a short press does nothing, and the tablet shows "Press and hold to run". This suits buttons that would cause trouble when pressed by mistake, such as lock or sleep.
+
+A long press runs once, before you lift your finger (the usual action does not run). How long to hold is the same as the long-press time in the tablet's Android settings. Buttons that can be held have a "…" mark at the top right on the tablet. On the PC, check it with "Try long press".
+
+Toggles and "Hold a key" cannot be the action for a long press, and a "Hold a key" button cannot have one.
+
+### Moving, copying and undoing
+
+| To do this | Do this |
+|---|---|
+| Move a button (it swaps places if the target has a button) | Drag it, or select it and press Ctrl+arrows |
+| Place a copy | Drag it while holding Ctrl, or use "Duplicate" or Ctrl+D |
+| Copy or move to another page | Press Ctrl+C (copy) or Ctrl+X (cut), change the page (Ctrl+PageUp or PageDown also works), then press Ctrl+V |
+| Delete | "Delete", or the Delete key |
+| Undo or redo | The arrows at the top right, or Ctrl+Z and Ctrl+Y (up to 50 steps) |
+
+You can also work with the keyboard only: arrows select a slot and Enter moves to the fields on the right. Right-clicking a slot offers copy, cut, paste and delete.
+
+### App icon buttons
+
+1. Press an empty slot, then "Create from an open app". Apps that are running with a window are listed with their exe name and window title.
+2. Choosing one makes a button that opens the app. Its label is the exe name without the extension, its symbol is "App icon", and "Bring to front if running" is on. Apps whose exe location cannot be read (such as ones running as administrator) cannot be chosen. For a button you already have, choose the target again with "Make from an app" or "Browse" (with "Browse", set the symbol to "App icon" yourself).
 3. With "Bring to front if running" on, if a window of that app already exists, DeskSlate brings it to the front instead of starting the app again (no keys are sent; if Windows refuses, the taskbar button flashes). If there is no window, the app starts.
-4. The "App icon" symbol can only be used on buttons whose action opens an app. It cannot be picked for other actions or for a toggle's B side.
+4. The "App icon" symbol can only be chosen on buttons that open an app. It cannot be chosen for a toggle's B side.
 5. Only the icon picture (a 96×96 PNG) is sent to the tablet, never the exe location. Apps whose icon cannot be read are shown without a symbol.
 
 ### Now playing
 
-- While "Show now playing on the device" under "Features" on the Status page is on (the default), the title, artist and cover art of the song shown in Windows' media controls are sent to the tablet. A band appears above the tablet's panel with previous, play/pause and next (the band can be hidden in the tablet's settings).
-- Like media actions, the band's buttons are refused while a blocked app is in front and during emergency stop.
-- It can also be shown as the button value "Now playing" and as the dashboard tile "Now playing" (title and artist as text only).
-- When turned off, nothing is sent to the tablet (and the song is no longer read).
+- While "Show now playing on the device" under "Features" on the Status page is on (the default), the title, artist and cover art of the song shown in Windows' media controls are sent to the tablet. The strip below the tablet's panel shows the song, previous, play/pause, next and the PC's master volume (it can be hidden in the tablet's settings).
+- Tap the song on the strip to see a large cover and a position bar. Tap or drag the bar, or use "−10 s" and "+10 s", to jump within the song. For apps that cannot jump, the bar is only for looking.
+- The buttons normally send the same thing as the media keys of a keyboard. While a blocked app (such as a game) is in front, no key is sent; DeskSlate asks the app that plays the song directly through Windows' media controls, so you can stop the music in the middle of a game. Jumping within a song always uses this route. It is refused when the app does not accept it, and during emergency stop.
+- It can also be shown as the button value "Now playing" and as the dashboard tile "Now playing" (title and artist as text only; tapping the tile opens the same large song view).
+- With "Show now playing on the device" off, nothing is sent to the tablet (and the song is no longer read).
 
 ### Typing on the PC from the tablet
 
@@ -215,7 +300,7 @@ With "Text" on the tablet's Pad tab, you can send text written with the tablet's
 
 - Only paths on this PC's drives (for example `D:\tools\backup.ps1`) can be registered. Network paths starting with `\\` and network drives mapped to a drive letter cannot.
 - `.ps1` runs as `powershell.exe -NoProfile -NonInteractive -File <path> <registered arguments>`. The execution policy is not changed; if the policy blocks the script, the result is a failure with an exit code.
-- `.bat` and `.cmd` run as `cmd.exe /d /c <path>`. Arguments cannot be registered, and paths containing `& | < > ^ % " , ; = (` cannot be registered (`cmd.exe` treats them as separators and may run a different file).
+- `.bat` and `.cmd` run as `cmd.exe /d /c <path>`. Arguments cannot be registered, and paths containing `& | < > ^ % " , ; = ( ) @` cannot be registered (`cmd.exe` treats them as separators and may run a different file).
 - Scripts run with the rights of the user running DeskSlate, never as administrator. If DeskSlate itself was started with "Run as administrator", scripts are not started and the result is a launch failure. Scripts run without a window, in the script's own folder.
 - Only one script runs at a time. It is stopped after 60 seconds (`scriptTimeoutSec` in the settings file, 5 to 600).
 - "Approve" shows the path, size, modification time and the start of the SHA-256 before approving. Read the script yourself before approving it. If the file changes after approval, it does not run and the tablet shows "Needs approval (on the PC)".
@@ -224,14 +309,14 @@ With "Text" on the tablet's Pad tab, you can send text written with the tablet's
 
 ### Page switching rules
 
-Under "Page switching rules" on the Panel page, add an exe name (for example `code.exe`) and a page. When that app comes to the front, the tablet's panel moves to that page.
+Under "Page switching rules" in "Page settings", add an exe name (for example `code.exe`). When that app comes to the front, the tablet's panel moves to that page. One exe can show only one page. If you add it to another page, the rule moves there.
 
-You can also fill in the exe name with "Pick from apps". It lists the games and apps that are running with a window, front window first. Press one to put its name in the box, then choose a page and press "Add". Apps closed to the tray are not listed; type the name instead. Microsoft Store apps all appear as `applicationframehost.exe`, so they cannot each have their own page.
+You can also fill in the exe name with "Pick from apps". It lists the games and apps that are running with a window, front window first. Press one to put its name in the box, then press "Add". Apps closed to the tray are not listed; type the name instead. Microsoft Store apps all appear as `applicationframehost.exe`, so they cannot each have their own page.
 
 ### Using it with Discord
 
 1. On the Safety page, turn on "Use key actions".
-2. On the Panel page, choose "Discord" in "Add from template" next to the page list. One page named "Discord" is added, along with a rule that moves to it when `discord.exe` comes to the front (no rule is added if `discord.exe` already has one). The buttons are Push to talk (F13, hold while pressed), Mute (F14), Deafen (F15), Mic, Discord volume up and down, and Discord mute.
+2. On the Panel page, press "+ Page" and choose "Discord". One page named "Discord" is added, along with a rule that moves to it when `discord.exe` comes to the front (no rule is added if `discord.exe` already has one). The buttons are Push to talk (F13, hold while pressed), Mute (F14), Deafen (F15), Mic, Discord volume up and down, and Discord mute.
 3. In Discord, open User Settings, then Keybinds. Add Push to Talk, Toggle Mute and Toggle Deafen; for each, click the field that records the key, then press the matching button on the tablet (Push to talk, Mute, Deafen). F13 to F15 are not on ordinary keyboards, so they do not clash with other keys.
 4. In Discord's Voice & Video settings, set the input mode to Push to Talk.
 
@@ -239,9 +324,31 @@ The names of Discord's settings can change between versions.
 
 ### Export and import
 
-The panel (pages, buttons, actions and switching rules) can be exported to one JSON file. Importing replaces the current panel and marks every script as not approved. The exported file contains the targets and script paths as they are; check it before giving it to anyone.
+The "…" button at the top right of the Panel page exports the panel (pages, buttons, actions, switching rules and the pictures you chose for buttons) to one JSON file. Importing replaces the current panel and marks every script as not approved. Before it does, it shows how many actions of each kind run on a press and on a long press, and how many are removed; check them, then press "Replace". You can go back to the previous panel with "Undo" right after, or later with the backups on the Settings page.
 
-## 10. Scanning and photos
+The exported file contains the targets, the text to type, the script paths and the pictures as they are; check it before giving it to anyone. After importing a file from someone else, check what the buttons do before you use them. Buttons with changes that are not saved yet are exported as last saved (the number is shown).
+
+## 10. Mixer
+
+The Mixer tab on the tablet and the Mixer page on the PC are the same console. Whichever one you move, the other follows.
+
+- Faders change the volume and the key below each fader mutes it. The strips are the master, the apps (up to 16), system sounds and the microphone. Apps are listed in this order: pinned ones, ones that made a sound within the last 5 minutes, then the others.
+- "Output" at the top chooses where the sound goes. It switches Windows' default playback device (including the one used for calls).
+- The microphone key toggles the mute of Windows' default recording device.
+- The current sound level is shown next to each fader (only while the mixer is on the screen).
+- On the PC, "…" on a strip pins the app to the front or hides it. Hidden apps can be brought back from "Hidden apps" at the bottom of the page.
+
+### Volume presets
+
+A preset remembers a playback device together with the master and per-app volumes and mutes under a name (up to 8). Use it when you want different volumes for headphones and speakers.
+
+- Make one: "Save current volumes..." on the PC, or "Save" at the top of the tablet's mixer.
+- Apply it: "Apply" on the PC, or "Presets" at the top of the tablet's mixer. A panel button can do it too (action "Volume and mic", "Apply a volume preset"); the button lights up while that preset is in use. The playback device is switched first, then volumes and mutes are restored.
+- The preset applied or saved last is "In use", and volume changes after that are saved to it automatically. Nothing is saved while a different playback device is the default.
+- For 60 seconds after applying, "Undo" goes back to the playback device and volumes from before.
+- With "When the playback device changes, apply that device's preset automatically" (off by default) turned on, the preset is applied by itself, for example when you plug in headphones. It works even when no tablet is connected.
+
+## 11. Scanning and photos
 
 Set these on the "Scan and pad" page.
 
@@ -261,16 +368,19 @@ Set these on the "Scan and pad" page.
 - Photos are converted on the tablet to JPEG (long side 2,560 pixels or less, quality 85) before sending. Up to 20 MiB per photo. The file name is `DeskSlate_<yyyyMMdd_HHmmss>.jpg`, with `_2` and so on added if the name is taken.
 - Choose a photo folder that the user running DeskSlate can write to. Otherwise the tablet shows "Could not save".
 
-## 11. Dashboard and monitors
+## 12. Dashboard and monitors
 
-- On the Dashboard page, create pages (up to 10) and add tiles (up to 24 per page). Tile kinds: Clock, CPU, Memory, Disk, Network, Battery, GPU, CPU temp, GPU temp, Fan, Monitor, Recent quakes, Early warning banner and Now playing.
+- On the Dashboard page, create pages (up to 10) and add tiles (up to 24 per page). Tile kinds: Clock, CPU, Memory, Disk, Network, Battery, GPU, CPU temp, GPU temp, Fan, Monitor, Recent quakes, Early warning banner, Now playing and External.
+- Press a kind in the list on the right to add it, then drag tiles on the preview, which looks the same as the tablet, to reorder them (Ctrl+arrow keys with the keyboard). Select a tile to change its title, target and size (small, wide or large). Changes can be undone with "Undo" (Ctrl+Z). On the tablet, tiles fill the screen without gaps.
+- The kind "External" shows a value from a file written by your own tool ([how to write external tiles](ext-tiles.md), in Japanese).
+- Tap a tile on the tablet (other than the clock) to open it large. For values that change over time, such as CPU and network, it shows a chart of the last 3 or 30 minutes with the minimum, mean and maximum; put a finger on the chart to read the value at that moment. The tablet collects these values in its memory only while it is connected, so they are gone when the app is closed.
 - Values that cannot be read show "—" (for example, battery on a PC without one, or GPU on a PC that does not report it).
 - While the tablet shows the dashboard, its screen stays on. To avoid burn-in, the whole view shifts slightly every 60 seconds.
-- On the Monitors page you can add up to 20 targets to check from outside: TCP connection, HTTP GET, ping and file modification time. After the set number of failures in a row the target becomes "down"; one success brings it back to "up". State changes are reported to the tablet and the PC.
+- On the Monitors page you can add up to 20 targets to check from outside: TCP connection, HTTP GET, ping and file modification time. After the set number of failures in a row the target becomes "down"; one success brings it back to "up". Select a target that is down to see what its reason code (`timeout`, `refused` and so on) means, below its last 60 results. State changes are reported to the tablet and the PC.
 - **Monitor addresses are stored in plain text in the settings file.** Do not register URLs that contain secrets such as tokens (the log omits everything after `?` in a URL, but the settings file keeps it). HTTP monitors send GET only, carry no credentials and do not read the body. Addresses that contain a user name or password cannot be registered.
 - When the PC wakes from sleep, all monitors go back to "unknown" and are checked again, and no alerts are sent for 30 seconds.
 
-## 12. Temperatures and fans (SensorHost and PawnIO)
+## 13. Temperatures and fans (SensorHost and PawnIO)
 
 Temperatures and fan speeds are read not by the main app but by a small administrator process, `DeskSlate.SensorHost.exe`. It is off by default.
 
@@ -299,7 +409,7 @@ From an elevated PowerShell in the extracted folder, this lists the hardware and
 .\sensorhost\DeskSlate.SensorHost.exe --probe
 ```
 
-## 13. Earthquakes
+## 14. Earthquakes
 
 Off by default. The data is about earthquakes in Japan.
 
@@ -307,12 +417,12 @@ Off by default. The data is about earthquakes in Japan.
 2. Add the "Recent quakes" tile (the last 5 earthquake reports) and the "Early warning banner" tile.
 
 - DeskSlate opens one P2P Quake WebSocket (`wss://api.p2pquake.net/v2/ws`) and fetches the history once per connection (`https://api.p2pquake.net/v2/history`). It receives only earthquake information and Earthquake Early Warnings (warning level).
-- The server closes connections after about 10 minutes, so reconnecting is normal. After repeated failures, the wait between attempts doubles from 5 seconds up to 300 seconds. While disconnected, the tiles show 「受信できていません」 (not receiving).
+- The server closes connections after about 10 minutes, so reconnecting is normal. After repeated failures, the wait between attempts doubles from 5 seconds up to 300 seconds. While disconnected, the tiles show "Not receiving".
 - The Earthquake Early Warning banner appears on the tablet only, as 「緊急地震速報(警報) time epicenter 参考の情報です」 ("for reference only"), and disappears after 180 seconds by default (`quakeBannerSec` in the settings file, 30 to 600). A cancellation changes it to 「緊急地震速報(警報)は取り消されました」 (cancelled). No PC notification is shown.
 - Reports can be missing or late. Do not use them for safety decisions ([security.en.md](security.en.md)).
 - For development and testing, start DeskSlate with the environment variable `DESKSLATE_QUAKE_SANDBOX=1` to connect to the sandbox (a test server that replays past reports) instead of the live service.
 
-## 14. Situations to watch for
+## 15. Situations to watch for
 
 | Situation | What happens / what to do |
 |---|---|
@@ -321,33 +431,56 @@ Off by default. The data is about earthquakes in Japan.
 | The app in front changes while a barcode is being typed | The remaining characters go to the new app in front. The blocked-app check is done once, when typing starts (stopping halfway would leave partial text). Do not touch other windows while it types |
 | Typing into a field with Japanese (IME) input on | Digits and letters may go in as unconverted IME text (the same happens with USB barcode readers). DeskSlate does not change the input mode. Turn the IME off before typing |
 | The PC is locked | How injected keys and mouse input reach the lock screen has not been checked yet. Turn on emergency stop before locking the PC when you leave |
-| A barcode was read while the tablet was not connected | The tablet history shows "Not sent". It is not sent after reconnecting (so that old input does not suddenly appear) |
+| The connection dropped right when a barcode was read | The tablet history shows "Not sent". It is not sent after reconnecting (so that old input does not suddenly appear). The camera is closed while disconnected, so nothing can be read then |
 | The tablet app went to the background while a pad button was held | The tablet sends a release before stopping. If that does not arrive, the PC releases it after 1 second |
 | Emergency stop was turned on while a key or button was held | Every held key and button is released |
-| The connection dropped in the middle of a photo | The partial file (`.part`) is deleted; no broken photo is left in the folder |
+| The connection dropped in the middle of a photo | The partial file (`.part`) is deleted; no broken photo is left in the folder. The photo stays on the tablet's screen until the PC has saved it, so you can press "Send" again after reconnecting |
 | The port cannot be used | The window says "Port 47816 cannot be used". Change the port on the Settings page |
+| Another app uses UDP 47816 (with LAN on) | Only finding the PC by itself stops working. USB still connects, and so does the LAN with the last address or the address you entered. A note appears under "Address of this PC" on the Settings page, and it recovers by itself once the port is free |
 | The hotkey cannot be registered | Another app uses the same combination. Change it on the Safety page or use the tray menu |
-| The settings file cannot be read | DeskSlate starts with default values **and with operations from the tablet stopped**, and keeps the old file as `settings.broken-<date-time>.json` |
+| The settings file cannot be read | DeskSlate starts with default values **and with operations from the tablet stopped**, and keeps the old file as `settings.broken-<date-time>.json`. The panel and the rest can be restored from "Backups" on the Settings page |
 | There is no audio device | The tablet's mixer shows "No playback device." |
+| "Something went wrong in the window" appears | The DeskSlate window hit an unexpected error. The tablet keeps working. If the window looks wrong, choose "Exit" in the tray menu and open DeskSlate again. The log keeps only the kind of the error and where it happened |
 
-## 15. Where data is kept
+## 16. Where data is kept, and backups
 
 | Item | Location |
 |---|---|
 | Settings | `%APPDATA%\DeskSlate\settings.json` |
+| Backups of the settings | `%APPDATA%\DeskSlate\backup\` (up to 10) |
 | The PC's key | `%APPDATA%\DeskSlate\identity.bin` (protected with DPAPI so only that user can read it) |
 | Paired tablets | `%APPDATA%\DeskSlate\devices.json` (only the SHA-256 of each token is kept) |
-| Logs | `%LOCALAPPDATA%\DeskSlate\logs\deskslate-<yyyyMMdd>.log` (a new file every 5 MB; deleted after 14 days) |
+| Logs | `%LOCALAPPDATA%\DeskSlate\logs\deskslate-<yyyyMMdd>.log` (a new file every 5 MB; deleted after 14 days; the oldest are deleted when they exceed 50 MB in total) |
 | Photos | "Save photos to" (default `Pictures\DeskSlate`) |
+| Pictures chosen for buttons | `%APPDATA%\DeskSlate\icons\` (small PNG copies) |
+| Files for external tiles | `%APPDATA%\DeskSlate\ext\` (written by your own tools; DeskSlate only reads them) |
+| Window size | `%APPDATA%\DeskSlate\window.json` |
 
+- "Open folder" on the Settings page opens the folder of the settings and backups, or the folder of the logs.
 - Starting with the environment variable `DESKSLATE_DATA_DIR` puts settings and logs under that folder (useful for trying things without touching your real settings).
 - Items not on any page (`adbPath`, `autoLaunchAndroidApp`, `scriptTimeoutSec`, `mixerPollMs`, `quakeBannerSec`) are changed by editing `settings.json` directly after quitting DeskSlate. Write `\` as `\\` in JSON (for example `"adbPath": "D:\\platform-tools\\adb.exe"`). Out-of-range values are reset to their defaults.
 - The log records only the kind of action and its result. It never records the opened target's path, key contents, typed text, barcode contents, clipboard or photo contents, script output, or anything after `?` in a monitor URL.
 
-## 16. Removing DeskSlate
+### Backups of the settings
+
+In case you delete something by mistake or the settings file breaks, DeskSlate backs up the settings by itself: when it starts (once a day, and after an update), just before a restore, and just before a panel import. It keeps the latest 10.
+
+1. "Backups" on the Settings page lists them with the date and what is inside (pages, buttons, tiles, monitors, presets).
+2. Press "Restore", check what is restored and what is kept, then press "Restore" again. If it was the wrong one, press "Undo" right after to go back to the layouts from before (until you leave the Settings page).
+
+| Restored | Kept as it is |
+|---|---|
+| Panel, dashboard, monitors, mixer pins, hidden apps and volume presets, scanner and pad settings | Emergency stop, everything on the Safety page, how to connect, features on and off, earthquakes and sensors, language, photo folder, paired tablets, items not on any page (listed above) |
+
+- A restore removes every script approval. Approve the scripts again on the Panel page before you use them.
+- It also removes the "In use" mark of the volume preset. Until you apply a preset again, volume changes are not saved to it.
+- A backup holds the same content as the settings file and is not encrypted (it includes registered text and monitor addresses).
+- Pictures chosen for buttons are not in the backups (they stay in the `icons` folder, so they still appear after a restore on the same PC). To copy your settings to another PC, copy the `icons` folder together with `settings.json`.
+
+## 17. Removing DeskSlate
 
 1. If you used temperatures and fans, first turn off "Read temperatures and fans" to remove the task (this asks for administrator approval).
-2. Turn off "Start with Windows" and save.
+2. Turn off "Start with Windows".
 3. Choose "Exit" in the tray menu.
 4. Delete the extracted folder, `%APPDATA%\DeskSlate` and `%LOCALAPPDATA%\DeskSlate` (deleting from under `C:\Program Files` asks for administrator approval). Photos stay in their folder.
 5. Uninstall DeskSlate from the tablet.

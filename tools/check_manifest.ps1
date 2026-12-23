@@ -1,6 +1,6 @@
 ﻿# マニフェストの検査(仕様書 AC-39・AC-40)。ビルドの後に流す。違えば終了コード 1。
 # - AC-39(INV-13): 端末側の merged manifest の uses-permission(uses-permission-sdk-23 も)が、INTERNET・ACCESS_NETWORK_STATE・CAMERA・VIBRATE と、
-#   androidx.core が足す自分のアプリだけの DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION(2026-11-25 に決めた例外)だけであること。先に gradlew assembleDebug。
+#   androidx.core が足す自分のアプリだけの DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION(2026-11-25 に決めた例外)だけであること。先に gradlew assembleRelease。
 # - AC-40(INV-1): 配る dist\DeskSlate-win-x64 の DeskSlate.App.exe に埋め込んだマニフェストが asInvoker、DeskSlate.SensorHost.exe が requireAdministrator。先に tools\publish.ps1(-Dist で別の場所に出したら同じ -Dist を渡す)。
 #   (bin の exe と、ソースの app.manifest は DeskSlate.Platform.Tests の InspectionTests が見る)
 # Windows PowerShell 5.1 で動く書き方にする(このファイルは BOM 付き)。
@@ -28,7 +28,7 @@ if (-not $SkipAndroid) {
         $files = @(Get-ChildItem -Recurse -File -Filter 'AndroidManifest.xml' $inter | Where-Object { $_.FullName -match '\\(merged_manifests?|packaged_manifests)\\' })
     }
     if ($files.Count -eq 0) {
-        $bad += "merged manifest が無い($inter。先に gradlew assembleDebug)"
+        $bad += "merged manifest が無い($inter。先に gradlew assembleRelease)"
     }
     foreach ($f in $files) {
         [xml]$xml = Get-Content -Raw -Encoding UTF8 $f.FullName

@@ -1,10 +1,11 @@
 // App の窓を出さない確かめ: STA で App.InitializeComponent を通し(OnStartup が本物の部品と窓を作らないこと)、AppHost を偽物で作り、MainView と MainWindow を作って描き直す。
-// Show も EnsureHandle も呼ばない(OS の窓はできない)。トレイ(NotifyIcon)は作らない。本物のレジストリ・adb・ホットキーに触らない。待ち受けは 127.0.0.1 の空いているポートだけ。
+// ふだんの組は Show も EnsureHandle も呼ばない(OS の窓はできない)。窓が要る --window・--press・--soak は、利用者に見えない別のデスクトップに開く(WindowChecks.cs)。トレイは作らず、本物のレジストリ・adb・ホットキー・音に触らない。待ち受けは 127.0.0.1 の空いているポートだけ。
 // データは一時フォルダ(DESKSLATE_DATA_DIR)。日本語と英語の 2 周で画面を作る。失敗が 1 つでもあれば終了コード 1。TabSpan の Smoke の形を写した。
 using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
@@ -22,12 +23,15 @@ internal static partial class Program
     private static int _passed;
     private static readonly List<string> Failures = [];
 
-    /// <param name="args">"en-US" などを渡すと、その UI の言語の OS として動かす(英語の OS で画面の定義を読めるかの確かめ)。</param>
+    /// <param name="args">"en-US" などを渡すと、その UI の言語の OS として動かす(英語の OS で画面の定義を読めるかの確かめ)。"part=1"〜"part=5" を足すと、その組だけ(別々のプロセスで同時に回せる)。</param>
     [STAThread]
     private static int Main(string[] args)
     {
         Console.OutputEncoding = System.Text.Encoding.UTF8;
         Motion.Off = true; // 動きの途中(Opacity 0 など)を確かめや写真に写さない
+        MainView.ReadAddresses = () => ["192.168.1.10"]; // 本物を読むと、写真に家の中のアドレスが写る
+        var part = args.FirstOrDefault(a => a.StartsWith("part=", StringComparison.Ordinal));
+        args = [.. args.Where(a => a != part)];
         // --shots <フォルダ>: 確かめの代わりに、窓を出さずに画面の写真(PNG)を書く(Shots.cs)
         var shotsDir = args.Length >= 2 && args[0] == "--shots" ? Path.GetFullPath(args[1]) : null;
         if (shotsDir is null && args.Length > 0 && !args[0].StartsWith("--", StringComparison.Ordinal))
@@ -41,6 +45,10 @@ internal static partial class Program
         Directory.CreateDirectory(dir);
         Environment.SetEnvironmentVariable(DataPaths.OverrideVariable, dir);
 
+        // 投げっぱなしの Task(_ = XAsync())が黙って失敗したら、確かめの失敗にする(消えた Task の失敗は GC の時に分かる)
+        var unseen = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        TaskScheduler.UnobservedTaskException += (_, x) => unseen.Enqueue("誰も見ていない Task の失敗: " + Loops.Describe(x.Exception));
+
         // --real-start: 本番と同じく Platform の本物を既定で作る道を、窓を出さずに 3 秒回す(Smoke はいつも偽を渡すので、ここだけが本物の組み立てを通る)。
         // 偽にするのは自動起動・adb・ホットキーだけ。ポートは 47951(127.0.0.1)、USB は切る。何も実行しない(端末がつながらないので押下が来ない)
         if (args is ["--real-start"])
@@ -51,18 +59,41 @@ internal static partial class Program
             real.RefreshMixer(); // 本物の音のデバイスを読むだけ
             real.DisposeAsync().AsTask().GetAwaiter().GetResult();
             Directory.Delete(dir, recursive: true);
-            Console.WriteLine("REAL START OK");
-            return 0;
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            Console.WriteLine(unseen.IsEmpty ? "REAL START OK" : "REAL START FAILED " + string.Join(" | ", unseen));
+            return unseen.IsEmpty ? 0 : 1;
         }
+
+
+        // 本番の操作は Dispatcher の中から来る。外から呼ぶ確かめと写真でも、await の続きを画面のスレッドへ戻す(トレイの部品を通らない組では、誰も入れてくれない)
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
         try
         {
-            if (shotsDir is null)
+            if (args is ["--window"])
             {
-                Run();
+                OnHiddenDesktop(CheckWindow);
+            }
+            else if (args is ["--press", var turn])
+            {
+                var (at, of) = (int.Parse(turn.Split('/')[0], CultureInfo.InvariantCulture), int.Parse(turn.Split('/')[1], CultureInfo.InvariantCulture));
+                OnHiddenDesktop(p => CheckPress(p, at, of));
+            }
+            else if (args is ["--soak", var time])
+            {
+                OnHiddenDesktop(p => CheckSoak(p, int.Parse(time, CultureInfo.InvariantCulture)));
+            }
+            else if (shotsDir is null)
+            {
+                Run(part is null ? null : int.Parse(part[5..], CultureInfo.InvariantCulture));
+            }
+            else if (args.ElementAtOrDefault(2) == "readme")
+            {
+                ReadmeShot(shotsDir, args[3]);
             }
             else
             {
-                RunShots(shotsDir);
+                RunShots(shotsDir, args.ElementAtOrDefault(2));
             }
         }
 #pragma warning disable CA1031 // 確かめの途中の例外は失敗として数えて出す
@@ -83,6 +114,9 @@ internal static partial class Program
             }
         }
 
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        Failures.AddRange(unseen);
         foreach (var f in Failures)
         {
             Console.WriteLine("FAIL " + f);
@@ -129,7 +163,8 @@ internal static partial class Program
     }
 
     /// <summary>UI のスレッドを止めずに Task を待つ(AppHost は UI のスレッドへ戻ってくる)。</summary>
-    private static void Await(Task task) => Check(WaitFor(() => task.IsCompleted) && task.IsCompletedSuccessfully, "Task が 5 秒以内に終わる");
+    private static void Await(Task task, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) =>
+        Check(WaitFor(() => task.IsCompleted) && task.IsCompletedSuccessfully, $"Task が 5 秒以内に終わる({Path.GetFileName(file)}:{line} {task.Status} {task.Exception?.InnerException?.GetType().Name})");
 
     private static int FreePort()
     {
@@ -140,21 +175,43 @@ internal static partial class Program
         return port;
     }
 
-    private static void Run()
+    private static void Run(int? part)
     {
-        CheckStrings();
-        Check(App.ShowsWindow([]) && !App.ShowsWindow([StartupRegistration.TrayArgument]), "自動起動の --tray では窓を出さない");
-
-        var paths = DataPaths.Resolve();
-        var port = FreePort();
-        File.WriteAllText(paths.Settings, $$"""{ "schemaVersion": 1, "port": {{port}} }""");
-
         var app = new App();
         app.InitializeComponent(); // 飛ばさない(画面の定義と Theme.xaml の読み込みを通す)
         var cultureBefore = Strings.Culture;
         Pump();
         Check(app.MainWindow is null && app.Windows.Count == 0 && Strings.Culture == cultureBefore, "Smoke では App.OnStartup が本物の部品と窓を作らない");
 
+        // 組どうしは何も分け合わない(どれも自分の AppHost を作る)。時間がそろうように分けてある
+        var paths = DataPaths.Resolve();
+        Action<DataPaths>[] parts =
+        [
+            CheckShared,
+            p =>
+            {
+                CheckBroken(p);
+                CheckUsbAfterResume(p);
+                CheckEditor(p);
+                CheckStatus(p);
+            },
+            CheckRecovery,
+            CheckMixerDesk,
+            CheckEditorHands,
+        ];
+        foreach (var run in part is { } n ? parts[(n - 1)..n] : parts)
+        {
+            Strings.UseLanguage("ja");
+            run(paths);
+        }
+    }
+
+    /// <summary>1 つの AppHost と画面で続けて見る物。</summary>
+    private static void CheckShared(DataPaths paths)
+    {
+        CheckStrings();
+        Check(App.ShowsWindow([]) && !App.ShowsWindow([StartupRegistration.TrayArgument]), "自動起動の --tray では窓を出さない");
+        File.WriteAllText(paths.Settings, $$"""{ "schemaVersion": 1, "port": {{FreePort()}} }""");
         var runKey = new FakeRunKey();
         var adb = new FakeAdb();
         var hotKeys = new FakeHotKeys();
@@ -177,12 +234,15 @@ internal static partial class Program
             CheckA11y(host, view);
             CheckMixer(host, view, fakes);
             CheckPresets(host, view, fakes);
+            CheckPictures();
             CheckQuickApply(host, view, fakes);
             CheckPresetAction(host, view, fakes);
             CheckScanPad(host, view);
             CheckNotice(host);
             CheckP67Host(host, fakes);
+            CheckExt(host, view, fakes);
             CheckDashboard(host, view, fakes);
+            CheckDashEditor(host, view, fakes);
             CheckMonitors(host, view);
             CheckMonitorNotices(host);
             CheckActions(host, view, fakes, Path.GetDirectoryName(paths.Settings)!);
@@ -202,8 +262,11 @@ internal static partial class Program
         Check(adb.Calls.All(c => c.Length == 1 && c[0] == "version"), "adb には version だけを(偽物に)頼む: " + string.Join(" | ", adb.Calls.Select(c => string.Join(' ', c))));
         Check(hotKeys.Live == 0, "閉じたらホットキーを外す");
         Check(fakes.Audio.Sets.Count == 0 && fakes.Clipboard.Writes == 0, "音量とクリップボードには(偽にも)書かない");
+    }
 
-        // 壊れた設定は非常停止を入れて始め、解いたら壊れていた知らせも消す(依頼者の判断 2026-11-26)
+    /// <summary>壊れた設定は非常停止を入れて始め、解いたら壊れていた知らせも消す(依頼者の判断 2026-11-26)。</summary>
+    private static void CheckBroken(DataPaths paths)
+    {
         File.WriteAllText(paths.Settings, "{ 壊れている");
         var broken = NewHost(new Fakes(), new FakeRunKey(), new FakeAdb(), new FakeHotKeys());
         try
@@ -215,6 +278,27 @@ internal static partial class Program
         finally
         {
             Check(broken.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(30)), "壊れた設定の AppHost を 30 秒以内に閉じる");
+        }
+    }
+
+    /// <summary>スリープから戻ったら、USB の端末に reverse をすぐ張り直す(眠っている間に端末側の待ち受けが黙って消える。2026-12-22)。</summary>
+    private static void CheckUsbAfterResume(DataPaths paths)
+    {
+        var adbFile = Path.Combine(Path.GetDirectoryName(paths.Settings)!, "adb.exe"); // 中身は空(実行は偽物が受ける)
+        File.WriteAllText(adbFile, "");
+        File.WriteAllText(paths.Settings, System.Text.Json.JsonSerializer.Serialize(new { schemaVersion = 1, port = FreePort(), adbPath = adbFile }));
+        var usb = new FakeAdb { Working = true };
+        var fakes = new Fakes();
+        var host = NewHost(fakes, new FakeRunKey(), usb, new FakeHotKeys());
+        try
+        {
+            Check(WaitFor(() => usb.Reverses == 1), "USB の端末を見つけたら reverse を張る");
+            fakes.Resume.Fire();
+            Check(WaitFor(() => usb.Reverses == 2), "復帰したらすぐ張り直す");
+        }
+        finally
+        {
+            Check(host.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(30)), "USB の確かめの AppHost を 30 秒以内に閉じる");
         }
     }
 
@@ -384,9 +468,12 @@ internal static partial class Program
     {
         public string? Value { get; private set; }
 
+        /// <summary>真なら、会社の決まりなどで書けないレジストリのふりをする。</summary>
+        public bool Locked { get; set; }
+
         public string? Get() => Value;
 
-        public void Set(string command) => Value = command;
+        public void Set(string command) => Value = Locked ? throw new UnauthorizedAccessException("書けない(偽)") : command;
 
         public void Delete() => Value = null;
     }
@@ -395,6 +482,20 @@ internal static partial class Program
     {
         public List<string[]> Calls { get; } = [];
 
+        /// <summary>真なら、端末が 1 台つながっている adb のふりをする。</summary>
+        public bool Working { get; set; }
+
+        public int Reverses
+        {
+            get
+            {
+                lock (Calls)
+                {
+                    return Calls.Count(c => c.Length == 5 && c[2] == "reverse" && c[3] != "--remove");
+                }
+            }
+        }
+
         public Task<AdbResult> RunAsync(string adbPath, IReadOnlyList<string> args, CancellationToken ct)
         {
             lock (Calls)
@@ -402,7 +503,9 @@ internal static partial class Program
                 Calls.Add([.. args]);
             }
 
-            return Task.FromResult(new AdbResult(1, "")); // version が通らない = 使えない
+            return Task.FromResult(Working
+                ? new AdbResult(0, args[0] == "devices" ? "List of devices attached\nFAKE1\tdevice\n" : "")
+                : new AdbResult(1, "")); // version が通らない = 使えない
         }
     }
 

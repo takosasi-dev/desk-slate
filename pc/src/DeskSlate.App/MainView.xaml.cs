@@ -1,8 +1,9 @@
 // メインの画面(P2): 上の帯・左の一覧(状態・パネル・ミキサー・ダッシュボード・監視・読み取りとパッド・安全・設定。Ctrl+1〜8)・右の中身・確かめの重ね・下の行(待ち受け・センサー・地震)。
 // Refresh は部品(AppHost)から値を作り、Show〜 に渡して描く。確かめ(Smoke の --shots)は本物の接続なしで Show〜 に作り物の値を渡して全部の状態を写す。
-// 端末を追加: 受け付けを 120 秒開き、要求が来たら名前と 6 桁を出して許可/拒否を待つ(「許可」は番号が出てから 1 秒は押せない)。TabSpan の PairWindow の流れを写した。
+// 端末を追加: 受け付けを 120 秒開き、要求が来たら名前と 6 桁を出して許可/拒否を待つ(「許可」は番号が出てから 1 秒は押せない)。接続の札と最近の操作は MainView.Status.cs、設定の画面は MainView.Settings.cs と MainView.Backup.cs。
 using System.Globalization;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -19,9 +20,9 @@ public sealed record DeviceRow(string DeviceId, string Name, string PairedLine, 
 /// <summary>確かめの重ねの事実の表の 1 行(スクリプトの場所・大きさなど)。</summary>
 public sealed record Fact(string Label, string Value);
 
-/// <summary>確かめの重ね。Input が null でなければ文字の欄を出し、その文字を OnConfirm に渡す。</summary>
+/// <summary>確かめの重ね。Input が null でなければ文字の欄を出し、その文字を OnConfirm に渡す。Wait は、進む側を 1 秒押せなくする(読む前に押させない)。</summary>
 internal sealed record Confirmation(string Glyph, string Title, string Body, string ConfirmText, Action<string> OnConfirm,
-    IReadOnlyList<Fact>? Facts = null, string? Note = null, string? Input = null, bool Danger = false);
+    IReadOnlyList<Fact>? Facts = null, string? Note = null, string? Input = null, bool Danger = false, bool Wait = false);
 
 /// <summary>上の帯の種類。Stopped = 斜線と赤、Problem = 注意の色と三角、Note = 地の色と i。</summary>
 internal enum BannerKind { Stopped, Problem, Note }
@@ -30,7 +31,15 @@ public partial class MainView : UserControl
 {
     internal const int StatusSection = 0, PanelSection = 1, MixerSection = 2, DashboardSection = 3, MonitorSection = 4, ScanPadSection = 5, SafetySection = 6, SettingsSection = 7;
 
+    /// <summary>窓が狭い: 左の一覧を記号だけにする。窓が低い: 左の一覧の行を詰めて題を隠す。</summary>
+    public static readonly DependencyProperty NavCompactProperty = DependencyProperty.Register(nameof(NavCompact), typeof(bool), typeof(MainView)),
+        NavShortProperty = DependencyProperty.Register(nameof(NavShort), typeof(bool), typeof(MainView));
+
+    /// <summary>左の一覧を細くする幅(窓の幅 900 から、窓の枠 16 を引いた中身)と、詰める高さ。</summary>
+    internal const double CompactBelow = 884, ShortBelow = 530;
+
     private readonly DispatcherTimer _pairTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    private readonly DispatcherTimer _okTimer = new() { Interval = TimeSpan.FromSeconds(1) }; // 確かめの Wait
     private AppHost? _host;
     private IDisposable? _pairing;
     private DateTime _pairEndsAt;
@@ -38,29 +47,58 @@ public partial class MainView : UserControl
     private TrayState? _shownState;
     private Action? _bannerAction;
     private Confirmation? _asking;
+    private IInputElement? _askedFrom;
 
     public MainView()
     {
         InitializeComponent();
+        SizeChanged += (_, e) => FitNav(e.NewSize);
+        IsVisibleChanged += (_, _) =>
+        {
+            ForgetUndo(); // 窓をしまった
+            if (IsVisible && NavList.SelectedIndex == PanelSection)
+            {
+                PanelPage.Reopen(); // しまっている間に、アプリを入れた・スクリプトを直した
+            }
+        };
+        InitStatus();
         NavList.SelectedIndex = StatusSection; // 中身がそろってから選ぶ(XAML で選ぶと読み込みの途中で呼ばれる)
         _pairTimer.Tick += (_, _) => TickPairing();
-        PreviewKeyDown += OnPreviewKeyDown;
+        _okTimer.Tick += (_, _) => AllowOk(true);
+    }
+
+    public bool NavCompact
+    {
+        get => (bool)GetValue(NavCompactProperty);
+        private set => SetValue(NavCompactProperty, value);
+    }
+
+    public bool NavShort
+    {
+        get => (bool)GetValue(NavShortProperty);
+        private set => SetValue(NavShortProperty, value);
     }
 
     public void Attach(AppHost host)
     {
         _host = host;
-        PanelPage.Attach(host, Ask);
+        PanelPage.Attach(host, AskPanel);
         MixerPage.Attach(host);
-        DashboardPage.Attach(host, Ask);
+        DashboardPage.Attach(host, Ask, () => ShowSection(MonitorSection));
         MonitorPage.Attach(host, Ask);
         ScanPadPage.Attach(host);
         SafetyPage.Attach(host, Ask);
-        LoadSettings();
+        VersionText.Text = AppHost.Version;
+        LoadPort();
         Refresh();
+        AttachStatus(host);
     }
 
-    public void Detach() => ClosePairing();
+    public void Detach()
+    {
+        ClosePairing();
+        DetachStatus();
+    }
 
     /// <summary>キーの登録の欄が待っている(Esc と Ctrl+数字もその欄へ)。</summary>
     internal bool CapturingKeys => PanelPage.Capturing;
@@ -82,7 +120,12 @@ public partial class MainView : UserControl
 
         var s = host.Settings;
         var session = host.Session;
-        ShowStatus(host.State, session?.DeviceName, session?.IsUsb ?? false);
+        var unauthorized = host.Watcher is { Unauthorized.Count: > 0 };
+        var last = host.Devices.MaxBy(d => d.LastSeenAt);
+        ShowStatus(host.State, session?.DeviceName, session?.IsUsb ?? false,
+            host.State == TrayState.Problem ? null : Strings.Get(NextStep(s, host.AdbMissing, unauthorized, last is not null)), // 問題がある時は帯に理由がある
+            last is null ? null : Strings.Format("Status_Last", last.Name, last.LastSeenAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)));
+        TickLink();
 
         // 帯: 画面設計書 §3.2 の表の順(Phase 1 の案内は adb の行の後ろに置いた)
         var unapproved = PanelEditor.NeedsApproval(s.Panel);
@@ -95,11 +138,15 @@ public partial class MainView : UserControl
         {
             ShowBanner(Strings.Format("Problem_Port", s.Port), BannerKind.Problem, Strings.Get("Banner_OpenSettings"), () => ShowSection(SettingsSection));
         }
+        else if (host.SaveFailed)
+        {
+            ShowBanner(Strings.Get("Problem_Save"), BannerKind.Problem);
+        }
         else if (host.Watcher is { ReverseFailing: true })
         {
             ShowBanner(Strings.Get("Problem_Reverse"), BannerKind.Problem);
         }
-        else if ((host.Watcher is { Unauthorized.Count: > 0 } ? "Note_Unauthorized" : host.AdbMissing ? "Note_AdbMissing" : host.PairingDataLost ? "Note_PairingLost" : null) is { } note)
+        else if ((unauthorized ? "Note_Unauthorized" : host.AdbMissing ? "Note_AdbMissing" : host.PairingDataLost ? "Note_PairingLost" : null) is { } note)
         {
             ShowBanner(Strings.Get(note), BannerKind.Note);
         }
@@ -124,6 +171,7 @@ public partial class MainView : UserControl
         }
 
         NowPlayingCheck.IsChecked = s.NowPlayingEnabled;
+        ShowSettings(s, host.DiscoveryUnavailable);
 
         var connectedId = session?.Hello.DeviceId;
         ShowDevices([.. host.Devices.Select(d => new DeviceRow(d.DeviceId, d.Name,
@@ -167,6 +215,17 @@ public partial class MainView : UserControl
         NavPanelCount.Text = unapproved.ToString(CultureInfo.InvariantCulture);
     }
 
+    /// <summary>窓の大きさに合わせて左の一覧の形を決める。記号だけの間は、名前と Ctrl+数字をツールチップに出す(読み上げの名前は AutomationProperties.Name のまま)。</summary>
+    private void FitNav(Size size)
+    {
+        NavShort = size.Height < ShortBelow;
+        NavCompact = size.Width < CompactBelow;
+        foreach (ListBoxItem item in NavList.Items)
+        {
+            item.ToolTip = NavCompact ? $"{AutomationProperties.GetName(item)} (Ctrl+{NavList.Items.IndexOf(item) + 1})" : null;
+        }
+    }
+
     /// <summary>左の一覧で中身を選ぶ(0 = 状態・1 = パネル・2 = ミキサー・3 = ダッシュボード・4 = 監視・5 = 読み取りとパッド・6 = 安全・7 = 設定)。</summary>
     internal void ShowSection(int index) => NavList.SelectedIndex = index;
 
@@ -178,7 +237,9 @@ public partial class MainView : UserControl
             return;
         }
 
+        LeaveField();
         MonitorPage.CloseDialog(); // 監視の重ねを開いたまま切り替えたら閉じる(見えない重ねが Esc と Ctrl+数字を止めないように)
+        ForgetUndo();
         var pages = Pages;
         for (var i = 0; i < pages.Length; i++)
         {
@@ -187,7 +248,21 @@ public partial class MainView : UserControl
 
         if (NavList.SelectedIndex == PanelSection)
         {
-            PanelPage.Refresh(force: true); // スクリプトのファイルの状態を読み直す
+            PanelPage.Reopen();
+        }
+        else if (NavList.SelectedIndex == ScanPadSection)
+        {
+            ScanPadPage.LoadFields(); // 保存していない打ちかけは、画面を離れたら今の値に戻す(下の 2 つも)
+        }
+        else if (NavList.SelectedIndex == SafetySection)
+        {
+            SafetyPage.LoadHotkey();
+        }
+        else if (NavList.SelectedIndex == SettingsSection)
+        {
+            LoadPort();
+            _ = LoadBackupsAsync();
+            _ = LoadAddressAsync();
         }
 
         Motion.Appear(pages[NavList.SelectedIndex]);
@@ -196,15 +271,35 @@ public partial class MainView : UserControl
     /// <summary>右の中身(左の一覧と同じ順)。</summary>
     internal UIElement[] Pages => [StatusPage, PanelPage, MixerPage, DashboardPage, MonitorPage, ScanPadPage, SafetyPage, SettingsPage];
 
-    /// <summary>Ctrl+1〜8 で左の一覧を切り替える(画面設計書 §6)。キーの登録の欄が待っている間と、重ね(確かめ・監視の追加と編集)が出ている間は譲る。</summary>
-    private void OnPreviewKeyDown(object sender, KeyEventArgs e)
+    /// <summary>
+    /// 窓のどこにいても効くキー: Ctrl+1〜8 で左の一覧を切り替える(画面設計書 §6)、パネルとダッシュボードの画面では Ctrl+Z・Ctrl+Y で元に戻す・やり直す(文字の欄の中は、欄の中の元に戻すに譲る)。
+    /// キーの登録の欄が待っている間と、重ね(確かめ・監視の追加と編集)が出ている間は譲る。使ったら真。
+    /// </summary>
+    internal bool Shortcut(Key key, ModifierKeys modifiers)
     {
-        if (CapturingKeys || _asking is not null || MonitorPage.DialogOpen || Keyboard.Modifiers != ModifierKeys.Control)
+        if (CapturingKeys || _asking is not null || MonitorPage.DialogOpen || modifiers != ModifierKeys.Control)
         {
-            return;
+            return false;
         }
 
-        var n = e.Key switch
+        if (key is Key.Z or Key.Y)
+        {
+            (Action Undo, Action Redo)? page = NavList.SelectedIndex switch
+            {
+                PanelSection => (PanelPage.Undo, PanelPage.Redo),
+                DashboardSection when DashboardPage.Editing => (DashboardPage.Undo, DashboardPage.Redo),
+                _ => null,
+            };
+            if (page is null || FocusManager.GetFocusedElement(FocusManager.GetFocusScope(this)) is TextBox)
+            {
+                return false;
+            }
+
+            (key == Key.Z ? page.Value.Undo : page.Value.Redo)();
+            return true;
+        }
+
+        var n = key switch
         {
             Key.D1 or Key.NumPad1 => 0,
             Key.D2 or Key.NumPad2 => 1,
@@ -216,11 +311,27 @@ public partial class MainView : UserControl
             Key.D8 or Key.NumPad8 => 7,
             _ => -1,
         };
-        if (n >= 0)
+        if (n < 0)
         {
-            ShowSection(n);
-            e.Handled = true;
+            return false;
         }
+
+        ShowSection(n);
+        return true;
+    }
+
+    /// <summary>打っている途中の文字の欄を離れる(欄は LostFocus で保存する。画面の切り替えと窓をしまう時は、それが来ない)。欄にいなければ偽。</summary>
+    internal bool LeaveField()
+    {
+        var scope = FocusManager.GetFocusScope(this);
+        if (FocusManager.GetFocusedElement(scope) is not TextBox)
+        {
+            return false;
+        }
+
+        FocusManager.SetFocusedElement(scope, null);
+        Keyboard.Focus(null); // 窓に戻す(どこにも無いと、次の Esc と Ctrl+数字が届かない)
+        return true;
     }
 
     private void OpenFirstUnapproved()
@@ -238,8 +349,11 @@ public partial class MainView : UserControl
         FooterText.Text = text;
     }
 
-    /// <summary>状態のカード: 灯(形と色)・言葉・端末・経路・切断。deviceName が null なら つないでいない。左の一覧の下の小さな灯も同じ色にする。</summary>
-    internal void ShowStatus(TrayState state, string? deviceName, bool usb)
+    /// <summary>接続の札: 灯(形と色)・言葉・端末・経路・切断。左の一覧の下の小さな灯も同じ色にする。</summary>
+    /// <param name="deviceName">つないでいる端末。null なら つないでいない。</param>
+    /// <param name="next">つないでいない時の、次の 1 歩の文。</param>
+    /// <param name="last">つないでいない時の、前につないだ端末の文。</param>
+    internal void ShowStatus(TrayState state, string? deviceName, bool usb, string? next = null, string? last = null)
     {
         LampWaiting.Visibility = state == TrayState.Waiting ? Visibility.Visible : Visibility.Collapsed;
         LampConnected.Visibility = state == TrayState.Connected ? Visibility.Visible : Visibility.Collapsed;
@@ -272,9 +386,11 @@ public partial class MainView : UserControl
         MiniLamp.StrokeThickness = 1.5;
 
         var connected = deviceName is not null;
-        DeviceText.Text = deviceName ?? Strings.Get("Main_NoDevice");
-        DeviceText.Foreground = (Brush)FindResource(connected ? "TextBrush" : "TextMutedBrush");
-        RouteLabel.Visibility = RouteChip.Visibility = DisconnectButton.Visibility = connected ? Visibility.Visible : Visibility.Collapsed;
+        DeviceText.Text = deviceName ?? next ?? Strings.Get("Main_NoDevice");
+        DeviceText.Foreground = (Brush)FindResource(connected || next is not null ? "TextBrush" : "TextMutedBrush");
+        LastText.Text = last ?? "";
+        LastText.Visibility = connected || last is null ? Visibility.Collapsed : Visibility.Visible;
+        RouteChip.Visibility = DisconnectButton.Visibility = connected ? Visibility.Visible : Visibility.Collapsed;
         RouteGlyph.Text = usb ? Glyphs.Usb : Glyphs.Lan;
         RouteText.Text = Strings.Get(usb ? "Route_Usb" : "Route_Lan");
     }
@@ -315,28 +431,15 @@ public partial class MainView : UserControl
         var at = template.IndexOf("{0}", StringComparison.Ordinal);
         PanicHotKeyBefore.Text = at < 0 ? template : template[..at].TrimEnd();
         PanicHotKeyAfter.Text = at < 0 ? "" : template[(at + 3)..].TrimStart();
-        PanicHotKeyAfter.Margin = new Thickness(PanicHotKeyAfter.Text is [var first, ..] && char.IsPunctuation(first) ? 2 : 6, 0, 0, 0); // 「.」は鍵帽に寄せる
+        PanicKeys.Margin = new Thickness(0, 2, PanicHotKeyAfter.Text is [var first, ..] && char.IsPunctuation(first) ? 2 : 6, 2); // 「.」は鍵帽に寄せる
         PanicKeys.ItemsSource = KeysOf(hotkey);
     }
 
-    /// <summary>端末の一覧。空なら線画と案内。</summary>
+    /// <summary>端末の一覧。空なら線画と案内。同じ中身なら行を作り直さない(「解除」を押している最中に、ボタンが木から外れないように)。</summary>
     internal void ShowDevices(IReadOnlyList<DeviceRow> rows)
     {
-        DeviceList.ItemsSource = rows;
+        FieldKit.Fill(DeviceList, rows, r => r, AddDeviceButton);
         EmptyDevices.Visibility = rows.Count == 0 && PairPanel.Visibility != Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    /// <summary>設定の欄に今の値を入れる。</summary>
-    internal void LoadSettings()
-    {
-        var s = _host!.Settings;
-        UsbCheck.IsChecked = s.UsbEnabled;
-        LanCheck.IsChecked = s.LanEnabled;
-        StartupCheck.IsChecked = s.StartWithWindows;
-        PortBox.Text = s.Port.ToString(CultureInfo.InvariantCulture);
-        LanguageBox.SelectedItem = LanguageBox.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == s.Language) ?? LanguageBox.Items[0];
-        SaveText.Text = "";
-        SafetyPage.LoadHotkey();
     }
 
     // ===== 確かめの重ね =====
@@ -344,6 +447,7 @@ public partial class MainView : UserControl
     /// <summary>確かめの重ねを出す。進む側のボタンは Enter に付けない。</summary>
     internal void Ask(Confirmation c)
     {
+        _askedFrom = _asking is null ? FocusManager.GetFocusedElement(FocusManager.GetFocusScope(this)) : _askedFrom;
         _asking = c;
         OverlayGlyph.Text = c.Glyph;
         OverlayGlyph.Foreground = (Brush)FindResource(c.Danger ? "DangerBrush" : "AccentBrush");
@@ -356,11 +460,12 @@ public partial class MainView : UserControl
         OverlayFacts.Visibility = c.Facts is { Count: > 0 } ? Visibility.Visible : Visibility.Collapsed;
         OverlayNote.Text = c.Note ?? "";
         OverlayNote.Visibility = c.Note is null ? Visibility.Collapsed : Visibility.Visible;
-        OverlayInput.Text = c.Input ?? "";
+        FieldKit.Put(OverlayInput, c.Input ?? "");
         OverlayInput.Visibility = c.Input is null ? Visibility.Collapsed : Visibility.Visible;
         OverlayCancel.Content = Strings.Get("Confirm_Cancel");
         OverlayOk.Content = c.ConfirmText;
         OverlayOk.Style = (Style)FindResource(c.Danger ? "DangerButton" : "PrimaryButton");
+        AllowOk(!c.Wait);
         Overlay.Visibility = Visibility.Visible;
         Motion.Appear(OverlayCard);
         // 最初のフォーカスは「やめる」か文字の欄(進む側に置かない)
@@ -378,16 +483,23 @@ public partial class MainView : UserControl
         });
     }
 
-    /// <summary>重ね(確かめ、無ければ監視の追加と編集)が出ていれば閉じて真(Esc)。</summary>
+    private void AllowOk(bool ok)
+    {
+        _okTimer.Stop(); // 閉じてすぐ出し直した時も、1 秒を数え直す
+        (OverlayOk.IsEnabled, _okTimer.IsEnabled) = (ok, !ok);
+    }
+
+    /// <summary>重ね(確かめ、無ければ監視の追加と編集)が出ていれば閉じて真(Esc)。ダッシュボードのタイルを引いている間は、引くのをやめる。パネルの画面の Esc は PanelEditor が決める。</summary>
     internal bool CloseOverlay()
     {
         if (_asking is null)
         {
-            return MonitorPage.CloseDialog();
+            return (NavList.SelectedIndex == PanelSection && PanelPage.Escape()) || DashboardPage.CancelDrag() || MonitorPage.CloseDialog();
         }
 
         _asking = null;
         Overlay.Visibility = Visibility.Collapsed;
+        _askedFrom?.Focus(); // 確かめを出した所へ戻す(続けてキーで動かせる)
         return true;
     }
 
@@ -439,7 +551,7 @@ public partial class MainView : UserControl
         var f = host.Settings.Features;
         if (DeskHub.IsOn(f, name) != (check.IsChecked == true))
         {
-            _ = host.ApplySettingsAsync(host.Settings with { Features = DeskHub.Toggle(f, name)! });
+            _ = host.ApplySettingsAsync(s => s with { Features = DeskHub.Toggle(s.Features, name)! });
         }
     }
 
@@ -448,51 +560,16 @@ public partial class MainView : UserControl
     {
         if (_host is { } host && (NowPlayingCheck.IsChecked == true) != host.Settings.NowPlayingEnabled)
         {
-            _ = host.ApplySettingsAsync(host.Settings with { NowPlayingEnabled = NowPlayingCheck.IsChecked == true });
+            _ = host.ApplySettingsAsync(s => s with { NowPlayingEnabled = NowPlayingCheck.IsChecked == true });
         }
     }
 
-    /// <summary>ポートの欄で Enter = 保存。</summary>
-    private void OnFieldKeyDown(object sender, KeyEventArgs e)
+    internal void OnUnpair(object sender, RoutedEventArgs e)
     {
-        if (e.Key == Key.Enter)
+        if (sender is Button { Tag: string deviceId } && _host is { } host && host.Devices.FirstOrDefault(d => d.DeviceId == deviceId) is { } device)
         {
-            e.Handled = true;
-            OnSave(sender, e);
-        }
-    }
-
-    private async void OnSave(object sender, RoutedEventArgs e)
-    {
-        if (_host is not { } host)
-        {
-            return;
-        }
-
-        if (!TryRange(PortBox.Text, 1024, 65535, out var port))
-        {
-            SaveText.Text = Strings.Get("Set_Invalid");
-            SaveText.Foreground = (Brush)FindResource("WarningBrush");
-            return;
-        }
-
-        await host.ApplySettingsAsync(host.Settings with
-        {
-            Port = port,
-            UsbEnabled = UsbCheck.IsChecked == true,
-            LanEnabled = LanCheck.IsChecked == true,
-            StartWithWindows = StartupCheck.IsChecked == true,
-            Language = (LanguageBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "auto",
-        }).ConfigureAwait(true);
-        SaveText.Text = Strings.Get("Set_Saved");
-        SaveText.Foreground = (Brush)FindResource("AccentBrush");
-    }
-
-    private void OnUnpair(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button { Tag: string deviceId })
-        {
-            _ = _host?.UnpairAsync(deviceId);
+            Ask(new Confirmation(Glyphs.Device, Strings.Format("Confirm_Unpair", device.Name), Strings.Get("Confirm_UnpairBody"), Strings.Get("Devices_Unpair"),
+                input => _ = host.UnpairAsync(deviceId), Danger: true));
         }
     }
 
@@ -514,6 +591,7 @@ public partial class MainView : UserControl
         AddDeviceButton.Visibility = Visibility.Collapsed;
         CodeCells.Visibility = DenyButton.Visibility = ApproveButton.Visibility = Visibility.Collapsed;
         CancelPairButton.Visibility = PairButtons.Visibility = Visibility.Visible;
+        FieldKit.LeaveFor(AddDeviceButton, CancelPairButton); // 要求が来ても「やめる」のまま(フォーカスを「許可」へは持っていかない)
         _pairTimer.Start();
         TickPairing();
         Motion.Appear(PairPanel);
@@ -565,7 +643,7 @@ public partial class MainView : UserControl
     }
 
     /// <summary>LinkServer から呼ばれる(UI 以外のスレッド)。画面で許可・拒否を押すか、取り消されるまで待つ。</summary>
-    private async Task<bool> DecideAsync(PairingPrompt prompt, CancellationToken ct)
+    internal async Task<bool> DecideAsync(PairingPrompt prompt, CancellationToken ct)
     {
         var decision = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         await Dispatcher.InvokeAsync(() => ShowRequest(prompt, decision));
@@ -604,6 +682,7 @@ public partial class MainView : UserControl
         CodeCells.ItemsSource = (string[])[.. prompt.Code[..3].Select(c => c.ToString()), " ", .. prompt.Code[3..].Select(c => c.ToString())];
         CodeCells.Visibility = DenyButton.Visibility = ApproveButton.Visibility = Visibility.Visible;
         ApproveButton.IsEnabled = false;
+        DenyButton.IsEnabled = true; // 前の要求を決めた時に押せなくしてある
         Motion.Appear(CodeCells);
         var unlock = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) }; // 番号を見ずに押すのを防ぐ
         unlock.Tick += (_, _) =>
@@ -646,6 +725,7 @@ public partial class MainView : UserControl
         PairPanel.Visibility = Visibility.Collapsed;
         CodeCells.Visibility = DenyButton.Visibility = ApproveButton.Visibility = Visibility.Collapsed;
         AddDeviceButton.Visibility = Visibility.Visible;
+        FieldKit.LeaveFor(PairPanel, AddDeviceButton);
         EmptyDevices.Visibility = DeviceList.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 

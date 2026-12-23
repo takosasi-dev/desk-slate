@@ -2,18 +2,20 @@
 // 標準入力: --pair の 6 桁 / p(非常停止) / f <機能> / k・s・o(キー・スクリプト・電源の動作) / t・c(端末で打つ文の Enter・クリップボードを読む) / w <exe>(前面のアプリ) / b <exe>(入力を送らないアプリ) /
 // e(見本のスクリプトを書き換える) / a(偽の音の切り替え) / n(偽の曲の再生と停止) / m <clipboard|type> / r(復帰) / q。
 // 実行器・音・クリップボード・値・監視・センサー・地震・再生中の曲・アイコン・窓を前へ出す口は偽の口(ServeFakes・ServeDashboard)で、注入も実行もせず、ネットにも出ない。写真だけ本物で DESKSLATE_DATA_DIR\photos に保存。adb は使わない。出す行に中身の文字を出さない(INV-11)。
+// 外部タイル(追補1)は --ext で渡したフォルダだけを読む(既定は読まない。App が使う本物の口は見ない)。検査の結果は「LOG 外部タイル <名前>: ok」のように出る。
 using System.Globalization;
 using System.Net.Sockets;
 using DeskSlate.Core;
 using DeskSlate.Link;
+using DeskSlate.Platform;
 
 namespace DeskSlate.Probe;
 
 internal static class ServeCommand
 {
-    internal const string Usage = "serve [--port <0-65535>] [--pair] [--foreground <exe名>] [--sample-panel] [--sample-dashboard] [--sensors] [--quake-file <ファイル>]";
+    internal const string Usage = "serve [--port <0-65535>] [--pair] [--foreground <exe名>] [--sample-panel] [--sample-dashboard] [--sensors] [--quake-file <ファイル>] [--apps <1-17>] [--ext <フォルダ>] [--wave] [--name <PC の名前>]";
 
-    internal sealed record Options(int Port, bool Pair, string? Foreground, bool SamplePanel = false, bool SampleDashboard = false, bool Sensors = false, string? QuakeFile = null);
+    internal sealed record Options(int Port, bool Pair, string? Foreground, bool SamplePanel = false, bool SampleDashboard = false, bool Sensors = false, string? QuakeFile = null, int Apps = 2, string? Ext = null, bool Wave = false, string? Name = null);
 
     internal static int Run(string[] args)
     {
@@ -42,6 +44,10 @@ internal static class ServeCommand
         var sampleDashboard = false;
         var sensors = false;
         string? quakeFile = null;
+        var apps = 2;
+        string? ext = null;
+        var wave = false;
+        string? name = null;
         for (var i = 0; i < args.Length; i++)
         {
             switch (args[i])
@@ -67,12 +73,24 @@ internal static class ServeCommand
                 case "--quake-file" when i + 1 < args.Length:
                     quakeFile = args[++i];
                     break;
+                case "--apps" when i + 1 < args.Length && int.TryParse(args[i + 1], NumberStyles.None, CultureInfo.InvariantCulture, out apps) && apps is >= 1 and <= 17:
+                    i++;
+                    break;
+                case "--ext" when i + 1 < args.Length:
+                    ext = args[++i];
+                    break;
+                case "--wave":
+                    wave = true;
+                    break;
+                case "--name" when i + 1 < args.Length:
+                    name = args[++i];
+                    break;
                 default:
                     return null;
             }
         }
 
-        return new Options(port, pair, foreground, sample, sampleDashboard, sensors, quakeFile);
+        return new Options(port, pair, foreground, sample, sampleDashboard, sensors, quakeFile, apps, ext, wave, name);
     }
 
     /// <summary>q か ct の取り消しまで待ち受ける。標準入力が終わっても(EOF)止まらない。</summary>
@@ -112,7 +130,7 @@ internal static class ServeCommand
         hub.Trace += Out;
 
         // Phase 3〜5: 音とクリップボードは偽、写真は本物で DESKSLATE_DATA_DIR\photos へ(設定の photoDir は書き換えない)
-        var audio = new ServeAudio(Out);
+        var audio = new ServeAudio(Out, o.Apps);
         var clipboard = new ServeClipboard(Out);
         var photoDir = Path.Combine(paths.DataDir, "photos");
         using var photo = new PhotoReceiver(() => hub.Settings with { PhotoDir = photoDir }, clipboard, clock, log.Write, name => Out($"PHOTO saved {name}"));
@@ -124,12 +142,16 @@ internal static class ServeCommand
             return 2;
         }
 
-        var nowPlaying = new ServeNowPlaying(clock);
+        var ext = new ExtTileStore(log.Write);
+        using var extWatcher = o.Ext is { } extDir ? new ExtTileWatcher(extDir, ext, () => hub.Settings.Features.Ext, clock, log.Write) : null;
+        extWatcher?.Scan(); // 見本のページに、もう置いてある物を並べるため
+        var nowPlaying = new ServeNowPlaying(clock, Out, ServeImages.ReadOrNull(Path.Combine(paths.DataDir, "sample-art", "cover.jpg")));
         using var dashboard = new DashboardService(() => hub.Settings with { SensorHostEnabled = o.Sensors, QuakeEnabled = o.QuakeFile is not null },
-            new ServeMetrics(), new ServeProbes(Out), new ServeSensors(o.Sensors), new ServeQuake(o.QuakeFile), clock, log.Write, quakeSandbox: true) { NowPlaying = nowPlaying };
+            new ServeMetrics(o.Wave), new ServeProbes(Out), new ServeSensors(o.Sensors, o.Wave), new ServeQuake(o.QuakeFile), clock, log.Write, quakeSandbox: true) { NowPlaying = nowPlaying, Ext = extWatcher is null ? null : ext, English = () => hub.Settings.Language == "en" };
         dashboard.Alert += a => Out($"ALERT {a.Kind}"); // 文は監視の名前を含むので出さない
-        var mixer = new MixerService(audio, () => hub.Settings, log.Write) { Save = hub.UpdateAsync };
         var mic = new ServeMic(Out);
+        var icons = new ServeIcons(Path.Combine(paths.DataDir, "sample-art"));
+        var mixer = new MixerService(audio, () => hub.Settings, log.Write) { Save = hub.UpdateAsync, Mic = mic, Icons = icons };
         hub.Attach(new DeskServices(
             mixer,
             new PadTranslator(hub.Keys, () => hub.Settings, clock),
@@ -139,9 +161,10 @@ internal static class ServeCommand
             mic,
             new HoldKeys(hub.Keys, () => hub.Settings, Foreground, clock, log.Write, runner.Slot),
             nowPlaying,
-            new ServeIcons(),
+            icons,
             clipboard,
-            () => ["code.exe", "notepad.exe"])); // 動いている exe(偽)
+            () => ["code.exe", "notepad.exe"], // 動いている exe(偽)
+            new PictureStore(paths.Icons).Read));
         runner.Extras = new PanelExtras(new ServePower(Out), mic, mixer, hub.ShowPageAsync, hub.ShowTabAsync, () => hub.SetPanicAsync(true), new ServeFocus(Out), hub.LiveStateOf);
 
         var samplePath = Path.Combine(paths.DataDir, SamplePanel.ScriptName);
@@ -164,7 +187,7 @@ internal static class ServeCommand
         {
             if (hub.Settings.Dashboard.Pages.Count == 0 && hub.Settings.Monitors.Count == 0)
             {
-                var (sampleDash, sampleMonitors) = SampleDashboard.Create();
+                var (sampleDash, sampleMonitors) = SampleDashboard.Create(ext.Choices);
                 await hub.UpdateAsync(s => s with { Dashboard = sampleDash, Monitors = sampleMonitors }).ConfigureAwait(false);
                 Out($"SAMPLE dashboard pages={sampleDash.Pages.Count.ToString(CultureInfo.InvariantCulture)} tiles={sampleDash.Pages.Sum(p => p.Tiles.Count).ToString(CultureInfo.InvariantCulture)} monitors={sampleMonitors.Count.ToString(CultureInfo.InvariantCulture)}");
             }
@@ -206,7 +229,7 @@ internal static class ServeCommand
         }
 
         // LAN は使わない(0.0.0.0 で待たない)。設定の lanEnabled も見ない
-        var server = new LinkServer(new LinkOptions { Port = o.Port, LanEnabled = false, AppVersion = typeof(ServeCommand).Assembly.GetName().Version?.ToString(3) ?? "0.0.0" },
+        var server = new LinkServer(new LinkOptions { Port = o.Port, LanEnabled = false, PcName = o.Name ?? Environment.MachineName, AppVersion = typeof(ServeCommand).Assembly.GetName().Version?.ToString(3) ?? "0.0.0" },
             identity, registry, Save, new AuthThrottle(clock), clock, log.Write, OnSession);
         try
         {
@@ -223,6 +246,7 @@ internal static class ServeCommand
 
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var dashRun = dashboard.RunAsync(stop.Token);
+        var extRun = extWatcher?.RunAsync(stop.Token) ?? Task.CompletedTask;
         TaskCompletionSource<string>? pendingCode = null;
         IDisposable? pairing = null;
         if (o.Pair)
@@ -340,7 +364,7 @@ internal static class ServeCommand
                 }
                 else if (line == "a")
                 {
-                    Out($"AUDIO chrome.exe active={(audio.ToggleActive() ? "true" : "false")}"); // 次の見回りで MixerState が送られる
+                    Out($"AUDIO browser.exe active={(audio.ToggleActive() ? "true" : "false")}"); // 次の見回りで MixerState が送られる
                 }
                 else if (line == "r")
                 {
@@ -373,6 +397,7 @@ internal static class ServeCommand
         await server.DisposeAsync().ConfigureAwait(false); // Bye(shutdown)
         await stop.CancelAsync().ConfigureAwait(false);
         await dashRun.ConfigureAwait(false);
+        await extRun.ConfigureAwait(false);
         Out("BYE");
         return 0;
     }

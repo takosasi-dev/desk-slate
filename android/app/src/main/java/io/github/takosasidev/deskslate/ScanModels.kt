@@ -2,6 +2,11 @@
 // 中身の文字(text)は画面にだけ出し、ログに書かない(INV-11)。
 package io.github.takosasidev.deskslate
 
+import android.graphics.Bitmap
+
+/** 撮って縮めた写真と、確かめの画面の小さな絵(メモリの中だけ。INV-11)。 */
+class Shot(val jpeg: ByteArray, val thumb: Bitmap)
+
 /** 履歴の 1 行(端末のメモリの中。直近 20 件。FR-23)。 */
 data class ScanHistoryItem(
     val scanId: Long,

@@ -1,5 +1,5 @@
-// T1 パネルの決まり(時刻は引数でもらう純粋な部分): ページの決め方(新しい並び・ShowPage と force・左右)、ボタンに出す値(ButtonLive)、
-// 押下の追跡(pressId・2 秒の応答なし・1 秒の重ね表示・遅れて届いた結果)、押している間だけのボタンの送り直しと離す、送る関所、
+// T1 パネルの決まり(時刻は引数でもらう純粋な部分): ページの決め方(新しい並び・ShowPage と force)、ボタンに出す値(ButtonLive)、
+// 押下の追跡(pressId・2 秒の応答なし・結果を出す長さ・遅れて届いた結果)、押している間だけのボタンの送り直しと離す、送る関所、
 // 結果の理由から重ねる文(画面設計書 §4.2 の表)。
 // Compose を参照しない(JVM の単体テストで確かめる)。押下の追跡はメインスレッドだけで触る。
 package io.github.takosasidev.deskslate
@@ -14,14 +14,6 @@ object Pages {
      */
     fun onShowPage(layout: PanelLayout?, current: String?, target: String, auto: Boolean, force: Boolean = false): String? =
         if ((auto || force) && layout?.page(target) != null) target else current
-
-    /** 「<」「>」となぞり: [delta] だけ動く。端で止める(回り込まない)。 */
-    fun step(layout: PanelLayout?, current: String?, delta: Int): String? {
-        val pages = layout?.pages.orEmpty()
-        if (pages.isEmpty()) return null
-        val i = pages.indexOfFirst { it.id == current }.coerceAtLeast(0)
-        return pages[(i + delta).coerceIn(0, pages.lastIndex)].id
-    }
 }
 
 /** ボタンに出す値(ButtonLive)の決まり。値はセッションの間だけ持ち、切れたら捨てる(Connector の clearPanel)。 */
@@ -66,6 +58,9 @@ class PressTracker {
     var overlays: Map<String, Overlay> = emptyMap()
         private set
 
+    /** 結果を待っているボタンの ID(押したままのボタンは沈んだ鍵が答えなので入れない)。 */
+    val waiting: Set<String> get() = sent.values.filter { !it.timedOut && !it.hold }.mapTo(HashSet()) { it.buttonId }
+
     /**
      * そのボタンの結果を待っている最中か(「応答なし」になった後は偽)。真の間は同じボタンの押下を送らない:
      * 1 回触れたつもりの押下が 0.2 秒の間に 3 回届いた事があった(本物の実行の確かめ 2026-11-27)。結果はふつう数十 ms で返るので、
@@ -84,7 +79,7 @@ class PressTracker {
     }
 
     /**
-     * 結果が届いた: 覚えている押下なら、そのボタンに [SHOW_MS] 重ねて真。知らない pressId は捨てて偽。
+     * 結果が届いた: 覚えている押下なら、そのボタンに重ねて真(成功は [SHOW_MS]、断りと失敗は理由を読めるよう [FAIL_SHOW_MS])。知らない pressId は捨てて偽。
      * 押したままのボタンの成功は重ねない(沈んだ鍵が答え)。「応答なし」を出していれば消す。
      */
     fun result(r: ButtonResult, now: Long): Boolean {
@@ -92,7 +87,7 @@ class PressTracker {
         overlays = if (s.hold && r.ok) {
             overlays - s.buttonId
         } else {
-            overlays + (s.buttonId to Overlay(r.ok, if (r.ok) null else r.reason, r.detail, now + SHOW_MS))
+            overlays + (s.buttonId to Overlay(r.ok, if (r.ok) null else r.reason, r.detail, now + if (r.ok) SHOW_MS else FAIL_SHOW_MS))
         }
         return true
     }
@@ -103,7 +98,7 @@ class PressTracker {
         for (s in sent.values) {
             if (!s.timedOut && now - s.at >= ACK_MS) {
                 s.timedOut = true
-                overlays = overlays + (s.buttonId to Overlay(false, NO_RESPONSE, null, now + SHOW_MS))
+                overlays = overlays + (s.buttonId to Overlay(false, NO_RESPONSE, null, now + FAIL_SHOW_MS))
                 changed = true
             }
         }
@@ -127,6 +122,7 @@ class PressTracker {
     companion object {
         const val ACK_MS = 2_000L
         const val SHOW_MS = 1_000L
+        const val FAIL_SHOW_MS = 2_500L
         const val NO_RESPONSE = "no_response"
         private const val KEEP = 32
     }
@@ -184,7 +180,7 @@ class HoldTracker {
     }
 }
 
-/** 重ねる文(画面設計書 §4.2 の表。launch_failed と知らない理由は表に無いので仮決めの文)。 */
+/** 重ねる文(画面設計書 §4.2 の表。違うのは disabled だけ: 非常停止と見分けられるように分けた。launch_failed と知らない理由は表に無いので仮決めの文)。 */
 fun overlayText(o: Overlay): UiText = when {
     o.ok -> UiText(R.string.result_ok)
     else -> when (o.reason) {
@@ -193,18 +189,23 @@ fun overlayText(o: Overlay): UiText = when {
         "busy" -> UiText(R.string.result_busy)
         "timeout" -> UiText(R.string.result_timeout)
         "exit_code" -> UiText(R.string.result_exit_code, o.detail ?: "?")
-        "blocked_app" -> UiText(R.string.result_blocked_app)
-        "panic", "disabled" -> UiText(R.string.result_stopped)
+        "blocked_app" -> UiText(R.string.key_blocked_app)
+        "panic" -> UiText(R.string.result_stopped)
+        "disabled" -> UiText(R.string.result_disabled) // PC の「安全」でその種類の動作がオフ
         "unknown_button" -> UiText(R.string.result_unknown_button)
         "launch_failed" -> UiText(R.string.result_launch_failed)
+        LONG_PRESS -> UiText(R.string.result_long_press)
         PressTracker.NO_RESPONSE -> UiText(R.string.result_no_response)
         else -> UiText(R.string.result_failed)
     }
 }
 
-/** 重ねの灯: 成功は OK、応答なしは待機(消えた灯)、断りと失敗は問題。 */
+/** 長く押した時だけ動くボタンを短く押した(失敗ではなく、押し方の案内)。 */
+private const val LONG_PRESS = "long_press"
+
+/** 重ねの灯: 成功は OK、応答なしと押し方の案内は待機(消えた灯)、断りと失敗は問題。 */
 fun overlayTone(o: Overlay): Tone = when {
     o.ok -> Tone.OK
-    o.reason == PressTracker.NO_RESPONSE -> Tone.IDLE
+    o.reason == PressTracker.NO_RESPONSE || o.reason == LONG_PRESS -> Tone.IDLE
     else -> Tone.PROBLEM
 }

@@ -2,10 +2,12 @@
 // 1. スイッチ: UI オートメーションの「切り替え」は OnToggle だけを呼び、Click を出さない。この本体はスイッチを Click で受けて
 //    設定の値で描き直すので、そのままだと見た目だけ変わって設定に入らない。OnToggle から Click を出す部品に替える。
 // 2. 名前: 記号と字を並べたボタンやスイッチは、中身が文字列でないので名前が空になる。最初の字(記号でない TextBlock)か ToolTip を名前にする。
+// 3. 選び(ComboBox): 閉じたまま車輪・矢印・文字で中身が変わらないようにする。選んだ瞬間に保存する欄が多く、触れただけで 8 ステップの動作が空になる。
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 
 namespace DeskSlate.App;
@@ -85,6 +87,39 @@ internal static class Accessibility
         _registered = true;
         // Loaded は窓に載った時しか来ない(窓なしの確かめで見られない)。SizeChanged は並べた時に来る
         EventManager.RegisterClassHandler(typeof(ButtonBase), FrameworkElement.SizeChangedEvent, new SizeChangedEventHandler((s, _) => NameFromContent((ButtonBase)s)));
+        EventManager.RegisterClassHandler(typeof(ComboBox), UIElement.PreviewMouseWheelEvent, new MouseWheelEventHandler(OnComboWheel));
+        EventManager.RegisterClassHandler(typeof(ComboBox), UIElement.PreviewKeyDownEvent, new KeyEventHandler(OnComboKey));
+        EventManager.RegisterClassHandler(typeof(ComboBox), UIElement.PreviewTextInputEvent, new TextCompositionEventHandler(OnComboText));
+    }
+
+    /// <summary>閉じている間の車輪は、選びを変えずに、下のページの巻きへ回す。</summary>
+    private static void OnComboWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (sender is ComboBox { IsDropDownOpen: false } box)
+        {
+            e.Handled = true;
+            (VisualTreeHelper.GetParent(box) as UIElement)?.RaiseEvent(new MouseWheelEventArgs(e.MouseDevice, e.Timestamp, e.Delta) { RoutedEvent = UIElement.MouseWheelEvent, Source = box });
+        }
+    }
+
+    /// <summary>閉じている間の矢印は、選びを変えずに一覧を開く(中で矢印、Enter で決まり、Esc でやめる)。</summary>
+    private static void OnComboKey(object sender, KeyEventArgs e)
+    {
+        if (sender is ComboBox { IsDropDownOpen: false } box && Keyboard.Modifiers == ModifierKeys.None
+            && e.Key is Key.Up or Key.Down or Key.Left or Key.Right or Key.Home or Key.End or Key.PageUp or Key.PageDown)
+        {
+            e.Handled = true;
+            box.IsDropDownOpen = true;
+        }
+    }
+
+    private static void OnComboText(object sender, TextCompositionEventArgs e)
+    {
+        if (sender is ComboBox { IsDropDownOpen: false } box && !string.IsNullOrWhiteSpace(e.Text))
+        {
+            e.Handled = true;
+            box.IsDropDownOpen = true;
+        }
     }
 
     internal static void NameFromContent(ButtonBase b)

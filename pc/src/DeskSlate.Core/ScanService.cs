@@ -85,13 +85,23 @@ public sealed class ScanService
         _delay = delay ?? Task.Delay;
     }
 
-    /// <summary>InputGate を通った ScanText だけが来る(FR-3 の判定は打ち始めに 1 回。§10)。結果の reason は not_typable・too_long・busy(ボタンの打ち込みの途中)。</summary>
-    public async Task<ScanResultMsg> HandleAsync(ScanTextMsg scan, CancellationToken ct)
+    /// <summary>
+    /// 読み取った文字を打つ(かクリップボードに入れる)。結果の reason は not_typable・too_long・busy(ボタンの打ち込みの途中)と、門番の理由。
+    /// 仕様書 §10 は「FR-3 の判定は打ち始めに 1 回」だが、非常停止の間は何も注入しない(INV-10)に合わせ、1 文字ごとに見て、断られたらそこで止める。
+    /// </summary>
+    /// <param name="gate">その操作を今断るなら理由(DeskHub の門番)。null なら見ない。</param>
+    public async Task<ScanResultMsg> HandleAsync(ScanTextMsg scan, CancellationToken ct, Func<Operation, string?>? gate = null)
     {
         var s = _settings();
         var chars = scan.Text.Length.ToString(CultureInfo.InvariantCulture);
         if (s.ScanMode == "clipboard")
         {
+            if (gate?.Invoke(Operation.ScanClipboard) is { } closed)
+            {
+                _log($"scan clipboard {closed} chars={chars}");
+                return new(scan.ScanId, false, closed);
+            }
+
             if (scan.Text.Length > TypePlanner.MaxClipboardLength)
             {
                 _log($"scan clipboard too_long chars={chars}");
@@ -123,6 +133,13 @@ public sealed class ScanService
                 if (i > 0 && interval > TimeSpan.Zero)
                 {
                     await _delay(interval, ct).ConfigureAwait(false);
+                }
+
+                ct.ThrowIfCancellationRequested();
+                if (gate?.Invoke(Operation.ScanType) is { } blocked)
+                {
+                    _log($"scan type {blocked} chars={chars}");
+                    return new(scan.ScanId, false, blocked);
                 }
 
                 _keys.Send(steps[i]);

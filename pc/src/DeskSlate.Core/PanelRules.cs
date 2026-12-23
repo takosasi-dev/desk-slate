@@ -10,8 +10,9 @@ public static partial class PanelRules
 {
     private static readonly string[] OpenKinds = ["app", "file", "folder", "url"];
     private static readonly string[] ScriptExtensions = [".ps1", ".bat", ".cmd", ".exe"];
-    // , ; = は cmd が区切りとして読み、引用符の付かない場所では手前までの別のファイル(a,b.bat なら a.bat)が動く(2026-11-26 の点検で再現)
-    private static readonly char[] BatForbidden = ['&', '|', '<', '>', '^', '%', '"', ',', ';', '=', '('];
+    // , ; = は cmd が区切りとして読み、引用符の付かない場所では手前までの別のファイル(a,b.bat なら a.bat)が動く(2026-11-26 の点検で再現)。
+    // & < > ( ) @ ^ | のどれかがあると、空白のある場所でも cmd /c が外側の引用符を外し、空白の手前までの別のファイルが動く(cmd /? の決まり)
+    private static readonly char[] BatForbidden = ['&', '|', '<', '>', '^', '%', '"', ',', ';', '=', '(', ')', '@'];
 
     /// <summary>「開く」: bad_kind・empty_target・url_scheme。</summary>
     public static string? CheckOpen(OpenAction action)
@@ -82,19 +83,14 @@ public static partial class PanelRules
     public static string? CheckScript(ScriptAction action)
     {
         var path = action.Path ?? "";
-        if (path.StartsWith(@"\\", StringComparison.Ordinal) || path.StartsWith("//", StringComparison.Ordinal))
+        if (IsNetworkPath(path))
         {
-            return "network_path";
+            return "network_path"; // 割り当てたネットワークのドライブ(Z:\ など)も、ローカルのドライブではない(§9.5)
         }
 
         if (!LocalDrivePath().IsMatch(path))
         {
             return "not_absolute";
-        }
-
-        if (IsNetworkDrive(path))
-        {
-            return "network_path"; // 割り当てたネットワークのドライブ(Z:\ など)も、ローカルのドライブではない(§9.5)
         }
 
         var ext = Path.GetExtension(path).ToLowerInvariant();
@@ -200,6 +196,20 @@ public static partial class PanelRules
         return null;
     }
 
+    /// <summary>
+    /// 「長く押した時の動作」(無ければ null): long_hold(押している間だけ押すキーは、普段の動作でも長く押した時の動作でも一緒に使えない)・
+    /// long_toggle(トグルの側はボタンに 1 つだけ覚える)と、その種類の判定。
+    /// </summary>
+    public static string? CheckLong(PanelButtonDef button, Panel? panel = null) => button.LongAction switch
+    {
+        _ when button is { LongOnly: true, NeedsLongPress: false } => "long_hold",
+        null => null,
+        KeysAction { Hold: true } => "long_hold",
+        _ when button.Action is KeysAction { Hold: true } => "long_hold",
+        ToggleAction => "long_toggle",
+        var a => CheckAction(a, panel),
+    };
+
     /// <summary>「ページへ移る」: page_missing(空。panel を渡せば、そのパネルに無いページも)。</summary>
     public static string? CheckPage(PageAction action, Panel? panel = null) =>
         string.IsNullOrEmpty(action.PageId) || (panel is not null && !panel.Pages.Any(p => p.Id == action.PageId)) ? "page_missing" : null;
@@ -286,7 +296,7 @@ public static partial class PanelRules
             return "bad_color";
         }
 
-        return icon is not null && !PanelLimits.Icons.Contains(icon) ? "bad_icon" : null;
+        return icon is not null && !PanelLimits.Icons.Contains(icon) && PanelLimits.PictureOf(icon) is null ? "bad_icon" : null;
     }
 
     // exe の名前だけ(小文字、.exe で終わる、場所を含まない)。音量の対象とミュートの値に使う
@@ -340,6 +350,11 @@ public static partial class PanelRules
                 {
                     issues.Add(new(action, page.Id, b.Id));
                 }
+
+                if (CheckLong(b, panel) is { } longer)
+                {
+                    issues.Add(new(longer, page.Id, b.Id));
+                }
             }
         }
 
@@ -349,8 +364,14 @@ public static partial class PanelRules
     private static bool Inside(PanelButtonDef b, int rows, int cols) => b.Row >= 0 && b.Row < rows && b.Col >= 0 && b.Col < cols;
 
     // ponytail: SUBST でローカルのフォルダに当てたドライブは見分けない(書き換えの危険はローカルのフォルダと同じ)
-    private static bool IsNetworkDrive(string path)
+    /// <summary>ネットワークの場所か: \\ か // で始まる(混ざっていても、Windows は同じに扱う)か、割り当てたネットワークのドライブ。つながらないと長く待つので、開いて確かめる前に見る。</summary>
+    public static bool IsNetworkPath(string path)
     {
+        if (path.Length < 2 || path[1] != ':')
+        {
+            return path.Length > 1 && path[0] is '\\' or '/' && path[1] is '\\' or '/';
+        }
+
         try
         {
             return new DriveInfo(path[..1]).DriveType == DriveType.Network;

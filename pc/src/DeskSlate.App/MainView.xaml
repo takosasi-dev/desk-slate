@@ -3,90 +3,119 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:DeskSlate.App">
     <!-- メインの画面(P2、机の上の操作卓): 上に帯、左に一覧(状態・パネル・安全・設定)、右に中身、下に待ち受けの帯、全体の上に確かめの重ね。
-         状態 = 状態の灯 / 非常停止のきのこ / 機能のタイル / 端末(空の絵・ペアリングの升と輪)。パネル = PanelEditor(P3)、安全 = SafetyView(P8)、設定 = 分類ごとの欄。
+         状態 = 接続の札 / 非常停止のきのこ / 最近の操作 / 機能の入切(幅があれば 2 列)、下に端末(空の絵・ペアリングの升と輪)。パネル = PanelEditor(P3)、安全 = SafetyView(P8)、設定 = 分類ごとの欄。
          色は Theme.xaml の DynamicResource だけ。文言の入る型はここに置く(Theme.xaml はアプリの最初に 1 回しか読まれず、言語が固まる) -->
     <UserControl.Resources>
-        <!-- 機能のタイル(CheckBox): 記号・名前・灯とオン/オフの文字。オンは灯が点き、縁と記号が差し色になる。押すと 1px 沈む -->
-        <Style x:Key="FeatureTile" TargetType="CheckBox">
-            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Margin" Value="0,0,8,10" />
-            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="CheckBox">
-                        <Grid>
-                            <Border x:Name="Shadow" CornerRadius="8" Margin="0,2,0,-2" Background="{DynamicResource EdgeShadowBrush}" />
-                            <Border x:Name="Bd" CornerRadius="8" BorderThickness="1" Padding="6,10,6,8" SnapsToDevicePixels="True"
-                                    Background="{DynamicResource SurfaceAltBrush}" BorderBrush="{DynamicResource LineBrush}">
-                                <Grid>
-                                    <Border Height="1" Margin="4,-9,4,0" VerticalAlignment="Top" Background="{DynamicResource EdgeHighlightBrush}" />
-                                    <StackPanel>
-                                        <TextBlock x:Name="Glyph" Style="{StaticResource Icon}" FontSize="22" HorizontalAlignment="Center" Margin="0,2,0,8"
-                                                   Foreground="{DynamicResource TextMutedBrush}" />
-                                        <ContentPresenter HorizontalAlignment="Center" RecognizesAccessKey="True" TextElement.FontSize="12">
-                                            <ContentPresenter.Resources>
-                                                <Style TargetType="TextBlock">
-                                                    <Setter Property="TextWrapping" Value="Wrap" />
-                                                    <Setter Property="TextAlignment" Value="Center" />
-                                                </Style>
-                                            </ContentPresenter.Resources>
-                                        </ContentPresenter>
-                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,8,0,0">
-                                            <Grid Width="8" Height="8" VerticalAlignment="Center" Margin="0,0,6,0">
-                                                <Ellipse x:Name="LampOff" Stroke="{DynamicResource TextMutedBrush}" StrokeThickness="1.5" />
-                                                <Ellipse x:Name="LampOn" Fill="{DynamicResource AccentBrush}" Visibility="Hidden">
-                                                    <Ellipse.Effect>
-                                                        <DropShadowEffect Color="{StaticResource AccentColor}" BlurRadius="8" ShadowDepth="0" Opacity="0.9" />
-                                                    </Ellipse.Effect>
-                                                </Ellipse>
-                                            </Grid>
-                                            <TextBlock x:Name="StateWord" Text="{local:Str Off}" FontSize="11" FontFamily="{DynamicResource MonoFont}"
-                                                       Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
-                                        </StackPanel>
-                                    </StackPanel>
-                                </Grid>
-                            </Border>
-                        </Grid>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="Tag" Value="panel"><Setter TargetName="Glyph" Property="Text" Value="{x:Static local:Glyphs.Panel}" /></Trigger>
-                            <Trigger Property="Tag" Value="mixer"><Setter TargetName="Glyph" Property="Text" Value="{x:Static local:Glyphs.Mixer}" /></Trigger>
-                            <Trigger Property="Tag" Value="dashboard"><Setter TargetName="Glyph" Property="Text" Value="{x:Static local:Glyphs.Dashboard}" /></Trigger>
-                            <Trigger Property="Tag" Value="scan"><Setter TargetName="Glyph" Property="Text" Value="{x:Static local:Glyphs.Scan}" /></Trigger>
-                            <Trigger Property="Tag" Value="pad"><Setter TargetName="Glyph" Property="Text" Value="{x:Static local:Glyphs.Pad}" /></Trigger>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource LineHoverBrush}" />
-                            </Trigger>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBrush}" />
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentLineBrush}" />
-                                <Setter TargetName="Glyph" Property="Foreground" Value="{DynamicResource AccentBrush}" />
-                                <Setter TargetName="LampOn" Property="Visibility" Value="Visible" />
-                                <Setter TargetName="LampOff" Property="Visibility" Value="Hidden" />
-                                <Setter TargetName="StateWord" Property="Text" Value="{local:Str On}" />
-                                <Setter TargetName="StateWord" Property="Foreground" Value="{DynamicResource AccentBrush}" />
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Margin" Value="0,1,0,-1" />
-                                <Setter TargetName="Shadow" Property="Margin" Value="0,1,0,-1" />
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Opacity" Value="0.4" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
+        <!-- 左の一覧の 1 行: 記号・名前・印(数や止めている印)・Ctrl+数字。窓が狭い(NavCompact)と記号と印だけ、低い(NavShort)と行を詰める -->
+        <Style x:Key="NavRow" TargetType="ListBoxItem" BasedOn="{StaticResource NavItem}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding NavShort, RelativeSource={RelativeSource AncestorType=local:MainView}}" Value="True">
+                    <Setter Property="Padding" Value="12,6,10,6" />
+                </DataTrigger>
+            </Style.Triggers>
         </Style>
-        <!-- 左の一覧の 1 行: 記号・名前・印(数や止めている印)・Ctrl+数字 -->
-        <Style x:Key="NavHint" TargetType="TextBlock">
+        <Style x:Key="NavGlyph" TargetType="TextBlock" BasedOn="{StaticResource Icon}">
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="Margin" Value="0,0,12,0" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding NavCompact, RelativeSource={RelativeSource AncestorType=local:MainView}}" Value="True">
+                    <Setter Property="Margin" Value="0" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="NavName" TargetType="TextBlock">
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding NavCompact, RelativeSource={RelativeSource AncestorType=local:MainView}}" Value="True">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="NavHint" TargetType="TextBlock" BasedOn="{StaticResource NavName}">
             <Setter Property="DockPanel.Dock" Value="Right" />
             <Setter Property="FontFamily" Value="{DynamicResource MonoFont}" />
             <Setter Property="FontSize" Value="10" />
             <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
             <Setter Property="Opacity" Value="0.7" />
-            <Setter Property="VerticalAlignment" Value="Center" />
             <Setter Property="Margin" Value="8,0,0,0" />
+        </Style>
+        <!-- 止めている印(四角)と、数の印。細い形では記号の右上に重ねる(負の余白で、記号の場所を取らない) -->
+        <Style x:Key="NavMark" TargetType="Border">
+            <Setter Property="DockPanel.Dock" Value="Right" />
+            <Setter Property="Width" Value="8" />
+            <Setter Property="Height" Value="8" />
+            <Setter Property="CornerRadius" Value="2" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding NavCompact, RelativeSource={RelativeSource AncestorType=local:MainView}}" Value="True">
+                    <Setter Property="HorizontalAlignment" Value="Right" />
+                    <Setter Property="VerticalAlignment" Value="Top" />
+                    <Setter Property="Margin" Value="-14,-4,-6,-4" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="NavBadge" TargetType="Border">
+            <Setter Property="DockPanel.Dock" Value="Right" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="6,0,6,1" />
+            <Setter Property="MinWidth" Value="18" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding NavCompact, RelativeSource={RelativeSource AncestorType=local:MainView}}" Value="True">
+                    <Setter Property="Padding" Value="4,0,4,1" />
+                    <Setter Property="MinWidth" Value="15" />
+                    <Setter Property="HorizontalAlignment" Value="Right" />
+                    <Setter Property="VerticalAlignment" Value="Top" />
+                    <Setter Property="Margin" Value="-24,-9,-9,-9" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- 機能の行の記号: オンの間は差し色 -->
+        <Style x:Key="FeatureGlyph" TargetType="TextBlock" BasedOn="{StaticResource Icon}">
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="Margin" Value="2,1,10,0" />
+            <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsChecked, RelativeSource={RelativeSource AncestorType=CheckBox}}" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- 最近の操作の一覧: 選んだ行は地が一段明るい。キーボードの印は行の中に描く(外に描くと、流れる枠の端で切れる) -->
+        <Style x:Key="RecentItem" TargetType="ListBoxItem">
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+            <Setter Property="AutomationProperties.Name" Value="{Binding Spoken}" />
+            <Setter Property="FocusVisualStyle">
+                <Setter.Value>
+                    <Style>
+                        <Setter Property="Control.Template">
+                            <Setter.Value>
+                                <ControlTemplate>
+                                    <Rectangle Margin="1" RadiusX="6" RadiusY="6" Stroke="{DynamicResource AccentBrush}" StrokeThickness="2" SnapsToDevicePixels="True" />
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </Setter.Value>
+            </Setter>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Bd" Background="Transparent" CornerRadius="6" Padding="10,5" SnapsToDevicePixels="True">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SurfaceAltBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
     </UserControl.Resources>
 
@@ -114,96 +143,131 @@
                 </DockPanel>
             </Border>
 
-            <!-- 左の一覧(中身のある 8 つ。画面設計書 §1 の順)。Ctrl+1〜8 で切り替える -->
-            <Border DockPanel.Dock="Left" Width="200" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,1,0">
+            <!-- 左の一覧(中身のある 8 つ。画面設計書 §1 の順)。Ctrl+1〜8 で切り替える。窓の幅が 900 未満なら記号だけの細い形(名前はツールチップと読み上げに残す) -->
+            <Border DockPanel.Dock="Left" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,1,0">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Width" Value="200" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding NavCompact, RelativeSource={RelativeSource AncestorType=local:MainView}}" Value="True">
+                                <Setter Property="Width" Value="60" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
                 <DockPanel>
-                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="22,20,0,14">
+                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal">
+                        <StackPanel.Style>
+                            <Style TargetType="StackPanel">
+                                <Setter Property="Margin" Value="22,20,0,14" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding NavCompact, RelativeSource={RelativeSource AncestorType=local:MainView}}" Value="True">
+                                        <Setter Property="Margin" Value="18,20,0,14" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding NavShort, RelativeSource={RelativeSource AncestorType=local:MainView}}" Value="True">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </StackPanel.Style>
                         <Border Width="22" Height="22" CornerRadius="6" Background="{DynamicResource AccentSoftBrush}" BorderBrush="{DynamicResource AccentLineBrush}" BorderThickness="1">
                             <TextBlock Style="{StaticResource Icon}" FontSize="12" Text="{x:Static local:Glyphs.Panel}" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" />
                         </Border>
-                        <TextBlock Text="{local:Str App_Title}" FontSize="15" FontWeight="SemiBold" Margin="10,0,0,1" VerticalAlignment="Center" />
+                        <TextBlock Style="{StaticResource NavName}" Text="{local:Str App_Title}" FontSize="15" FontWeight="SemiBold" Margin="10,0,0,1" />
                     </StackPanel>
-                    <ListBox x:Name="NavList" Style="{StaticResource NavList}" SelectionChanged="OnNavChanged" DockPanel.Dock="Top">
-                        <ListBoxItem AutomationProperties.Name="{local:Str Nav_Status}">
-                            <DockPanel>
-                                <TextBlock Style="{StaticResource NavHint}" Text="Ctrl+1" />
-                                <Border x:Name="NavStatusMark" DockPanel.Dock="Right" Width="8" Height="8" CornerRadius="2" Background="{DynamicResource DangerBrush}"
-                                        VerticalAlignment="Center" Visibility="Collapsed" />
-                                <TextBlock Style="{StaticResource Icon}" FontSize="15" Text="{x:Static local:Glyphs.Device}" Margin="0,0,12,0" />
-                                <TextBlock Text="{local:Str Nav_Status}" VerticalAlignment="Center" />
-                            </DockPanel>
-                        </ListBoxItem>
-                        <ListBoxItem AutomationProperties.Name="{local:Str Nav_Panel}">
-                            <DockPanel>
-                                <TextBlock Style="{StaticResource NavHint}" Text="Ctrl+2" />
-                                <Border x:Name="NavPanelBadge" DockPanel.Dock="Right" CornerRadius="8" Padding="6,0,6,1" MinWidth="18" Background="{DynamicResource WarningSoftBrush}"
-                                        BorderBrush="{DynamicResource WarningLineBrush}" BorderThickness="1" VerticalAlignment="Center" Visibility="Collapsed">
-                                    <TextBlock x:Name="NavPanelCount" FontFamily="{DynamicResource MonoFont}" FontSize="10" FontWeight="SemiBold"
-                                               Foreground="{DynamicResource WarningBrush}" HorizontalAlignment="Center" />
-                                </Border>
-                                <TextBlock Style="{StaticResource Icon}" FontSize="15" Text="{x:Static local:Glyphs.Panel}" Margin="0,0,12,0" />
-                                <TextBlock Text="{local:Str Nav_Panel}" VerticalAlignment="Center" />
-                            </DockPanel>
-                        </ListBoxItem>
-                        <ListBoxItem AutomationProperties.Name="{local:Str Nav_Mixer}">
-                            <DockPanel>
-                                <TextBlock Style="{StaticResource NavHint}" Text="Ctrl+3" />
-                                <TextBlock Style="{StaticResource Icon}" FontSize="15" Text="{x:Static local:Glyphs.Mixer}" Margin="0,0,12,0" />
-                                <TextBlock Text="{local:Str Nav_Mixer}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                            </DockPanel>
-                        </ListBoxItem>
-                        <ListBoxItem AutomationProperties.Name="{local:Str Nav_Dashboard}">
-                            <DockPanel>
-                                <TextBlock Style="{StaticResource NavHint}" Text="Ctrl+4" />
-                                <TextBlock Style="{StaticResource Icon}" FontSize="15" Text="{x:Static local:Glyphs.Dashboard}" Margin="0,0,12,0" />
-                                <TextBlock Text="{local:Str Nav_Dashboard}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                            </DockPanel>
-                        </ListBoxItem>
-                        <ListBoxItem AutomationProperties.Name="{local:Str Nav_Monitor}">
-                            <DockPanel>
-                                <TextBlock Style="{StaticResource NavHint}" Text="Ctrl+5" />
-                                <!-- 異常の対象の数(1 つ以上のときだけ) -->
-                                <Border x:Name="NavMonitorBadge" DockPanel.Dock="Right" CornerRadius="8" Padding="6,0,6,1" MinWidth="18" Background="{DynamicResource DangerSoftBrush}"
-                                        BorderBrush="{DynamicResource DangerLineBrush}" BorderThickness="1" VerticalAlignment="Center" Visibility="Collapsed">
-                                    <TextBlock x:Name="NavMonitorCount" FontFamily="{DynamicResource MonoFont}" FontSize="10" FontWeight="SemiBold"
-                                               Foreground="{DynamicResource DangerBrush}" HorizontalAlignment="Center" />
-                                </Border>
-                                <TextBlock Style="{StaticResource Icon}" FontSize="15" Text="{x:Static local:Glyphs.Monitor}" Margin="0,0,12,0" />
-                                <TextBlock Text="{local:Str Nav_Monitor}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                            </DockPanel>
-                        </ListBoxItem>
-                        <ListBoxItem AutomationProperties.Name="{local:Str Nav_ScanPad}">
-                            <DockPanel>
-                                <TextBlock Style="{StaticResource NavHint}" Text="Ctrl+6" />
-                                <TextBlock Style="{StaticResource Icon}" FontSize="15" Text="{x:Static local:Glyphs.Scan}" Margin="0,0,12,0" />
-                                <TextBlock Text="{local:Str Nav_ScanPad}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                            </DockPanel>
-                        </ListBoxItem>
-                        <ListBoxItem AutomationProperties.Name="{local:Str Nav_Safety}">
-                            <DockPanel>
-                                <TextBlock Style="{StaticResource NavHint}" Text="Ctrl+7" />
-                                <TextBlock Style="{StaticResource Icon}" FontSize="15" Text="{x:Static local:Glyphs.Shield}" Margin="0,0,12,0" />
-                                <TextBlock Text="{local:Str Nav_Safety}" VerticalAlignment="Center" />
-                            </DockPanel>
-                        </ListBoxItem>
-                        <ListBoxItem AutomationProperties.Name="{local:Str Nav_Settings}">
-                            <DockPanel>
-                                <TextBlock Style="{StaticResource NavHint}" Text="Ctrl+8" />
-                                <TextBlock Style="{StaticResource Icon}" FontSize="15" Text="{x:Static local:Glyphs.Settings}" Margin="0,0,12,0" />
-                                <TextBlock Text="{local:Str Nav_Settings}" VerticalAlignment="Center" />
-                            </DockPanel>
-                        </ListBoxItem>
-                    </ListBox>
                     <!-- 一覧の下: 今の状態の灯を小さく(どの中身を開いていても見える) -->
-                    <Border DockPanel.Dock="Bottom" Margin="20,0,20,18" Padding="12,10" CornerRadius="8" Background="{DynamicResource WellBrush}"
-                            BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" VerticalAlignment="Bottom">
+                    <Border DockPanel.Dock="Bottom" CornerRadius="8" Background="{DynamicResource WellBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1"
+                            ToolTip="{Binding Text, ElementName=MiniStateText}">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Margin" Value="20,8,20,18" />
+                                <Setter Property="Padding" Value="12,10" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding NavCompact, RelativeSource={RelativeSource AncestorType=local:MainView}}" Value="True">
+                                        <Setter Property="Margin" Value="12,8,12,14" />
+                                        <Setter Property="Padding" Value="11,10" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
                         <DockPanel>
-                            <Grid Width="10" Height="10" Margin="0,0,10,0" VerticalAlignment="Center">
-                                <Ellipse x:Name="MiniLamp" Fill="{DynamicResource StateWaitingBrush}" />
-                            </Grid>
-                            <TextBlock x:Name="MiniStateText" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                            <Ellipse x:Name="MiniLamp" Width="10" Height="10" VerticalAlignment="Center" Fill="{DynamicResource StateWaitingBrush}" />
+                            <TextBlock x:Name="MiniStateText" Style="{StaticResource NavName}" FontSize="12" Margin="10,0,0,0" />
                         </DockPanel>
                     </Border>
+                    <!-- 帯と低い窓で入り切らない時の最後の歯止め(ふだんは流れない) -->
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                        <ListBox x:Name="NavList" Style="{StaticResource NavList}" ItemContainerStyle="{StaticResource NavRow}" SelectionChanged="OnNavChanged">
+                            <ListBoxItem AutomationProperties.Name="{local:Str Nav_Status}">
+                                <DockPanel>
+                                    <TextBlock Style="{StaticResource NavHint}" Text="Ctrl+1" />
+                                    <Border x:Name="NavStatusMark" Style="{StaticResource NavMark}" Background="{DynamicResource DangerBrush}" Visibility="Collapsed" />
+                                    <TextBlock Style="{StaticResource NavGlyph}" Text="{x:Static local:Glyphs.Device}" />
+                                    <TextBlock Style="{StaticResource NavName}" Text="{local:Str Nav_Status}" />
+                                </DockPanel>
+                            </ListBoxItem>
+                            <ListBoxItem AutomationProperties.Name="{local:Str Nav_Panel}">
+                                <DockPanel>
+                                    <TextBlock Style="{StaticResource NavHint}" Text="Ctrl+2" />
+                                    <Border x:Name="NavPanelBadge" Style="{StaticResource NavBadge}" Background="{DynamicResource WarningSoftBrush}"
+                                            BorderBrush="{DynamicResource WarningLineBrush}" Visibility="Collapsed">
+                                        <TextBlock x:Name="NavPanelCount" FontFamily="{DynamicResource MonoFont}" FontSize="10" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource WarningBrush}" HorizontalAlignment="Center" />
+                                    </Border>
+                                    <TextBlock Style="{StaticResource NavGlyph}" Text="{x:Static local:Glyphs.Panel}" />
+                                    <TextBlock Style="{StaticResource NavName}" Text="{local:Str Nav_Panel}" />
+                                </DockPanel>
+                            </ListBoxItem>
+                            <ListBoxItem AutomationProperties.Name="{local:Str Nav_Mixer}">
+                                <DockPanel>
+                                    <TextBlock Style="{StaticResource NavHint}" Text="Ctrl+3" />
+                                    <TextBlock Style="{StaticResource NavGlyph}" Text="{x:Static local:Glyphs.Mixer}" />
+                                    <TextBlock Style="{StaticResource NavName}" Text="{local:Str Nav_Mixer}" />
+                                </DockPanel>
+                            </ListBoxItem>
+                            <ListBoxItem AutomationProperties.Name="{local:Str Nav_Dashboard}">
+                                <DockPanel>
+                                    <TextBlock Style="{StaticResource NavHint}" Text="Ctrl+4" />
+                                    <TextBlock Style="{StaticResource NavGlyph}" Text="{x:Static local:Glyphs.Dashboard}" />
+                                    <TextBlock Style="{StaticResource NavName}" Text="{local:Str Nav_Dashboard}" />
+                                </DockPanel>
+                            </ListBoxItem>
+                            <ListBoxItem AutomationProperties.Name="{local:Str Nav_Monitor}">
+                                <DockPanel>
+                                    <TextBlock Style="{StaticResource NavHint}" Text="Ctrl+5" />
+                                    <!-- 異常の対象の数(1 つ以上のときだけ) -->
+                                    <Border x:Name="NavMonitorBadge" Style="{StaticResource NavBadge}" Background="{DynamicResource DangerSoftBrush}"
+                                            BorderBrush="{DynamicResource DangerLineBrush}" Visibility="Collapsed">
+                                        <TextBlock x:Name="NavMonitorCount" FontFamily="{DynamicResource MonoFont}" FontSize="10" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource DangerBrush}" HorizontalAlignment="Center" />
+                                    </Border>
+                                    <TextBlock Style="{StaticResource NavGlyph}" Text="{x:Static local:Glyphs.Monitor}" />
+                                    <TextBlock Style="{StaticResource NavName}" Text="{local:Str Nav_Monitor}" />
+                                </DockPanel>
+                            </ListBoxItem>
+                            <ListBoxItem AutomationProperties.Name="{local:Str Nav_ScanPad}">
+                                <DockPanel>
+                                    <TextBlock Style="{StaticResource NavHint}" Text="Ctrl+6" />
+                                    <TextBlock Style="{StaticResource NavGlyph}" Text="{x:Static local:Glyphs.Scan}" />
+                                    <TextBlock Style="{StaticResource NavName}" Text="{local:Str Nav_ScanPad}" />
+                                </DockPanel>
+                            </ListBoxItem>
+                            <ListBoxItem AutomationProperties.Name="{local:Str Nav_Safety}">
+                                <DockPanel>
+                                    <TextBlock Style="{StaticResource NavHint}" Text="Ctrl+7" />
+                                    <TextBlock Style="{StaticResource NavGlyph}" Text="{x:Static local:Glyphs.Shield}" />
+                                    <TextBlock Style="{StaticResource NavName}" Text="{local:Str Nav_Safety}" />
+                                </DockPanel>
+                            </ListBoxItem>
+                            <ListBoxItem AutomationProperties.Name="{local:Str Nav_Settings}">
+                                <DockPanel>
+                                    <TextBlock Style="{StaticResource NavHint}" Text="Ctrl+8" />
+                                    <TextBlock Style="{StaticResource NavGlyph}" Text="{x:Static local:Glyphs.Settings}" />
+                                    <TextBlock Style="{StaticResource NavName}" Text="{local:Str Nav_Settings}" />
+                                </DockPanel>
+                            </ListBoxItem>
+                        </ListBox>
+                    </ScrollViewer>
                 </DockPanel>
             </Border>
 
@@ -211,115 +275,232 @@
             <Grid x:Name="Sections">
                 <!-- 状態 -->
                 <ScrollViewer x:Name="StatusPage" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel Margin="28,22,28,4" MaxWidth="760" HorizontalAlignment="Stretch">
+                    <StackPanel Margin="28,22,28,4" MaxWidth="1160" HorizontalAlignment="Stretch">
                         <TextBlock Style="{StaticResource PageTitle}" Text="{local:Str Nav_Status}" />
                         <TextBlock Style="{StaticResource NoteText}" Text="{local:Str Status_Sub}" Margin="0,4,0,18" />
 
-                        <!-- 状態のカード: 灯(形でも分ける: 待機 = 消えた輪、接続中 = 点いた丸、止めている = 赤い四角、問題あり = 三角) / 言葉 / 端末 / 経路 -->
-                        <Border x:Name="StatusCard" Style="{StaticResource Card}" Padding="20,18" Margin="0,0,0,24">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <!-- 灯の台(くぼみ)の中に灯 -->
-                                <Border Width="52" Height="52" CornerRadius="26" Background="{DynamicResource WellBrush}" BorderBrush="{DynamicResource LineBrush}"
-                                        BorderThickness="1" VerticalAlignment="Top" Margin="0,0,16,0">
-                                    <Grid x:Name="StateLamp" Width="24" Height="24">
-                                        <Ellipse x:Name="LampWaiting" StrokeThickness="2.5" Stroke="{DynamicResource StateWaitingBrush}" Margin="2" />
-                                        <Ellipse x:Name="LampConnected" Fill="{DynamicResource StateConnectedBrush}" Margin="1" Visibility="Collapsed">
-                                            <Ellipse.Effect>
-                                                <DropShadowEffect Color="{StaticResource StateConnectedColor}" BlurRadius="16" ShadowDepth="0" Opacity="0.9" />
-                                            </Ellipse.Effect>
-                                        </Ellipse>
-                                        <Border x:Name="LampStopped" Background="{DynamicResource DangerBrush}" CornerRadius="3" Margin="3" Visibility="Collapsed">
-                                            <Border.Effect>
-                                                <DropShadowEffect Color="{StaticResource DangerColor}" BlurRadius="14" ShadowDepth="0" Opacity="0.85" />
-                                            </Border.Effect>
-                                        </Border>
-                                        <Grid x:Name="LampProblem" Visibility="Collapsed">
-                                            <Path Data="M12,1 L23.5,22 H0.5 Z" Fill="{DynamicResource StateProblemBrush}" StrokeLineJoin="Round"
-                                                  Stroke="{DynamicResource StateProblemBrush}" StrokeThickness="1.5">
-                                                <Path.Effect>
-                                                    <DropShadowEffect Color="{StaticResource WarningColor}" BlurRadius="12" ShadowDepth="0" Opacity="0.7" />
-                                                </Path.Effect>
-                                            </Path>
-                                            <Path Data="M11,8 H13 V15 H11 Z M11,17 H13 V19.5 H11 Z" Fill="{DynamicResource BgBrush}" />
+                        <!-- 上の段: 幅 760 以上なら 2 列(左 = 接続の札・最近の操作、右 = 非常停止・機能)、未満なら書いた順に 1 列(StatusColumns) -->
+                        <local:StatusColumns x:Name="StatusTop">
+                            <!-- 接続の札: 灯(形でも分ける: 待機 = 消えた輪、接続中 = 点いた丸、止めている = 赤い四角、問題あり = 三角) / 言葉 / 端末の名前(待機中は次の 1 歩) / 経路・応答・つないでからの時間 -->
+                            <Border x:Name="StatusCard" Grid.Column="0" Style="{StaticResource Card}" Padding="20,16" Margin="0,0,0,24">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <!-- 灯の台(くぼみ)の中に灯 -->
+                                    <Border Width="52" Height="52" CornerRadius="26" Background="{DynamicResource WellBrush}" BorderBrush="{DynamicResource LineBrush}"
+                                            BorderThickness="1" VerticalAlignment="Top" Margin="0,0,16,0">
+                                        <Grid x:Name="StateLamp" Width="24" Height="24">
+                                            <Ellipse x:Name="LampWaiting" StrokeThickness="2.5" Stroke="{DynamicResource StateWaitingBrush}" Margin="2" />
+                                            <Ellipse x:Name="LampConnected" Fill="{DynamicResource StateConnectedBrush}" Margin="1" Visibility="Collapsed">
+                                                <Ellipse.Effect>
+                                                    <DropShadowEffect Color="{StaticResource StateConnectedColor}" BlurRadius="16" ShadowDepth="0" Opacity="0.9" />
+                                                </Ellipse.Effect>
+                                            </Ellipse>
+                                            <Border x:Name="LampStopped" Background="{DynamicResource DangerBrush}" CornerRadius="3" Margin="3" Visibility="Collapsed">
+                                                <Border.Effect>
+                                                    <DropShadowEffect Color="{StaticResource DangerColor}" BlurRadius="14" ShadowDepth="0" Opacity="0.85" />
+                                                </Border.Effect>
+                                            </Border>
+                                            <Grid x:Name="LampProblem" Visibility="Collapsed">
+                                                <Path Data="M12,1 L23.5,22 H0.5 Z" Fill="{DynamicResource StateProblemBrush}" StrokeLineJoin="Round"
+                                                      Stroke="{DynamicResource StateProblemBrush}" StrokeThickness="1.5">
+                                                    <Path.Effect>
+                                                        <DropShadowEffect Color="{StaticResource WarningColor}" BlurRadius="12" ShadowDepth="0" Opacity="0.7" />
+                                                    </Path.Effect>
+                                                </Path>
+                                                <Path Data="M11,8 H13 V15 H11 Z M11,17 H13 V19.5 H11 Z" Fill="{DynamicResource BgBrush}" />
+                                            </Grid>
                                         </Grid>
-                                    </Grid>
-                                </Border>
-                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                    <TextBlock x:Name="StateText" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                    <Grid Margin="0,8,0,0">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-                                        <Grid.RowDefinitions>
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="Auto" />
-                                        </Grid.RowDefinitions>
-                                        <TextBlock Text="{local:Str Main_Device}" Style="{StaticResource MutedText}" Margin="0,0,14,0" VerticalAlignment="Center" />
-                                        <TextBlock Grid.Column="1" x:Name="DeviceText" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                                        <TextBlock Grid.Row="1" x:Name="RouteLabel" Text="{local:Str Main_Route}" Style="{StaticResource MutedText}" Margin="0,8,14,0" VerticalAlignment="Center" />
-                                        <Border Grid.Row="1" Grid.Column="1" x:Name="RouteChip" Style="{StaticResource Chip}" Margin="0,8,0,0">
+                                    </Border>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock x:Name="StateText" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                        <TextBlock x:Name="DeviceText" TextWrapping="Wrap" LineHeight="20" Margin="0,4,0,0" />
+                                        <TextBlock x:Name="LastText" Style="{StaticResource NoteText}" Margin="0,4,0,0" Visibility="Collapsed" />
+                                    </StackPanel>
+                                    <Button Grid.Column="2" x:Name="DisconnectButton" Style="{StaticResource CompactDangerButton}" Content="{local:Str Main_Disconnect}"
+                                            VerticalAlignment="Top" Margin="12,0,0,0" Click="OnDisconnect" />
+                                    <WrapPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2">
+                                        <Border x:Name="RouteChip" Style="{StaticResource Chip}" Margin="0,8,8,0">
                                             <StackPanel Orientation="Horizontal">
                                                 <TextBlock x:Name="RouteGlyph" Style="{StaticResource Icon}" FontSize="12" Margin="0,1,6,0" Foreground="{DynamicResource AccentBrush}" />
                                                 <TextBlock x:Name="RouteText" FontFamily="{DynamicResource MonoFont}" FontWeight="SemiBold" />
                                             </StackPanel>
                                         </Border>
-                                    </Grid>
-                                </StackPanel>
-                                <Button Grid.Column="2" x:Name="DisconnectButton" Style="{StaticResource CompactDangerButton}" Content="{local:Str Main_Disconnect}"
-                                        VerticalAlignment="Top" Margin="12,0,0,0" Click="OnDisconnect" />
-                            </Grid>
-                        </Border>
+                                        <Border x:Name="RttChip" Style="{StaticResource Chip}" Margin="0,8,8,0" Visibility="Collapsed">
+                                            <TextBlock x:Name="RttText" Margin="2,0,0,0" />
+                                        </Border>
+                                        <Border x:Name="SinceChip" Style="{StaticResource Chip}" Margin="0,8,0,0" Visibility="Collapsed">
+                                            <TextBlock x:Name="SinceText" Margin="2,0,0,0" />
+                                        </Border>
+                                    </WrapPanel>
+                                </Grid>
+                            </Border>
 
-                        <!-- 非常停止(FR-4): 止めている間は上に斜線の帯 -->
-                        <GroupBox Header="{local:Str Panic_Header}" Tag="{x:Static local:Glyphs.Stop}">
-                            <StackPanel>
-                                <Border x:Name="PanicBand" Height="30" CornerRadius="6" Background="{DynamicResource HazardBrush}" Margin="0,2,0,14" Visibility="Collapsed">
-                                    <Border HorizontalAlignment="Center" VerticalAlignment="Center" Background="{DynamicResource BgBrush}" CornerRadius="4" Padding="12,2,12,3">
-                                        <TextBlock Text="{local:Str State_Stopped}" FontWeight="SemiBold" Foreground="{DynamicResource DangerBrush}" />
+                            <!-- 非常停止(FR-4): 止めている間は上に斜線の帯。文はきのこの右(入らなければ下) -->
+                            <GroupBox Grid.Column="1" Header="{local:Str Panic_Header}" Tag="{x:Static local:Glyphs.Stop}">
+                                <StackPanel>
+                                    <Border x:Name="PanicBand" Height="28" CornerRadius="6" Background="{DynamicResource HazardBrush}" Margin="0,2,0,12" Visibility="Collapsed">
+                                        <Border HorizontalAlignment="Center" VerticalAlignment="Center" Background="{DynamicResource BgBrush}" CornerRadius="4" Padding="12,2,12,3">
+                                            <TextBlock Text="{local:Str State_Stopped}" FontWeight="SemiBold" Foreground="{DynamicResource DangerBrush}" />
+                                        </Border>
                                     </Border>
-                                </Border>
-                                <local:ClickToggle x:Name="PanicButton" Style="{StaticResource PanicButton}" Click="OnPanic" Margin="0,0,0,10" />
-                                <TextBlock x:Name="PanicText" TextWrapping="Wrap" Margin="0,0,0,8" />
-                                <!-- ホットキー: 文の {0} の所に鍵帽を置く -->
-                                <WrapPanel x:Name="PanicHotKeyLine">
-                                    <TextBlock x:Name="PanicHotKeyBefore" Style="{StaticResource NoteText}" VerticalAlignment="Center" />
-                                    <ItemsControl x:Name="PanicKeys" Style="{StaticResource KeyCaps}" Margin="6,0,0,0" />
-                                    <TextBlock x:Name="PanicHotKeyAfter" Style="{StaticResource NoteText}" VerticalAlignment="Center" />
-                                </WrapPanel>
-                                <DockPanel x:Name="PanicHotKeyFailedLine" Visibility="Collapsed">
-                                    <TextBlock DockPanel.Dock="Left" Style="{StaticResource Icon}" FontSize="12" Text="{x:Static local:Glyphs.Warning}" Foreground="{DynamicResource WarningBrush}"
-                                               VerticalAlignment="Top" Margin="0,3,8,0" />
-                                    <TextBlock x:Name="PanicHotKeyText" Style="{StaticResource NoteText}" Foreground="{DynamicResource WarningBrush}" />
-                                </DockPanel>
-                            </StackPanel>
-                        </GroupBox>
+                                    <WrapPanel>
+                                        <local:ClickToggle x:Name="PanicButton" Style="{StaticResource PanicButton}" Click="OnPanic" Margin="0,0,24,8" />
+                                        <StackPanel MaxWidth="280" VerticalAlignment="Center">
+                                            <TextBlock x:Name="PanicText" TextWrapping="Wrap" Margin="0,0,0,6" />
+                                            <!-- ホットキー: 文の {0} の所に鍵帽を置く。間は前の物の右に持たせる(折り返した行の頭をそろえる) -->
+                                            <WrapPanel x:Name="PanicHotKeyLine">
+                                                <TextBlock x:Name="PanicHotKeyBefore" Style="{StaticResource NoteText}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                                <ItemsControl x:Name="PanicKeys" Style="{StaticResource KeyCaps}" />
+                                                <TextBlock x:Name="PanicHotKeyAfter" Style="{StaticResource NoteText}" VerticalAlignment="Center" />
+                                            </WrapPanel>
+                                            <DockPanel x:Name="PanicHotKeyFailedLine" Visibility="Collapsed">
+                                                <TextBlock DockPanel.Dock="Left" Style="{StaticResource Icon}" FontSize="12" Text="{x:Static local:Glyphs.Warning}" Foreground="{DynamicResource WarningBrush}"
+                                                           VerticalAlignment="Top" Margin="0,3,8,0" />
+                                                <TextBlock x:Name="PanicHotKeyText" Style="{StaticResource NoteText}" Foreground="{DynamicResource WarningBrush}" />
+                                            </DockPanel>
+                                        </StackPanel>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </GroupBox>
 
-                        <!-- 機能のオンとオフ(FR-2): 記号つきのタイル -->
-                        <GroupBox Header="{local:Str Features_Header}" Tag="{x:Static local:Glyphs.Panel}">
-                            <StackPanel>
-                                <UniformGrid x:Name="FeatureList" Columns="5" Margin="0,0,-8,0">
-                                    <local:ClickCheckBox Tag="panel" Style="{StaticResource FeatureTile}" Content="{local:Str Feature_panel}" Click="OnFeature" />
-                                    <local:ClickCheckBox Tag="mixer" Style="{StaticResource FeatureTile}" Content="{local:Str Feature_mixer}" Click="OnFeature" />
-                                    <local:ClickCheckBox Tag="dashboard" Style="{StaticResource FeatureTile}" Content="{local:Str Feature_dashboard}" Click="OnFeature" />
-                                    <local:ClickCheckBox Tag="scan" Style="{StaticResource FeatureTile}" Content="{local:Str Feature_scan}" Click="OnFeature" />
-                                    <local:ClickCheckBox Tag="pad" Style="{StaticResource FeatureTile}" Content="{local:Str Feature_pad}" Click="OnFeature" />
-                                </UniformGrid>
-                                <TextBlock Style="{StaticResource NoteText}" Text="{local:Str Features_Note}" Margin="0,2,0,0" />
-                                <!-- 再生中の曲を端末へ送るか(既定オン。ミキサーのアプリ名と同じ扱い) -->
-                                <local:ClickCheckBox x:Name="NowPlayingCheck" Margin="0,12,0,0" Click="OnNowPlaying">
-                                    <StackPanel>
-                                        <TextBlock Text="{local:Str Features_NowPlaying}" />
-                                        <TextBlock Text="{local:Str Features_NowPlayingNote}" Style="{StaticResource NoteText}" Margin="0,2,0,0" />
-                                    </StackPanel>
-                                </local:ClickCheckBox>
-                            </StackPanel>
-                        </GroupBox>
+                            <!-- 最近の操作: 端末から来た操作の結果(メモリの中だけ、新しい順に 50 件)。通らなかった物は理由と直し方 -->
+                            <DockPanel x:Name="RecentPanel" Grid.Column="0" Margin="0,0,0,24">
+                                <DockPanel DockPanel.Dock="Top" Margin="2,0,0,6">
+                                    <Button x:Name="RecentClear" DockPanel.Dock="Right" Style="{StaticResource CompactButton}" Content="{local:Str Safety_LogClear}"
+                                            ToolTip="{local:Str Safety_LogNote}" Click="OnClearRecent" />
+                                    <TextBlock DockPanel.Dock="Left" Style="{StaticResource Icon}" FontSize="14" Text="{x:Static local:Glyphs.History}" Foreground="{DynamicResource AccentBrush}" Margin="0,1,8,0" />
+                                    <TextBlock x:Name="RecentHeader" Style="{StaticResource SectionHeader}" Text="{local:Str Recent_Header}" />
+                                </DockPanel>
+                                <Border Style="{StaticResource Card}" Padding="6">
+                                    <Grid>
+                                        <StackPanel x:Name="RecentNone" Margin="16,20" VerticalAlignment="Center">
+                                            <TextBlock Style="{StaticResource Icon}" FontSize="24" Text="{x:Static local:Glyphs.History}" Foreground="{DynamicResource LineHoverBrush}" HorizontalAlignment="Center" Margin="0,0,0,10" />
+                                            <TextBlock Text="{local:Str Recent_None}" Style="{StaticResource NoteText}" TextAlignment="Center" />
+                                        </StackPanel>
+                                        <ListBox x:Name="RecentList" Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource RecentItem}"
+                                                 AutomationProperties.LabeledBy="{Binding ElementName=RecentHeader}" PreviewMouseWheel="OnRecentWheel">
+                                            <ListBox.Template>
+                                                <ControlTemplate TargetType="ListBox">
+                                                    <!-- 行の高さがそろわないので、行ごとでなく画素で流す -->
+                                                    <ScrollViewer x:Name="Scroll" Focusable="False" CanContentScroll="False" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                                        <ItemsPresenter />
+                                                    </ScrollViewer>
+                                                </ControlTemplate>
+                                            </ListBox.Template>
+                                            <ListBox.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type local:RecentRow}">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <Grid.RowDefinitions>
+                                                            <RowDefinition Height="Auto" />
+                                                            <RowDefinition Height="Auto" />
+                                                        </Grid.RowDefinitions>
+                                                        <TextBlock Text="{Binding Time}" FontFamily="{DynamicResource MonoFont}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+                                                        <Grid Grid.Column="1" Width="14" Margin="10,0,8,0" VerticalAlignment="Center">
+                                                            <Rectangle x:Name="Dot" Width="8" Height="8" RadiusX="4" RadiusY="4" Fill="{DynamicResource AccentBrush}" StrokeThickness="1.5" />
+                                                            <TextBlock x:Name="Triangle" Style="{StaticResource Icon}" FontSize="12" Text="{x:Static local:Glyphs.Warning}" Foreground="{DynamicResource WarningBrush}"
+                                                                       HorizontalAlignment="Center" Visibility="Collapsed" />
+                                                        </Grid>
+                                                        <TextBlock Grid.Column="2" Style="{StaticResource Icon}" FontSize="13" Text="{Binding Glyph}" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,8,0" />
+                                                        <TextBlock Grid.Column="3" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"><Run Text="{Binding Title, Mode=OneWay}" /><Run Text="  " /><Run Text="{Binding Kind, Mode=OneWay}" FontSize="12" Foreground="{DynamicResource TextMutedBrush}" /></TextBlock>
+                                                        <TextBlock Grid.Column="4" Text="{Binding Count}" FontFamily="{DynamicResource MonoFont}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="10,0,2,0" />
+                                                        <TextBlock x:Name="Reason" Grid.Row="1" Grid.Column="3" Grid.ColumnSpan="2" FontSize="12" LineHeight="17" TextWrapping="Wrap" Margin="0,2,0,1"><Run x:Name="Why" Text="{Binding Why, Mode=OneWay}" FontWeight="SemiBold" Foreground="{DynamicResource WarningBrush}" /><Run Text="  " /><Run Text="{Binding Hint, Mode=OneWay}" Foreground="{DynamicResource TextMutedBrush}" /></TextBlock>
+                                                    </Grid>
+                                                    <DataTemplate.Triggers>
+                                                        <DataTrigger Binding="{Binding Why}" Value="">
+                                                            <Setter TargetName="Reason" Property="Visibility" Value="Collapsed" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding Lamp}" Value="fail">
+                                                            <Setter TargetName="Dot" Property="Visibility" Value="Collapsed" />
+                                                            <Setter TargetName="Triangle" Property="Visibility" Value="Visible" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding Lamp}" Value="link">
+                                                            <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource StateConnectedBrush}" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding Lamp}" Value="stop">
+                                                            <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource DangerBrush}" />
+                                                            <Setter TargetName="Dot" Property="RadiusX" Value="2" />
+                                                            <Setter TargetName="Dot" Property="RadiusY" Value="2" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding Lamp}" Value="cut">
+                                                            <Setter TargetName="Dot" Property="Fill" Value="{x:Null}" />
+                                                            <Setter TargetName="Dot" Property="Stroke" Value="{DynamicResource StateWaitingBrush}" />
+                                                            <Setter TargetName="Why" Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+                                                            <Setter TargetName="Why" Property="FontWeight" Value="Normal" />
+                                                        </DataTrigger>
+                                                    </DataTemplate.Triggers>
+                                                </DataTemplate>
+                                            </ListBox.ItemTemplate>
+                                        </ListBox>
+                                    </Grid>
+                                </Border>
+                            </DockPanel>
+
+                            <!-- 機能のオンとオフ(FR-2): 記号・名前・スイッチの行 -->
+                            <GroupBox Grid.Column="1" Header="{local:Str Features_Header}" Tag="{x:Static local:Glyphs.Panel}">
+                                <StackPanel>
+                                    <UniformGrid x:Name="FeatureList" Columns="1">
+                                        <local:ClickCheckBox Tag="panel" Click="OnFeature">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Style="{StaticResource FeatureGlyph}" Text="{x:Static local:Glyphs.Panel}" />
+                                                <TextBlock Text="{local:Str Feature_panel}" />
+                                            </StackPanel>
+                                        </local:ClickCheckBox>
+                                        <local:ClickCheckBox Tag="mixer" Click="OnFeature">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Style="{StaticResource FeatureGlyph}" Text="{x:Static local:Glyphs.Mixer}" />
+                                                <TextBlock Text="{local:Str Feature_mixer}" />
+                                            </StackPanel>
+                                        </local:ClickCheckBox>
+                                        <local:ClickCheckBox Tag="dashboard" Click="OnFeature">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Style="{StaticResource FeatureGlyph}" Text="{x:Static local:Glyphs.Dashboard}" />
+                                                <TextBlock Text="{local:Str Feature_dashboard}" />
+                                            </StackPanel>
+                                        </local:ClickCheckBox>
+                                        <local:ClickCheckBox Tag="scan" Click="OnFeature">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Style="{StaticResource FeatureGlyph}" Text="{x:Static local:Glyphs.Scan}" />
+                                                <TextBlock Text="{local:Str Feature_scan}" />
+                                            </StackPanel>
+                                        </local:ClickCheckBox>
+                                        <local:ClickCheckBox Tag="pad" Click="OnFeature">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Style="{StaticResource FeatureGlyph}" Text="{x:Static local:Glyphs.Pad}" />
+                                                <TextBlock Text="{local:Str Feature_pad}" />
+                                            </StackPanel>
+                                        </local:ClickCheckBox>
+                                    </UniformGrid>
+                                    <TextBlock Style="{StaticResource NoteText}" Text="{local:Str Features_Note}" Margin="0,2,0,8" />
+                                    <!-- 再生中の曲を端末へ送るか(既定オン。ミキサーのアプリ名と同じ扱い) -->
+                                    <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,4,0,0">
+                                        <local:ClickCheckBox x:Name="NowPlayingCheck" Click="OnNowPlaying">
+                                            <StackPanel>
+                                                <DockPanel>
+                                                    <TextBlock Style="{StaticResource FeatureGlyph}" Text="{x:Static local:Glyphs.Media}" />
+                                                    <TextBlock Text="{local:Str Features_NowPlaying}" TextWrapping="Wrap" />
+                                                </DockPanel>
+                                                <TextBlock Text="{local:Str Features_NowPlayingNote}" Style="{StaticResource NoteText}" Margin="0,4,0,0" />
+                                            </StackPanel>
+                                        </local:ClickCheckBox>
+                                    </Border>
+                                </StackPanel>
+                            </GroupBox>
+                        </local:StatusColumns>
 
                         <!-- 端末: 一覧と解除、何も無いときの絵、端末を追加(ペアリングの輪と 6 桁の升) -->
                         <GroupBox Header="{local:Str Devices_Header}" Tag="{x:Static local:Glyphs.Device}">
@@ -380,9 +561,10 @@
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
 
-                                <!-- ペアリング: 待つ間は残り時間の輪、要求が来たら 6 桁の升、終わったら結果の印 -->
-                                <Border x:Name="PairPanel" Visibility="Collapsed" Background="{DynamicResource WellBrush}" BorderBrush="{DynamicResource LineBrush}"
-                                        BorderThickness="1" CornerRadius="8" Padding="16,14" Margin="0,4,0,12">
+                                <!-- ペアリング: 待つ間は残り時間の輪、要求が来たら 6 桁の升、終わったら結果の印。
+                                     枠もフォーカスを持てる: 「許可」を押してから結果が出るまで、押せなくなったボタンの代わりに持つ(Tab では止まらない) -->
+                                <Border x:Name="PairPanel" Visibility="Collapsed" Focusable="True" KeyboardNavigation.IsTabStop="False" FocusVisualStyle="{x:Null}"
+                                        Background="{DynamicResource WellBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="8" Padding="16,14" Margin="0,4,0,12">
                                     <StackPanel>
                                         <DockPanel>
                                             <Grid x:Name="PairRing" DockPanel.Dock="Left" Width="60" Height="60" Margin="0,0,16,0" VerticalAlignment="Top">
@@ -455,48 +637,96 @@
                 <!-- 安全(P8) -->
                 <local:SafetyView x:Name="SafetyPage" Visibility="Collapsed" />
 
-                <!-- 設定(§9.2 のうち Phase 2 までに効く物、P9)を分類ごとに。「保存」でまとめて反映する(欄で Enter を押しても同じ) -->
+                <!-- 設定(P9)。中身と「いつ効くか」は MainView.Settings.cs と MainView.Backup.cs -->
                 <ScrollViewer x:Name="SettingsPage" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed">
                     <StackPanel Margin="28,22,28,4" MaxWidth="760" HorizontalAlignment="Stretch">
                         <TextBlock Style="{StaticResource PageTitle}" Text="{local:Str Nav_Settings}" />
                         <TextBlock Style="{StaticResource NoteText}" Text="{local:Str Settings_Sub}" Margin="0,4,0,18" />
-                        <GroupBox Header="{local:Str Settings_Header}" Tag="{x:Static local:Glyphs.Settings}">
+                        <!-- 入切と言語は、触った時に効く。ポートだけは端末が一度切れるので、「保存」を押した時 -->
+                        <GroupBox Header="{local:Str Set_GroupConnection}" Tag="{x:Static local:Glyphs.Link}">
                             <StackPanel>
-                                <DockPanel Style="{StaticResource SubHeader}">
-                                    <TextBlock DockPanel.Dock="Left" Style="{StaticResource Icon}" FontSize="12" Text="{x:Static local:Glyphs.Link}" Margin="0,1,8,0" />
-                                    <TextBlock DockPanel.Dock="Left" Text="{local:Str Set_GroupConnection}" VerticalAlignment="Center" />
-                                    <Border Height="1" Margin="12,0,0,0" Background="{DynamicResource LineBrush}" VerticalAlignment="Center" />
-                                </DockPanel>
-                                <CheckBox x:Name="UsbCheck" Content="{local:Str Set_Usb}" />
-                                <CheckBox x:Name="LanCheck" Content="{local:Str Set_Lan}" />
+                                <local:ClickCheckBox x:Name="UsbCheck" Content="{local:Str Set_Usb}" Click="OnUsb" />
+                                <local:ClickCheckBox x:Name="LanCheck" Content="{local:Str Set_Lan}" Click="OnLan" />
                                 <TextBlock Style="{StaticResource NoteText}" Text="{local:Str Set_LanNote}" Margin="46,0,0,4" />
-                                <StackPanel Orientation="Horizontal" Margin="0,8,0,18">
-                                    <TextBlock Text="{local:Str Set_Port}" Style="{StaticResource FieldLabel}" />
-                                    <TextBox x:Name="PortBox" Width="100" FontFamily="{DynamicResource MonoFont}" KeyDown="OnFieldKeyDown" />
+                                <!-- LAN がオンの間だけ: 端末で「アドレスを手で入れる」時の物 -->
+                                <StackPanel x:Name="AddressLine" Margin="46,6,0,6" Visibility="Collapsed">
+                                    <TextBlock TextWrapping="Wrap"><Run Text="{local:Str Set_Address}" /><Run Text="  " /><Run x:Name="AddressText" FontFamily="{DynamicResource MonoFont}" /></TextBlock>
+                                    <TextBlock Style="{StaticResource NoteText}" Text="{local:Str Set_AddressNote}" Margin="0,2,0,0" />
+                                    <TextBlock x:Name="HiddenText" Style="{StaticResource NoteText}" Foreground="{DynamicResource WarningBrush}" Text="{local:Str Set_Hidden}" Margin="0,2,0,0" Visibility="Collapsed" />
                                 </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <TextBlock Text="{local:Str Set_Port}" Style="{StaticResource FieldLabel}" />
+                                    <TextBox x:Name="PortBox" Width="100" FontFamily="{DynamicResource MonoFont}" KeyDown="OnPortKey" AutomationProperties.Name="{local:Str Set_Port}" />
+                                    <Button x:Name="PortSaveButton" Style="{StaticResource CompactButton}" Content="{local:Str Set_Save}" Margin="8,0,0,0" Click="OnPortSave" />
+                                </StackPanel>
+                                <TextBlock x:Name="PortText" Style="{StaticResource NoteText}" Margin="168,6,0,0" Visibility="Collapsed" />
+                                <TextBlock Style="{StaticResource NoteText}" Text="{local:Str Set_PortNote}" Margin="168,6,0,4" />
+                            </StackPanel>
+                        </GroupBox>
 
-                                <DockPanel Style="{StaticResource SubHeader}">
-                                    <TextBlock DockPanel.Dock="Left" Style="{StaticResource Icon}" FontSize="12" Text="{x:Static local:Glyphs.Settings}" Margin="0,1,8,0" />
-                                    <TextBlock DockPanel.Dock="Left" Text="{local:Str Set_GroupGeneral}" VerticalAlignment="Center" />
-                                    <Border Height="1" Margin="12,0,0,0" Background="{DynamicResource LineBrush}" VerticalAlignment="Center" />
-                                </DockPanel>
-                                <CheckBox x:Name="StartupCheck" Content="{local:Str Set_StartWithWindows}" />
+                        <GroupBox Header="{local:Str Set_GroupGeneral}" Tag="{x:Static local:Glyphs.Settings}">
+                            <StackPanel>
+                                <local:ClickCheckBox x:Name="StartupCheck" Content="{local:Str Set_StartWithWindows}" Click="OnStartup" />
+                                <TextBlock x:Name="StartupText" Style="{StaticResource NoteText}" Foreground="{DynamicResource WarningBrush}" Text="{local:Str Set_StartupFailed}" Margin="46,0,0,4" Visibility="Collapsed" />
                                 <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                                     <TextBlock Text="{local:Str Set_Language}" Style="{StaticResource FieldLabel}" />
-                                    <ComboBox x:Name="LanguageBox" Width="160">
+                                    <ComboBox x:Name="LanguageBox" Width="160" AutomationProperties.Name="{local:Str Set_Language}" SelectionChanged="OnLanguage">
                                         <ComboBoxItem Tag="auto" Content="{local:Str Lang_Auto}" />
                                         <ComboBoxItem Tag="ja" Content="{local:Str Lang_Ja}" />
                                         <ComboBoxItem Tag="en" Content="{local:Str Lang_En}" />
                                     </ComboBox>
                                 </StackPanel>
-                                <TextBlock Style="{StaticResource NoteText}" Text="{local:Str Set_HotkeyMoved}" Margin="0,16,0,0" />
+                                <Grid Margin="0,14,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{local:Str Set_Folders}" Style="{StaticResource FieldLabel}" />
+                                    <WrapPanel Grid.Column="1">
+                                        <Button x:Name="DataFolderButton" Style="{StaticResource CompactButton}" Content="{local:Str Set_DataFolder}" Margin="0,0,8,0" Click="OnOpenDataFolder" />
+                                        <Button x:Name="LogFolderButton" Style="{StaticResource CompactButton}" Content="{local:Str Set_LogFolder}" Click="OnOpenLogFolder" />
+                                    </WrapPanel>
+                                </Grid>
+                                <TextBlock x:Name="FolderText" Style="{StaticResource NoteText}" Foreground="{DynamicResource WarningBrush}" Text="{local:Str Ext_FolderNotOpened}" Margin="168,6,0,0" Visibility="Collapsed" />
+                                <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                                    <TextBlock Text="{local:Str Set_Version}" Style="{StaticResource FieldLabel}" />
+                                    <TextBlock x:Name="VersionText" FontFamily="{DynamicResource MonoFont}" VerticalAlignment="Center" />
+                                </StackPanel>
+                                <TextBlock Style="{StaticResource NoteText}" Text="{local:Str Set_HotkeyMoved}" Margin="0,16,0,4" />
+                            </StackPanel>
+                        </GroupBox>
 
-                                <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Margin="0,18,0,0" Padding="0,14,0,0">
-                                    <DockPanel>
-                                        <Button x:Name="SaveButton" DockPanel.Dock="Left" Style="{StaticResource PrimaryButton}" Content="{local:Str Set_Save}" Click="OnSave" />
-                                        <TextBlock x:Name="SaveText" Style="{StaticResource NoteText}" Margin="16,0,0,0" VerticalAlignment="Center" />
-                                    </DockPanel>
-                                </Border>
+                        <!-- 控え: 自動で取った設定の控えの一覧と「この時に戻す」。戻した後は、結果の文の横に「元に戻す」 -->
+                        <GroupBox Header="{local:Str Backup_Header}" Tag="{x:Static local:Glyphs.History}">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource NoteText}" Text="{local:Str Backup_Note}" Margin="0,0,0,12" />
+                                <DockPanel x:Name="BackupResult" Margin="0,0,0,12" Visibility="Collapsed">
+                                    <Button x:Name="BackupUndo" DockPanel.Dock="Right" Style="{StaticResource CompactButton}" Content="{local:Str Mixer_Undo}" Margin="12,0,0,0"
+                                            VerticalAlignment="Center" Click="OnUndoRestore" />
+                                    <TextBlock x:Name="BackupText" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <TextBlock x:Name="BackupNone" Style="{StaticResource MutedText}" Text="{local:Str Backup_None}" Margin="0,0,0,6" />
+                                <ItemsControl x:Name="BackupList" Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate DataType="{x:Type local:BackupRow}">
+                                            <Border Background="{DynamicResource SurfaceAltBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="0,0,0,6">
+                                                <DockPanel>
+                                                    <Button DockPanel.Dock="Right" Style="{StaticResource CompactButton}" Content="{local:Str Backup_Restore}" AutomationProperties.Name="{Binding RestoreName}"
+                                                            IsEnabled="{Binding Readable}" VerticalAlignment="Center" Margin="12,0,0,0" Click="OnRestoreBackup" />
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock FontFamily="{DynamicResource MonoFont}"><Run Text="{Binding When, Mode=OneWay}" FontWeight="SemiBold" /><Run Text="  " /><Run Text="{Binding Size, Mode=OneWay}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" /></TextBlock>
+                                                        <TextBlock x:Name="Detail" Text="{Binding Detail}" Style="{StaticResource NoteText}" Margin="0,2,0,0" />
+                                                    </StackPanel>
+                                                </DockPanel>
+                                            </Border>
+                                            <DataTemplate.Triggers>
+                                                <DataTrigger Binding="{Binding Readable}" Value="False">
+                                                    <Setter TargetName="Detail" Property="Foreground" Value="{DynamicResource WarningBrush}" />
+                                                </DataTrigger>
+                                            </DataTemplate.Triggers>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
                             </StackPanel>
                         </GroupBox>
                     </StackPanel>
@@ -506,13 +736,22 @@
 
         <!-- 確かめの重ね(スクリプトの承認・消す・読み込み・オンにする・名前を変える)。別の窓を作らず、画面の上に暗い幕とカードを出す。
              「承認する」などの進む側のボタンに Enter を割り当てない(IsDefault にしない)。Esc で閉じる(MainWindow) -->
-        <Grid x:Name="Overlay" Visibility="Collapsed" Background="{DynamicResource ScrimBrush}" KeyboardNavigation.TabNavigation="Cycle">
+        <Grid x:Name="Overlay" Visibility="Collapsed" Background="{DynamicResource ScrimBrush}" KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.DirectionalNavigation="Cycle" KeyboardNavigation.ControlTabNavigation="Cycle">
             <Border x:Name="OverlayCard" Style="{StaticResource Card}" Padding="24,20" MaxWidth="520" Margin="24" HorizontalAlignment="Center" VerticalAlignment="Center"
                     Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineHoverBrush}">
                 <Border.Effect>
                     <DropShadowEffect Color="#000000" BlurRadius="28" ShadowDepth="6" Opacity="0.55" />
                 </Border.Effect>
-                <StackPanel>
+                <!-- 低い窓では事実の表だけを送る(パスと引数を全部読めて、下のボタンも切れない) -->
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
                     <DockPanel Margin="0,0,0,12">
                         <Border x:Name="OverlayGlyphWell" Width="32" Height="32" CornerRadius="16" Margin="0,0,12,0" Background="{DynamicResource AccentSoftBrush}"
                                 BorderBrush="{DynamicResource AccentLineBrush}" BorderThickness="1">
@@ -520,32 +759,39 @@
                         </Border>
                         <TextBlock x:Name="OverlayTitle" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
                     </DockPanel>
-                    <TextBlock x:Name="OverlayBody" TextWrapping="Wrap" LineHeight="21" />
+                    <TextBlock x:Name="OverlayBody" Grid.Row="1" TextWrapping="Wrap" LineHeight="21" />
                     <!-- 事実の表(場所・大きさ・更新・SHA-256)。値は等幅 -->
-                    <ItemsControl x:Name="OverlayFacts" Margin="0,14,0,0" Focusable="False">
+                    <ItemsControl x:Name="OverlayFacts" Grid.Row="2" Margin="0,14,0,0" Focusable="False">
                         <ItemsControl.Template>
                             <ControlTemplate TargetType="ItemsControl">
-                                <Border Background="{DynamicResource WellBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="6" Padding="14,10">
-                                    <ItemsPresenter />
+                                <Border Background="{DynamicResource WellBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="6">
+                                    <ScrollViewer x:Name="FactsScroll" Padding="14,10" VerticalScrollBarVisibility="Auto" Focusable="False" IsTabStop="True" FocusVisualStyle="{StaticResource FocusRing}">
+                                        <ItemsPresenter />
+                                    </ScrollViewer>
                                 </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger SourceName="FactsScroll" Property="ComputedVerticalScrollBarVisibility" Value="Visible">
+                                        <Setter TargetName="FactsScroll" Property="Focusable" Value="True" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
                             </ControlTemplate>
                         </ItemsControl.Template>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate DataType="{x:Type local:Fact}">
                                 <DockPanel Margin="0,3">
                                     <TextBlock Text="{Binding Label}" Width="86" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Top" Margin="0,1,0,0" />
-                                    <TextBlock Text="{Binding Value}" FontFamily="{DynamicResource MonoFont}" FontSize="12" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding Value}" FontFamily="{DynamicResource MonoFont}" FontSize="12" LineHeight="18" TextWrapping="Wrap" />
                                 </DockPanel>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <TextBox x:Name="OverlayInput" Margin="0,14,0,0" KeyDown="OnOverlayInputKey" />
-                    <TextBlock x:Name="OverlayNote" TextWrapping="Wrap" LineHeight="20" FontWeight="SemiBold" Margin="0,14,0,0" />
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0">
+                    <TextBox x:Name="OverlayInput" Grid.Row="3" Margin="0,14,0,0" AutomationProperties.LabeledBy="{Binding ElementName=OverlayTitle}" KeyDown="OnOverlayInputKey" />
+                    <TextBlock x:Name="OverlayNote" Grid.Row="4" TextWrapping="Wrap" LineHeight="20" FontWeight="SemiBold" Margin="0,14,0,0" />
+                    <StackPanel Grid.Row="5" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0">
                         <Button x:Name="OverlayCancel" Click="OnOverlayCancel" />
                         <Button x:Name="OverlayOk" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" Click="OnOverlayOk" />
                     </StackPanel>
-                </StackPanel>
+                </Grid>
             </Border>
         </Grid>
     </Grid>

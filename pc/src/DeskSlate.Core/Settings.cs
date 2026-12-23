@@ -11,6 +11,9 @@ public sealed record Features
     public bool Dashboard { get; init; } = true;
     public bool Scan { get; init; } = true;
     public bool Pad { get; init; } = true;
+
+    /// <summary>外部タイル(追補1 FR-1)。PC の中だけの機能なので、端末へは知らせない(DeskHub.FeaturesOf に無い)。</summary>
+    public bool Ext { get; init; } = true;
 }
 
 public sealed record Settings
@@ -87,16 +90,50 @@ public sealed record Settings
             AdbPath = AdbPath ?? d.AdbPath,
             Features = Features ?? d.Features,
             PanicHotkey = PanicHotkey ?? d.PanicHotkey,
-            BlockedApps = BlockedApps ?? d.BlockedApps,
-            MixerPinned = MixerPinned ?? d.MixerPinned,
-            MixerHidden = MixerHidden ?? d.MixerHidden,
+            BlockedApps = Texts(BlockedApps),
+            MixerPinned = Texts(MixerPinned),
+            MixerHidden = Texts(MixerHidden),
             MixerPresets = presets,
             MixerCurrentPreset = presets.Any(p => p.Id == MixerCurrentPreset) ? MixerCurrentPreset! : "", // 消したプリセットは指さない
             Panel = (Panel ?? d.Panel).Normalize(),
             Dashboard = (Dashboard ?? d.Dashboard).Normalize(),
-            Monitors = (Monitors ?? d.Monitors).Where(m => m is not null).ToList(),
+            Monitors = NormalizeMonitors((Monitors ?? []).Where(m => m is not null).ToList()),
             PhotoDir = PhotoDir ?? d.PhotoDir,
             Language = Language ?? d.Language,
         };
+    }
+
+    private static List<string> Texts(IReadOnlyList<string>? list) => (list ?? []).Where(x => x is not null).ToList();
+
+    private static List<MonitorDef> NormalizeMonitors(List<MonitorDef> monitors)
+    {
+        var ids = new OwnIds(monitors.Select(m => m.Id));
+        return monitors.Select(m => m with { Id = ids.Of(m.Id), Name = m.Name ?? "", Type = m.Type ?? "" }).ToList();
+    }
+}
+
+/// <summary>
+/// 手で書いた設定の ID を直す: 空の物と、前に出た物と同じ物に、どこにも無い新しい ID(「<ID>-2」…)を付ける。正しい ID は変えない。
+/// パネル・ダッシュボード・監視は、押下も編集も見回りも ID だけで引く。
+/// </summary>
+internal sealed class OwnIds(IEnumerable<string?> all)
+{
+    private readonly HashSet<string?> _taken = [.. all], _seen = [];
+    private int _next = 2;
+
+    public string Of(string? id)
+    {
+        if (!string.IsNullOrEmpty(id) && _seen.Add(id))
+        {
+            return id;
+        }
+
+        string made;
+        do
+        {
+            made = $"{id}-{_next++}"; // 番号は通しで進める(毎回 2 から探すと、ID の無い物が多いファイルで個数の 2 乗の時間がかかる)
+        }
+        while (!_taken.Add(made));
+        return made;
     }
 }

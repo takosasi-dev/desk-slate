@@ -1,8 +1,11 @@
 // T1 パネルの単体テスト: パネルのメッセージの読み書き(ベクタは frames.json と同じ形。ButtonLive と force は手書き)、ページの決め方
 // (ShowPage と自動の切り替えのオンとオフ・force・左右)、ボタンに出す値、押下の追跡(pressId・2 秒の応答なし・遅れた結果)、結果の文、
-// 記号 25 個の名前と 8 色(PC の PanelLimits と同じ名前)。
+// 記号 48 個の名前と 8 色(PC の PanelLimits と同じ名前)。
 package io.github.takosasidev.deskslate
 
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathNode
+import androidx.compose.ui.graphics.vector.VectorPath
 import io.github.takosasidev.deskslate.link.FrameCodec
 import io.github.takosasidev.deskslate.link.Hex
 import org.json.JSONArray
@@ -15,6 +18,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import java.io.ByteArrayInputStream
+import java.io.File
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.net.ProtocolException
 
 class PanelTest {
@@ -173,16 +179,6 @@ class PanelTest {
         assertNull(Pages.onShowPage(null, null, "p-work", auto = false, force = true))
     }
 
-    @Test
-    fun arrowsAndSwipeStopAtTheEnds() {
-        assertEquals("p-empty", Pages.step(layout, "p-work", 1))
-        assertEquals("p-empty", Pages.step(layout, "p-empty", 1))
-        assertEquals("p-work", Pages.step(layout, "p-empty", -1))
-        assertEquals("p-work", Pages.step(layout, "p-work", -1))
-        assertEquals("p-empty", Pages.step(layout, "gone", 1))
-        assertNull(Pages.step(null, "p-work", 1))
-    }
-
     // ---- ボタンに出す値(ButtonLive 0x55) ----
 
     @Test
@@ -260,7 +256,20 @@ class PanelTest {
     }
 
     @Test
-    fun resultIsShownForOneSecond() {
+    fun waitingListsTheButtonsWhoseResultIsStillOpen() {
+        val t = PressTracker()
+        val a = t.press("a", 0)
+        t.press("b", 100)
+        t.press("held", 100, hold = true) // 押したままのボタンは沈んだ鍵が答え
+        assertEquals(setOf("a", "b"), t.waiting)
+        t.result(ButtonResult(a, true, null, null), 300)
+        assertEquals(setOf("b"), t.waiting)
+        t.tick(2_100) // 応答なし: もう待っていない
+        assertTrue(t.waiting.isEmpty())
+    }
+
+    @Test
+    fun successIsShownForOneSecondAndFailureLongEnoughToRead() {
         val t = PressTracker()
         val id = t.press("a", 1_000)
         assertTrue(t.result(ButtonResult(id, true, null, null), 1_300))
@@ -270,6 +279,10 @@ class PanelTest {
         assertTrue(t.tick(2_300))
         assertTrue(t.overlays.isEmpty())
         assertNull(t.nextDue())
+        // 断りと失敗は理由を読むので長く
+        val b = t.press("b", 5_000)
+        t.result(ButtonResult(b, false, "not_found", null), 5_100)
+        assertEquals(Overlay(false, "not_found", null, 7_600), t.overlays["b"])
     }
 
     @Test
@@ -284,8 +297,8 @@ class PanelTest {
         val o = t.overlays["a"]!!
         assertEquals(PressTracker.NO_RESPONSE, o.reason)
         assertEquals(R.string.result_no_response, overlayText(o).id)
-        // 1 秒出して消える
-        assertTrue(t.tick(4_000))
+        assertFalse(t.tick(5_499))
+        assertTrue(t.tick(5_500))
         assertTrue(t.overlays.isEmpty())
     }
 
@@ -296,11 +309,11 @@ class PanelTest {
         val id = t.press("a", 0)
         t.tick(2_000)
         assertTrue(t.result(ButtonResult(id, false, "exit_code", "3"), 2_500))
-        assertEquals(Overlay(false, "exit_code", "3", 3_500), t.overlays["a"])
+        assertEquals(Overlay(false, "exit_code", "3", 5_000), t.overlays["a"])
         // 2 回目の結果と知らない番号は捨てる
         assertFalse(t.result(ButtonResult(id, true, null, null), 2_600))
         assertFalse(t.result(ButtonResult(99, true, null, null), 2_600))
-        assertEquals(Overlay(false, "exit_code", "3", 3_500), t.overlays["a"])
+        assertEquals(Overlay(false, "exit_code", "3", 5_000), t.overlays["a"])
     }
 
     @Test
@@ -403,7 +416,7 @@ class PanelTest {
         // 断られた: 今までどおり重ねる
         val b = t.press("b1", 1_000, hold = true)
         assertTrue(t.result(ButtonResult(b, false, "disabled", null), 1_050))
-        assertEquals(Overlay(false, "disabled", null, 2_050), t.overlays["b1"])
+        assertEquals(Overlay(false, "disabled", null, 3_550), t.overlays["b1"])
         // 最初の down=true に 2 秒返らなければ「応答なし」。その後に成功が届いたら消す
         val c = t.press("b1", 3_000, hold = true)
         assertTrue(t.tick(5_000))
@@ -446,13 +459,14 @@ class PanelTest {
             "not_found" to R.string.result_not_found,
             "busy" to R.string.result_busy,
             "timeout" to R.string.result_timeout,
-            "blocked_app" to R.string.result_blocked_app,
+            "blocked_app" to R.string.key_blocked_app,
             "panic" to R.string.result_stopped,
-            "disabled" to R.string.result_stopped,
+            "disabled" to R.string.result_disabled,
             "unknown_button" to R.string.result_unknown_button,
             PressTracker.NO_RESPONSE to R.string.result_no_response,
             // 表に無い物(仮決め)
             "launch_failed" to R.string.result_launch_failed,
+            "long_press" to R.string.result_long_press,
             "something_new" to R.string.result_failed,
         ).forEach { (reason, id) -> assertEquals(reason, id, text(false, reason).id) }
         assertEquals(R.string.result_failed, text(false, null).id)
@@ -466,6 +480,7 @@ class PanelTest {
     fun overlayTones() {
         assertEquals(Tone.OK, overlayTone(Overlay(true, null, null, 0)))
         assertEquals(Tone.IDLE, overlayTone(Overlay(false, PressTracker.NO_RESPONSE, null, 0)))
+        assertEquals(Tone.IDLE, overlayTone(Overlay(false, "long_press", null, 0))) // 失敗ではなく、押し方の案内
         assertEquals(Tone.PROBLEM, overlayTone(Overlay(false, "busy", null, 0)))
     }
 
@@ -478,15 +493,45 @@ class PanelTest {
                 "play", "pause", "next", "prev", "volumeUp", "volumeDown", "mute", "mic", "folder",
                 "file", "web", "terminal", "code", "keyboard", "camera", "star", "home", "power",
                 "micOff", "lock", "sleep", "pages", "text", "toggle", "layers",
+                "monitor", "headphones", "chat", "mail", "calendar", "clock", "search", "copy", "paste",
+                "save", "undo", "refresh", "trash", "settings", "game", "record", "image", "music",
+                "bell", "bulb", "sun", "heart", "bolt",
             ),
             Glyphs.ICON_NAMES,
         )
         Glyphs.ICON_NAMES.forEach { assertNotNull(it, Glyphs.icon(it)) }
-        assertEquals(25, Glyphs.ICON_NAMES.map { Glyphs.icon(it) }.toSet().size)
+        assertEquals(48, Glyphs.ICON_NAMES.map { Glyphs.icon(it) }.toSet().size)
         assertNull(Glyphs.icon("rocket"))
         assertNull(Glyphs.icon("Play"))
         assertNull(Glyphs.icon(null))
     }
+
+    /** PC の下絵と記号の選びは、この絵を書き出した docs/test-vectors/key-icons.json をそのまま描く。絵を直した時は、落ちた後にできる build/key-icons.json を写す。 */
+    @Test
+    fun iconShapesAreTheOnesThePcDraws() {
+        val icons = Glyphs.ICON_NAMES.joinToString(",\n") { "    \"$it\": \"${lines(Glyphs.icon(it)!!)}\"" }
+        val now = "{\n  \"note\": \"ボタンの記号 48 個の線(24×24 の升、太さ 1.8、端は丸)。端末の Glyphs.kt から書き出した物で、PC の下絵もこれを描く\",\n  \"icons\": {\n$icons\n  }\n}\n"
+        val shared = File("../../docs/test-vectors/key-icons.json")
+        if (!shared.exists() || shared.readText().replace("\r\n", "\n") != now) {
+            File("build/key-icons.json").writeText(now)
+            fail("記号の絵が key-icons.json と違う。android/app/build/key-icons.json を docs/test-vectors/ へ写す")
+        }
+    }
+
+    /** 記号の線を、SVG と WPF に共通の書き方にする。 */
+    private fun lines(icon: ImageVector) = (icon.root.single() as VectorPath).pathData.joinToString("") {
+        when (it) {
+            is PathNode.MoveTo -> "M" + numbers(it.x, it.y)
+            is PathNode.LineTo -> "L" + numbers(it.x, it.y)
+            is PathNode.QuadTo -> "Q" + numbers(it.x1, it.y1, it.x2, it.y2)
+            is PathNode.CurveTo -> "C" + numbers(it.x1, it.y1, it.x2, it.y2, it.x3, it.y3)
+            is PathNode.ArcTo -> "A" + numbers(it.horizontalEllipseRadius, it.verticalEllipseRadius, it.theta, if (it.isMoreThanHalf) 1f else 0f, if (it.isPositiveArc) 1f else 0f, it.arcStartX, it.arcStartY)
+            is PathNode.Close -> "Z"
+            else -> error("PC で描けない線: $it")
+        }
+    }
+
+    private fun numbers(vararg values: Float) = values.joinToString(" ") { BigDecimal(it.toDouble()).setScale(3, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() }
 
     @Test
     fun eightColorsAreDistinctAndUnknownIsGray() {

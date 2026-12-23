@@ -16,11 +16,12 @@ public sealed class P2PQuakeSocket : IQuakeSocket
     // リダイレクトを追わない(決めたホストの外へ出ない。INV-8)
     private static readonly HttpClient Http = new(new SocketsHttpHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(10) };
 
-    public async Task RunAsync(Uri ws, Func<string, Task> onMessage, CancellationToken ct)
+    public async Task RunAsync(Uri ws, Action opened, Func<string, Task> onMessage, CancellationToken ct)
     {
         Ensure(ws == QuakeEndpoints.LiveWs || ws == QuakeEndpoints.SandboxWs, ws);
         using var socket = new ClientWebSocket();
         await socket.ConnectAsync(ws, ct).ConfigureAwait(false);
+        opened();
         await PumpAsync(socket, onMessage, ct).ConfigureAwait(false);
     }
 

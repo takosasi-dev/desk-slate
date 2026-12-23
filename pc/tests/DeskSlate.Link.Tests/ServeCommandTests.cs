@@ -161,7 +161,7 @@ public sealed class ServeCommandTests
             await using (var d = await FakeDevice.ConnectAsync(port))
             {
                 var pressId = 0L;
-                async Task Press(string buttonId) => await d.SendAsync(MessageType.ButtonPress, MessageJson.Serialize(new ButtonPressMsg(buttonId, ++pressId)));
+                async Task Press(string buttonId, bool? longPress = null) => await d.SendAsync(MessageType.ButtonPress, MessageJson.Serialize(new ButtonPressMsg(buttonId, ++pressId, longPress)));
 
                 await d.SendJsonAsync(MessageType.Hello, FakeDevice.Hello(deviceId, token));
                 Assert.True((await d.ReadJsonAsync<HelloAckMsg>(MessageType.HelloAck)).Ok);
@@ -257,11 +257,14 @@ public sealed class ServeCommandTests
                 await output.WaitAsync("SENT ShowTab tab=mixer");
                 Assert.Equal("mixer", MessageJson.Deserialize<ShowTabMsg>((await HubOverLinkTests.NextAsync(d, MessageType.ShowTab)).Payload.Span).Tab);
 
-                await Press("s-lock"); // 既定は電源の動作がオフ
+                Assert.True(layout.Pages.SelectMany(p => p.Buttons).Single(b => b.Id == "s-lock").Long);
+                await Press("s-lock", true); // 既定は電源の動作がオフ
                 await output.WaitAsync("SENT ButtonResult ok=false reason=disabled");
                 await input.Writer.WriteAsync("o");
                 await output.WaitAsync("ALLOW power on");
-                await Press("s-lock");
+                await Press("s-lock"); // 長く押した時だけ動くボタン: 短い押下では動かない
+                await output.WaitAsync("SENT ButtonResult ok=false reason=long_press");
+                await Press("s-lock", true);
                 await output.WaitAsync("RUN power lock");
                 await output.WaitAsync("SENT ButtonResult ok=true");
 
@@ -369,14 +372,14 @@ public sealed class ServeCommandTests
                 // ミキサー: つないだ直後に 1 回。変えたら次の見回りで送り直す
                 Assert.Equal("SENT MixerState rows=3 noDevice=false", await output.WaitAsync("SENT MixerState"));
                 var state = MessageJson.Deserialize<MixerStateMsg>((await HubOverLinkTests.NextAsync(d, MessageType.MixerState)).Payload.Span);
-                Assert.Equal(["chrome.exe", "discord.exe", "system"], state.Rows.Select(r => r.Key));
-                await d.SendAsync(MessageType.MixerSet, MessageJson.Serialize(new MixerSetMsg("discord.exe", Volume: 40)));
-                await output.WaitAsync("RUN audio discord.exe volume=40");
+                Assert.Equal(["browser.exe", "voice-chat.exe", "system"], state.Rows.Select(r => r.Key));
+                await d.SendAsync(MessageType.MixerSet, MessageJson.Serialize(new MixerSetMsg("voice-chat.exe", Volume: 40)));
+                await output.WaitAsync("RUN audio voice-chat.exe volume=40");
                 await output.WaitAsync("SENT MixerState");
                 await d.SendAsync(MessageType.MixerSet, MessageJson.Serialize(new MixerSetMsg("master", Muted: true)));
                 await output.WaitAsync("RUN audio master muted=true");
                 await input.Writer.WriteAsync("a");
-                await output.WaitAsync("AUDIO chrome.exe active=false");
+                await output.WaitAsync("AUDIO browser.exe active=false");
                 await output.WaitAsync("SENT MixerState");
 
                 // パッド
@@ -539,6 +542,96 @@ public sealed class ServeCommandTests
         }
     }
 
+    /// <summary>追補1 の AC-1・AC-2・AC-10 を、本物の待ち受けと見張りで: 置いたファイルが端末の並びと値に出て、置き換えると 10 秒以内に変わり、消すと理由が出る。</summary>
+    [Fact]
+    public async Task serve_の外部タイル()
+    {
+        using var dir = new TempDir();
+        var before = Environment.GetEnvironmentVariable(DataPaths.OverrideVariable);
+        Environment.SetEnvironmentVariable(DataPaths.OverrideVariable, dir.Path);
+        try
+        {
+            var extDir = Path.Combine(dir.Path, "口");
+            Directory.CreateDirectory(extDir);
+            void Put(string text)
+            {
+                var temp = Path.Combine(extDir, "obs.json.tmp");
+                File.WriteAllText(temp, $$$"""
+                    {"schema":1,"title":"OBS の中身","updatedAt":"{{{DateTimeOffset.Now:yyyy-MM-dd'T'HH:mm:sszzz}}}","ttlSec":120,
+                     "tiles":[{"id":"rec","title":"録画","text":"{{{text}}}","state":"warn"},{"id":"fps","title":"FPS","value":59.9,"unit":"fps"}]}
+                    """);
+                File.Move(temp, Path.Combine(extDir, "obs.json"), overwrite: true);
+            }
+
+            Put("止まっている");
+            File.WriteAllText(Path.Combine(extDir, "bad.json"), "{");
+            var input = Channel.CreateUnbounded<string>();
+            var output = new LineWriter();
+            var run = ServeCommand.RunAsync(new ServeCommand.Options(0, Pair: true, Foreground: null, SampleDashboard: true, Ext: extDir), new LineReader(input.Reader), output, CancellationToken.None);
+            Assert.Equal("SAMPLE dashboard pages=2 tiles=12 monitors=2", await output.WaitAsync("SAMPLE "));
+            var port = int.Parse((await output.WaitAsync("LISTEN 127.0.0.1:"))["LISTEN 127.0.0.1:".Length..], System.Globalization.CultureInfo.InvariantCulture);
+
+            const string deviceId = "6f1c2d4e-0000-4000-8000-00000000000d";
+            byte[] token;
+            await using (var d = await FakeDevice.ConnectAsync(port))
+            {
+                var clientNonce = RandomNumberGenerator.GetBytes(16);
+                await d.SendJsonAsync(MessageType.PairRequest, new PairRequestMsg(1, deviceId, "偽の端末", Convert.ToBase64String(clientNonce)));
+                var challenge = await d.ReadJsonAsync<PairChallengeMsg>(MessageType.PairChallenge);
+                await output.WaitAsync("PAIRING CODE ");
+                await input.Writer.WriteAsync(PairingCode.Compute(d.CertDer, deviceId, clientNonce, Convert.FromBase64String(challenge.ServerNonce)));
+                token = Convert.FromBase64String((await d.ReadJsonAsync<PairAcceptMsg>(MessageType.PairAccept)).Token);
+                await output.WaitAsync("PAIRING ok");
+            }
+
+            await using (var d = await FakeDevice.ConnectAsync(port))
+            {
+                await d.SendJsonAsync(MessageType.Hello, FakeDevice.Hello(deviceId, token));
+                Assert.True((await d.ReadJsonAsync<HelloAckMsg>(MessageType.HelloAck)).Ok);
+                var layout = MessageJson.Deserialize<DashLayoutMsg>((await HubOverLinkTests.NextAsync(d, MessageType.DashLayout)).Payload.Span);
+                Assert.Equal([new DashTile("ext:obs:rec", "ext", "録画"), new DashTile("ext:obs:fps", "ext", "FPS", "fps")], layout.Pages[1].Tiles);
+
+                async Task<DashDataMsg> Until(Func<DashTileData, bool> done)
+                {
+                    var deadline = DateTime.UtcNow.AddSeconds(10);
+                    while (true)
+                    {
+                        Assert.True(DateTime.UtcNow < deadline, "10 秒たっても変わらない");
+                        var f = await d.ReadAsync() ?? throw new Xunit.Sdk.XunitException("DashData を待っていたが閉じられた");
+                        if (f.Type == (byte)MessageType.Ping)
+                        {
+                            await d.SendAsync(MessageType.Pong, Messages.Pong(Messages.ParsePing(f.Payload.Span), 0));
+                        }
+                        else if (f.Type == (byte)MessageType.DashData && MessageJson.Deserialize<DashDataMsg>(f.Payload.Span) is var m && done(m.Tiles["ext:obs:rec"]))
+                        {
+                            return m;
+                        }
+                    }
+                }
+
+                var data = await Until(t => t.State != "unknown");
+                Assert.Equal(new DashTileData("warn", null, "止まっている"), data.Tiles["ext:obs:rec"]);
+                Assert.Equal(new DashTileData("ok", 59.9), data.Tiles["ext:obs:fps"]);
+                Put("録画中");
+                Assert.Equal(59.9, (await Until(t => t.Text == "録画中")).Tiles["ext:obs:fps"].Value);
+                File.Delete(Path.Combine(extDir, "obs.json"));
+                Assert.Equal("ファイルがありません", (await Until(t => t.State == "unavailable")).Tiles["ext:obs:rec"].Text);
+
+                await input.Writer.WriteAsync("q");
+                Assert.Equal(0, await run.WaitAsync(TimeSpan.FromSeconds(10)));
+            }
+
+            // 出すのは source の名前と結果の種類だけ(INV-6)
+            Assert.Contains(output.All, l => l.StartsWith("LOG ", StringComparison.Ordinal) && l.EndsWith("外部タイル obs: ok", StringComparison.Ordinal));
+            Assert.Contains(output.All, l => l.EndsWith("外部タイル bad: bad_json", StringComparison.Ordinal));
+            Assert.DoesNotContain(output.All, l => l.Contains("録画", StringComparison.Ordinal) || l.Contains("OBS", StringComparison.Ordinal) || l.Contains("59.9", StringComparison.Ordinal));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(DataPaths.OverrideVariable, before);
+        }
+    }
+
     [Fact]
     public async Task 無い地震のファイルは_ERROR_で_2()
     {
@@ -562,6 +655,14 @@ public sealed class ServeCommandTests
     public void ダッシュボードの引数を読む() =>
         Assert.Equal(new ServeCommand.Options(47900, false, null, SampleDashboard: true, Sensors: true, QuakeFile: "q.jsonl"),
             ServeCommand.Parse(["--sample-dashboard", "--sensors", "--quake-file", "q.jsonl", "--port", "47900"]));
+
+    [Fact]
+    public void 外部タイルのフォルダは渡した時だけ()
+    {
+        Assert.Null(ServeCommand.Parse(["--sample-dashboard"])!.Ext); // 既定では本物の口も読まない
+        Assert.Equal(new ServeCommand.Options(47816, false, null, Ext: "x"), ServeCommand.Parse(["--ext", "x"]));
+        Assert.Equal(new ServeCommand.Options(47816, false, null, Name: "PC"), ServeCommand.Parse(["--name", "PC"]));
+    }
 
     [Fact]
     public async Task 標準入力が終わっても待ち受けを続け_取り消しで_BYE_を出して_0_で終わる()
@@ -606,5 +707,6 @@ public sealed class ServeCommandTests
     [InlineData("--lan")]
     [InlineData("--foreground")]
     [InlineData("--quake-file")]
+    [InlineData("--ext")]
     public void 読めない引数は_null(params string[] args) => Assert.Null(ServeCommand.Parse(args));
 }

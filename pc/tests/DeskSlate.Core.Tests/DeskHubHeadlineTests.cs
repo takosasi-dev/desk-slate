@@ -95,6 +95,16 @@ public sealed class DeskHubHeadlineTests : IDisposable
         throw new Xunit.Sdk.XunitException($"{type} が来ない");
     }
 
+    private static async Task Until(Func<bool> done)
+    {
+        for (var i = 0; i < 400 && !done(); i++)
+        {
+            await Task.Delay(10);
+        }
+
+        Assert.True(done());
+    }
+
     private Task<TextResultMsg> TextResult(long id) => WaitFor<TextResultMsg>(MessageType.TextResult, r => r.SendId == id);
 
     private Task<ClipboardTextMsg> ClipText(long id) => WaitFor<ClipboardTextMsg>(MessageType.ClipboardText, r => r.RequestId == id);
@@ -244,15 +254,96 @@ public sealed class DeskHubHeadlineTests : IDisposable
         Assert.Equal(0x5A, unknown.ForType);
         Assert.Equal(0xB0, _keys.Calls.Single()[0].Code);
 
-        _foreground = null; // 前面が分からなければ止める側に倒す
+        _foreground = null; // 前面が分からなければ止める側に倒す。直に頼んでも受けないアプリなら断る
+        _media.Takes = false;
         writer.TryWrite(F(MessageType.MediaCommand, new MediaCommandMsg("prev")));
         await WaitFor<RejectMsg>(MessageType.Reject, r => r.Reason == Reasons.BlockedApp);
+        Assert.Equal(["prev 0"], _media.Asked);
 
         _foreground = "notepad.exe";
         await hub.SetPanicAsync(true);
         writer.TryWrite(F(MessageType.MediaCommand, new MediaCommandMsg("prev")));
         await WaitFor<RejectMsg>(MessageType.Reject, r => r.Reason == Reasons.Panic);
         Assert.Single(_keys.Calls);
+        await Close(writer, run);
+    }
+
+    [Fact]
+    public async Task 入力を送らないアプリが前面なら_キーを送らずに再生中のアプリへ直に頼む()
+    {
+        var hub = Hub(new Settings { BlockedApps = ["game.exe"] });
+        var (writer, run) = Live(hub);
+        _foreground = "game.exe";
+        writer.TryWrite(F(MessageType.MediaCommand, new MediaCommandMsg("playPause")));
+        writer.TryWrite(F(MessageType.MediaCommand, new MediaCommandMsg("shutdown"))); // 知らない操作は頼まない
+        await WaitFor<RejectMsg>(MessageType.Reject, r => r is { ForType: 0x5A, Reason: Reasons.BlockedApp });
+        await Until(() => !_media.Asked.IsEmpty);
+        Assert.Equal(["playPause 0"], _media.Asked);
+
+        _foreground = "notepad.exe"; // ふつうのアプリなら、今までどおりキー
+        writer.TryWrite(F(MessageType.MediaCommand, new MediaCommandMsg("next")));
+        await Until(() => _keys.Calls.Count == 1);
+        Assert.Single(_media.Asked);
+
+        await hub.SetPanicAsync(true); // 非常停止と機能のオフは、直に頼む物にも効く
+        writer.TryWrite(F(MessageType.MediaCommand, new MediaCommandMsg("seek", 1000)));
+        await WaitFor<RejectMsg>(MessageType.Reject, r => r.Reason == Reasons.Panic);
+        await hub.SetPanicAsync(false);
+        await hub.UpdateAsync(s => s with { Features = s.Features with { Panel = false } });
+        writer.TryWrite(F(MessageType.MediaCommand, new MediaCommandMsg("seek", 1000)));
+        await WaitFor<RejectMsg>(MessageType.Reject, r => r.Reason == Reasons.Disabled);
+        Assert.Single(_media.Asked);
+        Assert.Single(_keys.Calls);
+        await Close(writer, run);
+    }
+
+    [Fact]
+    public async Task 再生中のアプリが返らなくても_次の操作を受ける()
+    {
+        using var gate = new ManualResetEventSlim();
+        _media.OnAsk = () => gate.Wait(TimeSpan.FromSeconds(8));
+        var (writer, run) = Live(Hub(new Settings()));
+        try
+        {
+            writer.TryWrite(F(MessageType.MediaCommand, new MediaCommandMsg("seek", 1000)));
+            writer.TryWrite(F(MessageType.MediaCommand, new MediaCommandMsg("next")));
+            await Until(() => _keys.Calls.Count == 1);
+            Assert.False(gate.IsSet);
+        }
+        finally
+        {
+            gate.Set();
+        }
+
+        await Close(writer, run);
+    }
+
+    [Fact]
+    public async Task 位置を移す頼みはアプリへ直に送り_実物の位置を送り直す()
+    {
+        _media.Info = new("Sample Song", "Sample Artist", false, 1000, 180_000, CanSeek: true); // 止めている間は、位置のずれでは送り直されない
+        var hub = Hub(new Settings());
+        var (writer, run) = Live(hub);
+        await WaitFor<NowPlayingMsg>(MessageType.NowPlaying, m => m.CanSeek == true);
+
+        writer.TryWrite(F(MessageType.MediaCommand, new MediaCommandMsg("seek"))); // 位置の無い物・負の位置は知らない操作
+        writer.TryWrite(F(MessageType.MediaCommand, new MediaCommandMsg("seek", -1)));
+        await WaitFor<RejectMsg>(MessageType.Reject, r => r.Reason == Reasons.UnknownKey);
+        Assert.Empty(_media.Asked);
+
+        writer.TryWrite(F(MessageType.MediaCommand, new MediaCommandMsg("seek", 90_000)));
+        await Until(() => !_media.Asked.IsEmpty);
+        Assert.Equal(["seek 90000"], _media.Asked);
+        await Task.Delay(1500); // アプリが動くまでの間は送り直さない(時計は止めてある)
+        Assert.Single(Raw(MessageType.NowPlaying));
+        _clock.NowUs += 2_600_000;
+        await Until(() => Raw(MessageType.NowPlaying).Count == 2);
+
+        _media.Takes = false; // 受けないアプリなら、断って、すぐ元の位置を送り直す
+        writer.TryWrite(F(MessageType.MediaCommand, new MediaCommandMsg("seek", 60_000)));
+        await WaitFor<RejectMsg>(MessageType.Reject, r => r is { ForType: 0x5A, Reason: Reasons.NotFound });
+        await Until(() => Raw(MessageType.NowPlaying).Count == 3);
+        Assert.Empty(_keys.Calls);
         await Close(writer, run);
     }
 

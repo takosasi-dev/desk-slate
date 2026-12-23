@@ -1,0 +1,782 @@
+{
+  "place": [
+    {
+      "name": "無し",
+      "cols": 4,
+      "tiles": [],
+      "cells": [],
+      "rows": 0
+    },
+    {
+      "name": "小 7 個を 4 列(最後の物が右へ伸びる)",
+      "cols": 4,
+      "tiles": [
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" }
+      ],
+      "cells": [
+        [0, 0, 1, 1],
+        [1, 0, 1, 1],
+        [2, 0, 1, 1],
+        [3, 0, 1, 1],
+        [0, 1, 1, 1],
+        [1, 1, 1, 1],
+        [2, 1, 2, 1]
+      ],
+      "rows": 2
+    },
+    {
+      "name": "横長と再生中の曲と地震は 2 列",
+      "cols": 4,
+      "tiles": [
+        { "kind": "cpu" },
+        { "kind": "media" },
+        { "kind": "quakeList" },
+        { "kind": "cpu", "size": "wide" },
+        { "kind": "cpu" }
+      ],
+      "cells": [
+        [0, 0, 1, 1],
+        [1, 0, 2, 1],
+        [0, 1, 2, 1],
+        [2, 1, 2, 1],
+        [3, 0, 1, 1]
+      ],
+      "rows": 2
+    },
+    {
+      "name": "帯は置かない",
+      "cols": 3,
+      "tiles": [
+        { "kind": "cpu" },
+        { "kind": "quakeBanner" },
+        { "kind": "disk" },
+        { "kind": "quakeBanner", "size": "large" }
+      ],
+      "cells": [
+        [0, 0, 1, 1],
+        null,
+        [1, 0, 2, 1],
+        null
+      ],
+      "rows": 1
+    },
+    {
+      "name": "大の後ろの空きに、後の小が入る",
+      "cols": 3,
+      "tiles": [
+        { "kind": "cpu", "size": "large" },
+        { "kind": "gpu", "size": "wide" },
+        { "kind": "disk" },
+        { "kind": "fan" }
+      ],
+      "cells": [
+        [0, 0, 2, 2],
+        [0, 2, 3, 1],
+        [2, 0, 1, 1],
+        [2, 1, 1, 1]
+      ],
+      "rows": 3
+    },
+    {
+      "name": "左の端の空きは上の物が下へ伸びる",
+      "cols": 3,
+      "tiles": [
+        { "kind": "cpu" },
+        { "kind": "gpu", "size": "large" },
+        { "kind": "disk", "size": "wide" }
+      ],
+      "cells": [
+        [0, 0, 1, 2],
+        [1, 0, 2, 2],
+        [0, 2, 3, 1]
+      ],
+      "rows": 3
+    },
+    {
+      "name": "列より広い物は列の幅まで",
+      "cols": 1,
+      "tiles": [
+        { "kind": "cpu", "size": "large" },
+        { "kind": "media" },
+        { "kind": "cpu" }
+      ],
+      "cells": [
+        [0, 0, 1, 2],
+        [0, 2, 1, 1],
+        [0, 3, 1, 1]
+      ],
+      "rows": 4
+    },
+    {
+      "name": "size は自動より優先",
+      "cols": 4,
+      "tiles": [
+        { "kind": "quakeList", "size": "small" },
+        { "kind": "media", "size": "large" },
+        { "kind": "monitor", "size": "wide" }
+      ],
+      "cells": [
+        [0, 0, 1, 2],
+        [1, 0, 3, 2],
+        [0, 2, 4, 1]
+      ],
+      "rows": 3
+    },
+    {
+      "name": "知らない size と kind は小",
+      "cols": 4,
+      "tiles": [
+        { "kind": "cpu", "size": "huge" },
+        { "kind": "newKind" },
+        { "kind": "ext" },
+        { "kind": "clock" }
+      ],
+      "cells": [
+        [0, 0, 1, 1],
+        [1, 0, 1, 1],
+        [2, 0, 1, 1],
+        [3, 0, 1, 1]
+      ],
+      "rows": 1
+    },
+    {
+      "name": "5 列では穴が残る事がある",
+      "cols": 5,
+      "tiles": [
+        { "kind": "cpu" },
+        { "kind": "gpu", "size": "wide" },
+        { "kind": "a", "size": "large" },
+        { "kind": "b", "size": "large" },
+        { "kind": "c", "size": "wide" }
+      ],
+      "cells": [
+        [0, 0, 1, 1],
+        [1, 0, 2, 1],
+        [3, 0, 2, 2],
+        [0, 1, 2, 2],
+        [2, 2, 3, 1]
+      ],
+      "rows": 3
+    },
+    {
+      "name": "並び 1",
+      "cols": 2,
+      "tiles": [
+        { "kind": "clock" },
+        { "kind": "ext" },
+        { "kind": "disk", "size": "wide" },
+        { "kind": "ext" },
+        { "kind": "media" },
+        { "kind": "memory" },
+        { "kind": "memory", "size": "large" },
+        { "kind": "disk" },
+        { "kind": "gpu" },
+        { "kind": "media" }
+      ],
+      "cells": [
+        [0, 0, 1, 1],
+        [1, 0, 1, 1],
+        [0, 1, 2, 1],
+        [0, 2, 1, 1],
+        [0, 3, 2, 1],
+        [1, 2, 1, 1],
+        [0, 4, 2, 2],
+        [0, 6, 1, 1],
+        [1, 6, 1, 1],
+        [0, 7, 2, 1]
+      ],
+      "rows": 8
+    },
+    {
+      "name": "並び 2",
+      "cols": 1,
+      "tiles": [
+        { "kind": "gpu", "size": "large" },
+        { "kind": "memory", "size": "large" },
+        { "kind": "disk", "size": "large" },
+        { "kind": "quakeList" },
+        { "kind": "gpu" }
+      ],
+      "cells": [
+        [0, 0, 1, 2],
+        [0, 2, 1, 2],
+        [0, 4, 1, 2],
+        [0, 6, 1, 1],
+        [0, 7, 1, 1]
+      ],
+      "rows": 8
+    },
+    {
+      "name": "並び 3",
+      "cols": 1,
+      "tiles": [
+        { "kind": "cpu" },
+        { "kind": "ext" },
+        { "kind": "gpu", "size": "large" }
+      ],
+      "cells": [
+        [0, 0, 1, 1],
+        [0, 1, 1, 1],
+        [0, 2, 1, 2]
+      ],
+      "rows": 4
+    },
+    {
+      "name": "並び 4",
+      "cols": 5,
+      "tiles": [
+        { "kind": "ext", "size": "small" },
+        { "kind": "media", "size": "large" },
+        { "kind": "clock", "size": "small" },
+        { "kind": "clock", "size": "large" },
+        { "kind": "media", "size": "wide" },
+        { "kind": "ext" },
+        { "kind": "gpu" },
+        { "kind": "memory" },
+        { "kind": "cpu", "size": "large" },
+        { "kind": "ext", "size": "wide" },
+        { "kind": "monitor" }
+      ],
+      "cells": [
+        [0, 0, 1, 1],
+        [1, 0, 2, 2],
+        [3, 0, 1, 1],
+        [3, 1, 2, 2],
+        [0, 2, 2, 1],
+        [4, 0, 1, 1],
+        [0, 1, 1, 1],
+        [2, 2, 1, 1],
+        [0, 3, 2, 2],
+        [2, 3, 2, 2],
+        [4, 3, 1, 2]
+      ],
+      "rows": 5
+    },
+    {
+      "name": "並び 5",
+      "cols": 1,
+      "tiles": [
+        { "kind": "disk" },
+        { "kind": "gpu" },
+        { "kind": "ext", "size": "large" },
+        { "kind": "cpu", "size": "small" },
+        { "kind": "cpu", "size": "small" },
+        { "kind": "disk", "size": "small" },
+        { "kind": "memory" },
+        { "kind": "media", "size": "wide" },
+        { "kind": "disk", "size": "small" },
+        { "kind": "gpu" }
+      ],
+      "cells": [
+        [0, 0, 1, 1],
+        [0, 1, 1, 1],
+        [0, 2, 1, 2],
+        [0, 4, 1, 1],
+        [0, 5, 1, 1],
+        [0, 6, 1, 1],
+        [0, 7, 1, 1],
+        [0, 8, 1, 1],
+        [0, 9, 1, 1],
+        [0, 10, 1, 1]
+      ],
+      "rows": 11
+    },
+    {
+      "name": "並び 6",
+      "cols": 1,
+      "tiles": [
+        { "kind": "gpu", "size": "large" },
+        { "kind": "memory", "size": "small" },
+        { "kind": "clock" },
+        { "kind": "quakeList" },
+        { "kind": "monitor", "size": "large" },
+        { "kind": "clock", "size": "wide" },
+        { "kind": "memory" },
+        { "kind": "clock" },
+        { "kind": "media" }
+      ],
+      "cells": [
+        [0, 0, 1, 2],
+        [0, 2, 1, 1],
+        [0, 3, 1, 1],
+        [0, 4, 1, 1],
+        [0, 5, 1, 2],
+        [0, 7, 1, 1],
+        [0, 8, 1, 1],
+        [0, 9, 1, 1],
+        [0, 10, 1, 1]
+      ],
+      "rows": 11
+    },
+    {
+      "name": "並び 7",
+      "cols": 1,
+      "tiles": [
+        { "kind": "quakeList" },
+        { "kind": "disk", "size": "large" },
+        { "kind": "disk" },
+        { "kind": "clock" },
+        { "kind": "ext", "size": "wide" },
+        { "kind": "monitor", "size": "large" }
+      ],
+      "cells": [
+        [0, 0, 1, 1],
+        [0, 1, 1, 2],
+        [0, 3, 1, 1],
+        [0, 4, 1, 1],
+        [0, 5, 1, 1],
+        [0, 6, 1, 2]
+      ],
+      "rows": 8
+    },
+    {
+      "name": "並び 8",
+      "cols": 5,
+      "tiles": [
+        { "kind": "disk" },
+        { "kind": "media" },
+        { "kind": "quakeList" },
+        { "kind": "monitor" },
+        { "kind": "gpu", "size": "large" },
+        { "kind": "quakeList" },
+        { "kind": "media", "size": "large" },
+        { "kind": "cpu" },
+        { "kind": "memory" }
+      ],
+      "cells": [
+        [0, 0, 1, 1],
+        [1, 0, 2, 1],
+        [3, 0, 2, 1],
+        [0, 1, 1, 1],
+        [1, 1, 2, 2],
+        [3, 1, 2, 1],
+        [3, 2, 2, 2],
+        [0, 2, 1, 1],
+        [0, 3, 3, 1]
+      ],
+      "rows": 4
+    },
+    {
+      "name": "並び 9",
+      "cols": 2,
+      "tiles": [
+        { "kind": "clock" },
+        { "kind": "clock" },
+        { "kind": "ext" },
+        { "kind": "ext", "size": "wide" },
+        { "kind": "memory", "size": "wide" },
+        { "kind": "quakeList", "size": "large" },
+        { "kind": "disk", "size": "wide" },
+        { "kind": "memory" },
+        { "kind": "monitor" },
+        { "kind": "clock", "size": "small" }
+      ],
+      "cells": [
+        [0, 0, 1, 1],
+        [1, 0, 1, 1],
+        [0, 1, 1, 1],
+        [0, 2, 2, 1],
+        [0, 3, 2, 1],
+        [0, 4, 2, 2],
+        [0, 6, 2, 1],
+        [1, 1, 1, 1],
+        [0, 7, 1, 1],
+        [1, 7, 1, 1]
+      ],
+      "rows": 8
+    },
+    {
+      "name": "並び 10",
+      "cols": 3,
+      "tiles": [
+        { "kind": "quakeList", "size": "large" },
+        { "kind": "quakeList", "size": "large" },
+        { "kind": "memory" },
+        { "kind": "gpu" }
+      ],
+      "cells": [
+        [0, 0, 2, 2],
+        [0, 2, 3, 2],
+        [2, 0, 1, 1],
+        [2, 1, 1, 1]
+      ],
+      "rows": 4
+    },
+    {
+      "name": "並び 11",
+      "cols": 4,
+      "tiles": [
+        { "kind": "clock" },
+        { "kind": "clock", "size": "wide" },
+        { "kind": "gpu", "size": "wide" },
+        { "kind": "cpu", "size": "wide" },
+        { "kind": "disk", "size": "small" },
+        { "kind": "monitor" },
+        { "kind": "memory" },
+        { "kind": "monitor", "size": "small" },
+        { "kind": "disk", "size": "small" },
+        { "kind": "disk" }
+      ],
+      "cells": [
+        [0, 0, 1, 1],
+        [1, 0, 2, 1],
+        [0, 1, 2, 1],
+        [2, 1, 2, 1],
+        [3, 0, 1, 1],
+        [0, 2, 1, 1],
+        [1, 2, 1, 1],
+        [2, 2, 1, 1],
+        [3, 2, 1, 1],
+        [0, 3, 4, 1]
+      ],
+      "rows": 4
+    },
+    {
+      "name": "並び 12",
+      "cols": 4,
+      "tiles": [
+        { "kind": "gpu", "size": "large" },
+        { "kind": "cpu" },
+        { "kind": "quakeList" },
+        { "kind": "disk" },
+        { "kind": "disk", "size": "large" },
+        { "kind": "memory", "size": "wide" },
+        { "kind": "disk", "size": "small" }
+      ],
+      "cells": [
+        [0, 0, 2, 2],
+        [2, 0, 1, 1],
+        [2, 1, 2, 1],
+        [3, 0, 1, 1],
+        [0, 2, 2, 2],
+        [2, 2, 2, 1],
+        [2, 3, 2, 1]
+      ],
+      "rows": 4
+    }
+  ],
+  "choose": [
+    {
+      "name": "小 1 個 横",
+      "width": 916,
+      "height": 560,
+      "tiles": [
+        { "kind": "cpu" }
+      ],
+      "cols": 1
+    },
+    {
+      "name": "小 2 個 横",
+      "width": 916,
+      "height": 560,
+      "tiles": [
+        { "kind": "cpu" },
+        { "kind": "cpu" }
+      ],
+      "cols": 2
+    },
+    {
+      "name": "小 3 個 横",
+      "width": 916,
+      "height": 560,
+      "tiles": [
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" }
+      ],
+      "cols": 2
+    },
+    {
+      "name": "小 4 個 横",
+      "width": 916,
+      "height": 560,
+      "tiles": [
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" }
+      ],
+      "cols": 2
+    },
+    {
+      "name": "小 5 個 横",
+      "width": 916,
+      "height": 560,
+      "tiles": [
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" }
+      ],
+      "cols": 3
+    },
+    {
+      "name": "小 6 個 横",
+      "width": 916,
+      "height": 560,
+      "tiles": [
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" }
+      ],
+      "cols": 3
+    },
+    {
+      "name": "小 7 個 横",
+      "width": 916,
+      "height": 560,
+      "tiles": [
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" }
+      ],
+      "cols": 4
+    },
+    {
+      "name": "小 8 個 横",
+      "width": 916,
+      "height": 560,
+      "tiles": [
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" }
+      ],
+      "cols": 4
+    },
+    {
+      "name": "小 9 個 横",
+      "width": 916,
+      "height": 560,
+      "tiles": [
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" }
+      ],
+      "cols": 3
+    },
+    {
+      "name": "小 10 個 横",
+      "width": 916,
+      "height": 560,
+      "tiles": [
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" }
+      ],
+      "cols": 4
+    },
+    {
+      "name": "小 13 個 横",
+      "width": 916,
+      "height": 560,
+      "tiles": [
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" }
+      ],
+      "cols": 4
+    },
+    {
+      "name": "小 1 個 縦",
+      "width": 608,
+      "height": 868,
+      "tiles": [
+        { "kind": "cpu" }
+      ],
+      "cols": 1
+    },
+    {
+      "name": "小 3 個 縦",
+      "width": 608,
+      "height": 868,
+      "tiles": [
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" }
+      ],
+      "cols": 1
+    },
+    {
+      "name": "小 7 個 縦",
+      "width": 608,
+      "height": 868,
+      "tiles": [
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" }
+      ],
+      "cols": 2
+    },
+    {
+      "name": "小 12 個 縦",
+      "width": 608,
+      "height": 868,
+      "tiles": [
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" }
+      ],
+      "cols": 2
+    },
+    {
+      "name": "狭い",
+      "width": 180,
+      "height": 560,
+      "tiles": [
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" }
+      ],
+      "cols": 1
+    },
+    {
+      "name": "低い",
+      "width": 916,
+      "height": 100,
+      "tiles": [
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" }
+      ],
+      "cols": 3
+    },
+    {
+      "name": "空",
+      "width": 916,
+      "height": 560,
+      "tiles": [],
+      "cols": 1
+    },
+    {
+      "name": "大と横長",
+      "width": 916,
+      "height": 560,
+      "tiles": [
+        { "kind": "cpu", "size": "large" },
+        { "kind": "media" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "quakeList" }
+      ],
+      "cols": 4
+    },
+    {
+      "name": "広い",
+      "width": 1180,
+      "height": 700,
+      "tiles": [
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" }
+      ],
+      "cols": 3
+    },
+    {
+      "name": "広い 11",
+      "width": 1180,
+      "height": 700,
+      "tiles": [
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" }
+      ],
+      "cols": 4
+    },
+    {
+      "name": "同点なら列の多い方",
+      "width": 484,
+      "height": 740,
+      "tiles": [
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" }
+      ],
+      "cols": 2
+    },
+    {
+      "name": "同点 7 個",
+      "width": 752,
+      "height": 688,
+      "tiles": [
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" },
+        { "kind": "cpu" }
+      ],
+      "cols": 3
+    }
+  ]
+}

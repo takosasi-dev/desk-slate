@@ -16,6 +16,9 @@ public sealed class DeskHub
 {
     public static readonly IReadOnlyList<string> FeatureNames = ["panel", "mixer", "dashboard", "scan", "pad"];
 
+    /// <summary>位置を移すのをアプリが受けてから、実物の位置を送り直すまで。</summary>
+    private const long SongSettleUs = 2_500_000;
+
     private const long ThrottleUs = 1_000_000; // Reject と PadResult は同じ理由を 1 秒に 1 回まで(§9.3)
 
     private readonly SettingsStore _store;
@@ -26,12 +29,17 @@ public sealed class DeskHub
     private readonly Func<string?> _foregroundExe;
     private readonly Lock _lock = new();
     private readonly Dictionary<(MessageType, string), long> _lastSent = [];
+    private long _songAgainUs; // この時刻を過ぎたら、曲の知らせを 1 回送り直す(0 = なし)
     private readonly List<Task> _scriptPresses = [];
-    private readonly HashSet<string> _toggling = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _sentArts = new(StringComparer.Ordinal); // このセッションで端末へ送ったボタンの絵の印
+    private readonly HashSet<(string Id, bool Long)> _pressing = []; // 実行の途中のボタン(トグルと開く。2 回目は busy。普段の動作と長く押した時の動作は別に数える)
+    private volatile bool _mixerWatch; // 端末がミキサーを出している(MixerWatch。接続のたびに偽から)
+    private uint? _notedPhoto; // 最近の操作に入れた写真(1 枚を 1 回だけ。接続のたびに無しから)
     private readonly TypingSlot _ownSlot = new(); // 読み取りの部品(と同じ枠を持つ実行器)が無い時の打ち込みの枠
+    private readonly Lock _saveLock = new();
     private Settings _settings;
-    private (FrameSender Send, CancellationToken Ct)? _session;
+    private Tablet? _session;
+    private Task _scans = Task.CompletedTask; // バーコードの打ち込みの列(受け取りの順に 1 つずつ)
+    private Task _saveRetry = Task.CompletedTask;
 
     /// <param name="foregroundExe">前面のアプリの exe 名。取れないときは null(D-17: 入力を注入する操作は blocked_app に倒れる)。</param>
     public DeskHub(Settings settings, SettingsStore store, IActionRunner actions, IAudioSessions audio, IKeySender keys, IClock clock,
@@ -45,6 +53,32 @@ public sealed class DeskHub
         _log = log;
         _foregroundExe = foregroundExe;
         Keys = new HeldInputs(keys, () => Settings.Panic);
+        Recent = new RecentOps(clock);
+    }
+
+    /// <summary>
+    /// つないでいる端末 1 本と、そこへ最後に送った物。機能と並びは、1 つずつ順番に「今の設定が、最後に送った物と違えば送る」。
+    /// 変えた時の設定をそのまま送ると、絵を送っている間に次の直しが追い越し、端末に古い方が残る。機能は、絵を待たずに届くよう別の順番にする。
+    /// </summary>
+    private sealed class Tablet(FrameSender send, CancellationToken ct)
+    {
+        public FrameSender Send { get; } = send;
+
+        public CancellationToken Ct { get; } = ct;
+
+        public SemaphoreSlim FeaturesTurn { get; } = new(1, 1);
+
+        public FeaturesMsg? Features { get; set; }
+
+        public SemaphoreSlim LayoutTurn { get; } = new(1, 1);
+
+        /// <summary>頼まれている並びの見直し(0 = 無し、1 = 違えば送る、2 = 同じでも送る)。</summary>
+        public int LayoutAsked;
+
+        public byte[]? Layout { get; set; }
+
+        /// <summary>送った絵(ボタンとミキサーの行)の印。</summary>
+        public HashSet<string> Arts { get; } = new(StringComparer.Ordinal);
     }
 
     public Settings Settings
@@ -60,6 +94,9 @@ public sealed class DeskHub
 
     /// <summary>実行器がキーとマウスを注入する口。押したままの物を覚え、非常停止で離す。</summary>
     public HeldInputs Keys { get; }
+
+    /// <summary>端末から来た操作の結果(PC の画面の「最近の操作」。メモリの中だけ)。結果を送る前に入れる(送る途中で端末が切れても残す)。</summary>
+    public RecentOps Recent { get; }
 
     /// <summary>設定が変わった(画面とトレイの更新用)。呼ぶ側のスレッドから来る。</summary>
     public event Action? Changed;
@@ -99,6 +136,65 @@ public sealed class DeskHub
 
     public Task SetPanicAsync(bool on) => UpdateAsync(s => s with { Panic = on });
 
+    /// <summary>今の設定をファイルに書けていない(画面の知らせ用)。SaveRetry ごとに書き直し、書けたら偽に戻って Changed を出す。</summary>
+    public bool SaveFailed { get; private set; }
+
+    internal TimeSpan SaveRetry { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>今の設定を書く。続けて変わった時に古い値で上書きしないよう、錠の中で今の値を読む。</summary>
+    private void SaveLatest()
+    {
+        lock (_saveLock)
+        {
+            try
+            {
+                _store.Save(Settings);
+                if (SaveFailed)
+                {
+                    _log("設定を保存できた");
+                }
+
+                SaveFailed = false;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (!SaveFailed)
+                {
+                    _log($"設定を保存できない: {ex.GetType().Name}"); // 今の値は覚えたまま続ける
+                }
+
+                SaveFailed = true;
+                if (_saveRetry.IsCompleted)
+                {
+                    _saveRetry = RetrySaveAsync();
+                }
+            }
+        }
+    }
+
+    /// <summary>まだ書けていなければ、待たずにもう 1 回書く(終了の時)。</summary>
+    public void SaveIfFailed()
+    {
+        if (SaveFailed)
+        {
+            SaveLatest();
+        }
+    }
+
+    private async Task RetrySaveAsync()
+    {
+        while (true)
+        {
+            await Task.Delay(SaveRetry).ConfigureAwait(false);
+            SaveIfFailed();
+            if (!SaveFailed)
+            {
+                Changed?.Invoke();
+                return;
+            }
+        }
+    }
+
     /// <summary>
     /// Phase 3〜5 の部品を差し込む(作る順の都合で ctor の後。部品は hub.Keys を要る)。セッションを始める前に 1 回呼ぶ。
     /// null の部品の機能は Phase 1 のまま(読み取りと写真は通っても disabled、音量は ctor の audio、パッドは何もしない)。
@@ -116,7 +212,7 @@ public sealed class DeskHub
     /// </summary>
     public async Task ForegroundChangedAsync(string? exe)
     {
-        (FrameSender Send, CancellationToken Ct)? session;
+        Tablet? session;
         Settings s;
         lock (_lock)
         {
@@ -155,12 +251,12 @@ public sealed class DeskHub
 
     /// <summary>
     /// 設定を変えて保存する。非常停止を入れたら、押したままの物を先に離す(INV-10)。
-    /// features か panic が変わったら、つないでいる端末へ Features を送り、panic が変わったら Notice(panic) も送る。
+    /// つないでいる端末には、変わった分だけ(機能と許可と非常停止・並び)を知らせる。
     /// </summary>
     public async Task UpdateAsync(Func<Settings, Settings> change)
     {
         Settings before, after;
-        (FrameSender Send, CancellationToken Ct)? session;
+        Tablet? session;
         lock (_lock)
         {
             before = _settings;
@@ -180,43 +276,20 @@ public sealed class DeskHub
         if (after.Panic != before.Panic)
         {
             _log($"非常停止を{(after.Panic ? "入れた" : "解いた")}");
+            Recent.Add(after.Panic ? RecentKinds.PanicOn : RecentKinds.PanicOff);
         }
 
-        try
-        {
-            _store.Save(after);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            _log($"設定を保存できない: {ex.GetType().Name}"); // 今の値は覚えたまま続ける
-        }
-
+        SaveLatest();
         Changed?.Invoke();
-        // record の == は一覧の中身を比べないので、端末へ送る形の JSON で比べる(動作だけの変更では送らない)
-        var layoutChanged = !LayoutJson(before).AsSpan().SequenceEqual(LayoutJson(after));
-        var featuresChanged = FeaturesOf(after) != FeaturesOf(before); // 機能・非常停止と、端末で打つ・Enter・クリップボードを読むの許可
-        if (session is not { } live || (!featuresChanged && !layoutChanged))
+        if (session is not { } live)
         {
             return;
         }
 
         try
         {
-            if (featuresChanged)
-            {
-                await SendFeaturesAsync(live.Send, after, live.Ct).ConfigureAwait(false);
-            }
-
-            if (after.Panic != before.Panic)
-            {
-                await live.Send(MessageType.Notice, Messages.ToJson(new NoticeMsg("panic", JsonSerializer.SerializeToElement(after.Panic))), live.Ct).ConfigureAwait(false);
-                Trace?.Invoke($"SENT Notice panic={Bool(after.Panic)}");
-            }
-
-            if (layoutChanged)
-            {
-                await SendLayoutAsync(live.Send, after, live.Ct).ConfigureAwait(false);
-            }
+            await TellFeaturesAsync(live).ConfigureAwait(false);
+            await TellLayoutAsync(live).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException)
         {
@@ -227,24 +300,26 @@ public sealed class DeskHub
     /// <summary>認証の済んだ 1 本のセッション: 最初に Features を送り、受けた枠を振り分ける。戻ったら接続を閉じてよい。</summary>
     public async Task RunSessionAsync(FrameSender send, ChannelReader<Frame> incoming, CancellationToken ct)
     {
+        var live = new Tablet(send, ct);
         lock (_lock)
         {
-            _session = (send, ct);
+            _session = live;
             _lastSent.Clear();
-            _sentArts.Clear();
         }
 
+        _mixerWatch = false;
+        _notedPhoto = null;
         var services = _services;
+        _scans = Task.CompletedTask;
         using var loops = CancellationTokenSource.CreateLinkedTokenSource(ct);
         Task[] background = [];
         try
         {
-            var s = Settings;
-            await SendFeaturesAsync(send, s, ct).ConfigureAwait(false);
-            await SendLayoutAsync(send, s, ct).ConfigureAwait(false);
+            await TellFeaturesAsync(live).ConfigureAwait(false);
+            await TellLayoutAsync(live).ConfigureAwait(false);
             background =
             [
-                services.Mixer is { } mixer ? MixerLoopAsync(mixer, send, loops.Token) : Task.CompletedTask,
+                services.Mixer is { } mixer ? MixerLoopAsync(mixer, live, loops.Token) : Task.CompletedTask,
                 services.Pad is not null || services.Hold is not null ? HoldLoopAsync(services, loops.Token) : Task.CompletedTask,
                 services.Dashboard is { } dash ? DashLoopAsync(dash, send, loops.Token) : Task.CompletedTask,
                 LiveLoopAsync(send, loops.Token),
@@ -252,7 +327,7 @@ public sealed class DeskHub
             ];
             await foreach (var f in incoming.ReadAllAsync(ct).ConfigureAwait(false))
             {
-                if (!await HandleAsync(f, send, ct).ConfigureAwait(false))
+                if (!await HandleAsync(f, live).ConfigureAwait(false))
                 {
                     return;
                 }
@@ -265,11 +340,12 @@ public sealed class DeskHub
                 _session = null;
             }
 
+            // 先に離す(INV-10)。下の見回りの終わりを待つ間は、音のデバイスなどが返らないと長くなる
+            services.Pad?.Release(); // 押したままのボタン
+            services.Hold?.Reset(); // 押している間だけのキー
             await loops.CancelAsync().ConfigureAwait(false);
             await Task.WhenAll(background).ConfigureAwait(false);
             services.Photo?.Abort(); // §10: 途中の .part を残さない
-            services.Pad?.Release(); // 押したままのボタンを離す
-            services.Hold?.Reset(); // 押している間だけのキーも離す
             await WaitScriptsAsync(ct).ConfigureAwait(false);
         }
     }
@@ -277,11 +353,17 @@ public sealed class DeskHub
     /// <summary>
     /// つないだ直後に 1 回と、mixerPollMs ごとに読み直して変わったときに MixerState を送る(FR-14)。
     /// 機能「ミキサー」がオフの間は読まず送らない。オンに戻ったら、変わっていなくても 1 回送る。
+    /// 端末がミキサーを出している間(MixerWatch)は、待つ間に約 80 ms ごとに音の高さを読み、変わった時だけ MixerLevels を送る(並びは最後に送った MixerState の行)。
     /// </summary>
-    private async Task MixerLoopAsync(MixerService mixer, FrameSender send, CancellationToken ct)
+    private async Task MixerLoopAsync(MixerService mixer, Tablet live, CancellationToken ct)
     {
+        const int LevelMs = 80;
+        var send = live.Send;
+
         // 送った物と比べる(Refresh の戻り値は、画面など別の呼び手が先に読み直すと偽になるので使わない)
         byte[]? last = null;
+        byte[]? levels = null;
+        IReadOnlyList<MixerRow> rows = [];
         try
         {
             while (!ct.IsCancellationRequested)
@@ -299,17 +381,50 @@ public sealed class DeskHub
                     if (last is null || !json.AsSpan().SequenceEqual(last))
                     {
                         last = json;
+                        rows = state.Rows;
+                        await SendArtsAsync(live, rows.Where(r => r.Art is not null).Select(r => (r.Art!, mixer.ArtPng(r.Art!)!)), ct).ConfigureAwait(false);
                         await send(MessageType.MixerState, json, ct).ConfigureAwait(false);
                         Trace?.Invoke($"SENT MixerState rows={state.Rows.Count.ToString(CultureInfo.InvariantCulture)} noDevice={Bool(state.NoDevice)}");
+                        levels = levels is null ? null : []; // 行の並びが変わったかもしれないので、同じ高さでも送り直す
                     }
                 }
 
-                await Task.Delay(TimeSpan.FromMilliseconds(s.MixerPollMs), ct).ConfigureAwait(false);
+                for (var left = s.MixerPollMs; left > 0;)
+                {
+                    var watching = _mixerWatch && last is not null;
+                    if (watching)
+                    {
+                        var now = MixerService.EncodeLevels(rows, mixer.ReadPeaks());
+                        if (levels is null || !levels.AsSpan().SequenceEqual(now))
+                        {
+                            await send(MessageType.MixerLevels, now, ct).ConfigureAwait(false);
+                            if (levels is null)
+                            {
+                                Trace?.Invoke($"SENT MixerLevels rows={rows.Count.ToString(CultureInfo.InvariantCulture)}"); // 始めた時だけ(毎秒 12 行で埋めない)
+                            }
+
+                            levels = now;
+                        }
+                    }
+                    else if (levels is not null)
+                    {
+                        levels = null;
+                        mixer.CloseMeter();
+                    }
+
+                    var step = watching ? Math.Min(left, LevelMs) : left;
+                    left -= step;
+                    await Task.Delay(step, ct).ConfigureAwait(false);
+                }
             }
         }
         catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException)
         {
             // 切れた
+        }
+        finally
+        {
+            mixer.CloseMeter();
         }
     }
 
@@ -436,56 +551,95 @@ public sealed class DeskHub
         }
     }
 
-    // 絵の印(Art)を入れた後の形で比べる(exe の場所を変えて絵が変わったら送り直す)。
-    // ponytail: before も今の口で作り直すので、exe のアイコンの中身だけの変化は設定を変えるまで気付かない(Platform も場所ごとに覚える)。要るなら送った並びを覚えて比べる
-    // ponytail: 端末は絵を 64 枚まで覚える。65 種類目からは古い絵を送り直さない(並びの絵の数を 64 までにするなら PanelRules で)
-    private byte[] LayoutJson(Settings s) => MessageJson.Serialize(LayoutOf(s).Layout);
-
     /// <summary>ボタンの絵 1 枚の上限(超えたら絵なし)。</summary>
     public const int MaxButtonArtBytes = 64 * 1024;
 
     /// <summary>
-    /// 端末へ送る並びと、その中の絵(印 → PNG)。記号が exe で動作が開く・app のボタンだけ、IIconSource の PNG の SHA-256 の先頭 16 桁を Art に入れる。
+    /// 端末へ送る並びと、その中の絵(印 → PNG)。記号が exe で動作が開く・app のボタンは IIconSource の PNG、自分の画像(img:)はしまってある PNG の、SHA-256 の先頭 16 桁を Art(状態が真の間の物は OnArt)に入れる。
     /// 取れない・64 KiB を超える絵は絵なし(記号もなし)。exe の場所は端末へ送らない。
     /// </summary>
     private (PanelLayoutMsg Layout, List<(string Mark, byte[] Png)> Arts) LayoutOf(Settings s)
     {
         var layout = s.Panel.ToLayout();
-        if (_services.Icons is not { } icons)
-        {
-            return (layout, []);
-        }
-
         var arts = new List<(string Mark, byte[] Png)>();
-        PanelButton WithArt(PanelButton b, PanelButtonDef def)
+        string? Art(string? icon, ButtonAction action)
         {
-            if (def is not { Icon: PanelLimits.ExeIcon, Action: OpenAction { Kind: "app" } open } || icons.PngFor(open.Target) is not { Length: > 0 and <= MaxButtonArtBytes } png)
+            var png = icon == PanelLimits.ExeIcon ? action is OpenAction { Kind: "app" } open ? _services.Icons?.PngFor(open.Target) : null
+                : PanelLimits.PictureOf(icon) is { } picture ? _services.Pictures?.Invoke(picture) : null;
+            if (png is not { Length: > 0 and <= MaxButtonArtBytes })
             {
-                return b;
+                return null;
             }
 
-            var mark = Convert.ToHexStringLower(SHA256.HashData(png))[..16];
+            var mark = PictureStore.MarkOf(png);
             if (!arts.Exists(a => a.Mark == mark))
             {
                 arts.Add((mark, png));
             }
 
-            return b with { Art = mark };
+            return mark;
+        }
+
+        PanelButton WithArt(PanelButton b, PanelButtonDef def)
+        {
+            var (icon, on) = Panel.IconsOf(def);
+            return b with { Art = Art(icon, def.Action), OnArt = Art(on, def.Action) };
         }
 
         var pages = layout.Pages.Zip(s.Panel.Pages, (p, def) => p with { Buttons = p.Buttons.Zip(def.Buttons, WithArt).ToList() }).ToList();
         return (new PanelLayoutMsg(pages), arts);
     }
 
-    /// <summary>まだこのセッションで送っていない絵を ButtonArt([印 8 バイト][PNG])で送ってから、PanelLayout を送る。</summary>
-    private async Task SendLayoutAsync(FrameSender send, Settings s, CancellationToken ct)
+    /// <summary>
+    /// 今の並びが最後に送った物と違えば(again なら同じでも)、まだ送っていない絵を ButtonArt([印 8 バイト][PNG])で送ってから、PanelLayout を送る。
+    /// 比べるのは端末へ送る形の JSON なので、動作だけの変更では送らない。絵の印も入っているので、アイコンの中身だけが変わった時も、次に設定を変えた時に送る。
+    /// ほかの誰かが送っている最中なら、頼むだけで戻る(送っている側が、続けて今の設定で見直す)。遅い線で絵を送る間、設定を変えた側(LAN を切るなど)と端末の次の操作を待たせない。
+    /// </summary>
+    // ponytail: 端末は絵を 128 枚まで覚える。129 種類目からは古い絵を送り直さない(並びの絵の数を 128 までにするなら PanelRules で)
+    private async Task TellLayoutAsync(Tablet to, bool again = false)
     {
-        var (layout, arts) = LayoutOf(s);
+        if (again)
+        {
+            Interlocked.Exchange(ref to.LayoutAsked, 2);
+        }
+        else
+        {
+            Interlocked.CompareExchange(ref to.LayoutAsked, 1, 0);
+        }
+
+        // 番を放してから見直すので、放す直前に頼まれた分も、どちらかが必ず送る
+        while (Volatile.Read(ref to.LayoutAsked) != 0 && await to.LayoutTurn.WaitAsync(0).ConfigureAwait(false))
+        {
+            try
+            {
+                var force = Interlocked.Exchange(ref to.LayoutAsked, 0) == 2; // 設定を読む前に下ろす
+                var (layout, arts) = LayoutOf(Settings);
+                var json = MessageJson.Serialize(layout);
+                if (!force && to.Layout is { } last && json.AsSpan().SequenceEqual(last))
+                {
+                    continue;
+                }
+
+                await SendArtsAsync(to, arts, to.Ct).ConfigureAwait(false);
+                await to.Send(MessageType.PanelLayout, json, to.Ct).ConfigureAwait(false);
+                to.Layout = json;
+                Trace?.Invoke($"SENT PanelLayout pages={layout.Pages.Count.ToString(CultureInfo.InvariantCulture)} buttons={layout.Pages.Sum(p => p.Buttons.Count).ToString(CultureInfo.InvariantCulture)}");
+            }
+            finally
+            {
+                to.LayoutTurn.Release();
+            }
+        }
+    }
+
+    // ボタンとミキサーの行で同じ覚えを使う(同じアプリの絵を 2 回送らない)
+    private async Task SendArtsAsync(Tablet to, IEnumerable<(string Mark, byte[] Png)> arts, CancellationToken ct)
+    {
         foreach (var (mark, png) in arts)
         {
-            lock (_lock)
+            lock (to.Arts)
             {
-                if (!_sentArts.Add(mark))
+                if (!to.Arts.Add(mark))
                 {
                     continue;
                 }
@@ -494,37 +648,57 @@ public sealed class DeskHub
             var payload = new byte[8 + png.Length];
             Convert.FromHexString(mark).CopyTo(payload, 0);
             png.CopyTo(payload, 8);
-            await send(MessageType.ButtonArt, payload, ct).ConfigureAwait(false);
+            await to.Send(MessageType.ButtonArt, payload, ct).ConfigureAwait(false);
             Trace?.Invoke($"SENT ButtonArt bytes={png.Length.ToString(CultureInfo.InvariantCulture)}");
         }
-
-        await send(MessageType.PanelLayout, MessageJson.Serialize(layout), ct).ConfigureAwait(false);
-        Trace?.Invoke($"SENT PanelLayout pages={layout.Pages.Count.ToString(CultureInfo.InvariantCulture)} buttons={layout.Pages.Sum(p => p.Buttons.Count).ToString(CultureInfo.InvariantCulture)}");
     }
 
-    private async Task SendFeaturesAsync(FrameSender send, Settings s, CancellationToken ct)
+    /// <summary>機能・許可・非常停止が、最後に送った物と違えば Features を送る。非常停止が変わっていれば Notice(panic) も送る。</summary>
+    private async Task TellFeaturesAsync(Tablet to)
     {
-        var f = FeaturesOf(s);
-        await send(MessageType.Features, MessageJson.Serialize(f), ct).ConfigureAwait(false);
-        var extra = (f.TypeText == true ? " typeText=true" : "") + (f.TypeEnter == true ? " typeEnter=true" : "") + (f.ClipRead == true ? " clipRead=true" : "");
-        Trace?.Invoke($"SENT Features panel={Bool(f.Panel)} mixer={Bool(f.Mixer)} dashboard={Bool(f.Dashboard)} scan={Bool(f.Scan)} pad={Bool(f.Pad)}{extra} panic={Bool(f.Panic)}");
+        await to.FeaturesTurn.WaitAsync(to.Ct).ConfigureAwait(false);
+        try
+        {
+            var (last, f) = (to.Features, FeaturesOf(Settings));
+            if (f == last)
+            {
+                return;
+            }
+
+            await to.Send(MessageType.Features, MessageJson.Serialize(f), to.Ct).ConfigureAwait(false);
+            to.Features = f;
+            var extra = (f.TypeText == true ? " typeText=true" : "") + (f.TypeEnter == true ? " typeEnter=true" : "") + (f.ClipRead == true ? " clipRead=true" : "");
+            Trace?.Invoke($"SENT Features panel={Bool(f.Panel)} mixer={Bool(f.Mixer)} dashboard={Bool(f.Dashboard)} scan={Bool(f.Scan)} pad={Bool(f.Pad)}{extra} panic={Bool(f.Panic)}");
+            if (last is not null && last.Panic != f.Panic)
+            {
+                await to.Send(MessageType.Notice, Messages.ToJson(new NoticeMsg("panic", JsonSerializer.SerializeToElement(f.Panic))), to.Ct).ConfigureAwait(false);
+                Trace?.Invoke($"SENT Notice panic={Bool(f.Panic)}");
+            }
+        }
+        finally
+        {
+            to.FeaturesTurn.Release();
+        }
     }
 
     /// <summary>1 つの枠を扱う。偽を返したら接続を閉じる(認証の前の操作。AC-6)。</summary>
-    private async Task<bool> HandleAsync(Frame f, FrameSender send, CancellationToken ct)
+    private async Task<bool> HandleAsync(Frame f, Tablet live)
     {
+        var (send, ct) = (live.Send, live.Ct);
         var type = (MessageType)f.Type;
         var gate = new GateState(true, Settings, _foregroundExe());
         try
         {
             return type switch
             {
-                MessageType.ButtonPress => await ButtonAsync(MessageJson.Deserialize<ButtonPressMsg>(f.Payload.Span), gate, send, ct).ConfigureAwait(false),
+                MessageType.ButtonPress => await ButtonAsync(MessageJson.Deserialize<ButtonPressMsg>(f.Payload.Span), gate, live).ConfigureAwait(false),
                 MessageType.ButtonHold => await HoldAsync(MessageJson.Deserialize<ButtonHoldMsg>(f.Payload.Span), send, ct).ConfigureAwait(false),
                 MessageType.MixerSet => await MixerAsync(MessageJson.Deserialize<MixerSetMsg>(f.Payload.Span), gate, send, ct).ConfigureAwait(false),
-                MessageType.MixerPreset => await MixerOpAsync(type, PresetRun(MessageJson.Deserialize<MixerPresetMsg>(f.Payload.Span), gate.Settings), gate, send, ct).ConfigureAwait(false),
+                MessageType.MixerPreset => await MixerOpAsync(type, PresetRun(MessageJson.Deserialize<MixerPresetMsg>(f.Payload.Span), gate.Settings), gate, send, ct, PresetName(f, gate.Settings)).ConfigureAwait(false),
                 MessageType.MixerUndo => await MixerOpAsync(type, m => Task.FromResult(m.Undo()), gate, send, ct).ConfigureAwait(false),
                 MessageType.MixerPresetSave => await MixerOpAsync(type, SaveRun(MessageJson.Deserialize<MixerPresetSaveMsg>(f.Payload.Span)), gate, send, ct).ConfigureAwait(false),
+                MessageType.MixerOutput => await MixerOpAsync(type, OutputRun(MessageJson.Deserialize<MixerOutputMsg>(f.Payload.Span)), gate, send, ct, OutputName(f)).ConfigureAwait(false),
+                MessageType.MixerWatch => Watch(MessageJson.Deserialize<MixerWatchMsg>(f.Payload.Span)),
                 MessageType.ScanText => await ScanAsync(MessageJson.Deserialize<ScanTextMsg>(f.Payload.Span), gate, send, ct).ConfigureAwait(false),
                 MessageType.PhotoBegin => await PhotoAsync(type, MessageJson.Deserialize<PhotoBeginMsg>(f.Payload.Span), gate, send, ct).ConfigureAwait(false),
                 MessageType.PhotoEnd => await PhotoAsync(type, MessageJson.Deserialize<PhotoEndMsg>(f.Payload.Span), gate, send, ct).ConfigureAwait(false),
@@ -565,27 +739,30 @@ public sealed class DeskHub
         return reason;
     }
 
-    private async Task<bool> ButtonAsync(ButtonPressMsg press, GateState gate, FrameSender send, CancellationToken ct)
+    private async Task<bool> ButtonAsync(ButtonPressMsg press, GateState gate, Tablet live)
     {
+        var (send, ct) = (live.Send, live.Ct);
         // 機能のオフと非常停止を先に見る(「開く」はそれ以外で断られない)。その後でボタンを引き、動作の種類で見直す
         // 非常停止の間も DeskSlate 自身の動作(panic のボタン)だけは引いて通す。知らないボタンは今までどおり panic で返す
         var verdict = InputGate.Decide(Operation.ButtonOpen, gate);
+        var longPress = press.Long == true;
         Operation? kind = null;
-        if (verdict == GateVerdict.Panic && _actions.KindOf(press.ButtonId) == Operation.ButtonApp)
+        if (verdict == GateVerdict.Panic && _actions.KindOf(press.ButtonId, longPress) == Operation.ButtonApp)
         {
             kind = Operation.ButtonApp;
             verdict = InputGate.Decide(Operation.ButtonApp, gate);
         }
         else if (verdict == GateVerdict.Allow)
         {
-            kind = _actions.KindOf(press.ButtonId);
+            kind = _actions.KindOf(press.ButtonId, longPress);
             if (kind is null)
             {
                 // 端末のパネルが古い(§10): 断ってから、今の並びを送り直す(AC-13)
                 Trace?.Invoke($"RECV {MessageType.ButtonPress} reject {Reasons.UnknownButton}");
                 _log($"button unknown {Reasons.UnknownButton}");
+                NoteButton(press.ButtonId, longPress, new ButtonResultMsg(press.PressId, false, Reasons.UnknownButton));
                 await SendResultAsync(send, MessageType.ButtonResult, new ButtonResultMsg(press.PressId, false, Reasons.UnknownButton), ct).ConfigureAwait(false);
-                await SendLayoutAsync(send, Settings, ct).ConfigureAwait(false);
+                await TellLayoutAsync(live, again: true).ConfigureAwait(false);
                 return true;
             }
 
@@ -598,7 +775,8 @@ public sealed class DeskHub
             if (!close)
             {
                 // 門番で断った押下も、種類と理由だけログに残す(実行器まで行った押下と同じ形。本物の実行の確かめ 2026-11-27)
-                _log($"button {PanelRunner.KindName(kind ?? _actions.KindOf(press.ButtonId))} {reason}");
+                _log($"button {PanelRunner.KindName(kind ?? _actions.KindOf(press.ButtonId, longPress))} {reason}");
+                NoteButton(press.ButtonId, longPress, new ButtonResultMsg(press.PressId, false, reason));
                 await SendResultAsync(send, MessageType.ButtonResult, new ButtonResultMsg(press.PressId, false, reason), ct).ConfigureAwait(false);
             }
 
@@ -606,14 +784,15 @@ public sealed class DeskHub
         }
 
         Trace?.Invoke($"RECV {MessageType.ButtonPress} allow {kind}");
-        if (kind is Operation.ButtonScript or Operation.ButtonMulti or Operation.ButtonText or Operation.ButtonToggle)
+        if (kind is Operation.ButtonScript or Operation.ButtonMulti or Operation.ButtonText or Operation.ButtonToggle or Operation.ButtonOpen)
         {
-            // スクリプト(最長 scriptTimeoutSec)・マルチ(待ちだけで最長 35 秒)・文字・トグル(側がスクリプトのことがある)は長くかかる。
+            // スクリプト(最長 scriptTimeoutSec)・マルチ(待ちだけで最長 35 秒)・文字・トグル(側がスクリプトのことがある)・開く(応答しない共有フォルダ)は長くかかる。
             // 受け取り(端末の panic のボタン)を止めないよう待たずに進め、実行中の 2 本目は実行器か DeskHub が busy で返す(§10)
-            if (kind == Operation.ButtonToggle && !BeginToggle(press.ButtonId))
+            if (kind is Operation.ButtonToggle or Operation.ButtonOpen && !BeginPress(press))
             {
                 Trace?.Invoke($"RECV {MessageType.ButtonPress} reject {Reasons.Busy}");
-                _log($"button toggle {Reasons.Busy}");
+                _log($"button {PanelRunner.KindName(kind)} {Reasons.Busy}");
+                NoteButton(press.ButtonId, longPress, new ButtonResultMsg(press.PressId, false, Reasons.Busy));
                 await SendResultAsync(send, MessageType.ButtonResult, new ButtonResultMsg(press.PressId, false, Reasons.Busy), ct).ConfigureAwait(false);
                 return true;
             }
@@ -629,8 +808,18 @@ public sealed class DeskHub
         }
 
         var result = await _actions.RunAsync(press, ct).ConfigureAwait(false);
+        NoteButton(press.ButtonId, longPress, result);
         await SendResultAsync(send, MessageType.ButtonResult, result, ct).ConfigureAwait(false);
         return true;
+    }
+
+    // 名前は今の並びのラベル(端末から来た ID は、並びに無ければ何も出さない)。Detail は終了コードの数字の時だけ
+    private void NoteButton(string buttonId, bool longPress, ButtonResultMsg r)
+    {
+        var button = Settings.Panel.Find(buttonId)?.Button;
+        var action = button?.ActionFor(longPress);
+        Recent.Add(RecentKinds.Button + PanelRunner.KindName(action is null or UnknownAction ? null : action.Op), button?.Label, r.Ok ? null : r.Reason,
+            r.Reason == Reasons.ExitCode && int.TryParse(r.Detail, CultureInfo.InvariantCulture, out var code) ? code : null);
     }
 
     /// <summary>押している間だけ押すキー(0x57)。結果を返すのは最初の down=true だけ(送り直しと離すは何も返さない)。部品が無ければ(Attach の前)disabled。</summary>
@@ -640,6 +829,7 @@ public sealed class DeskHub
         if (result is not null)
         {
             Trace?.Invoke(result.Ok ? $"RECV {MessageType.ButtonHold} allow" : $"RECV {MessageType.ButtonHold} reject {result.Reason}");
+            NoteButton(hold.ButtonId, false, result);
             await SendResultAsync(send, MessageType.ButtonResult, result, ct).ConfigureAwait(false);
         }
 
@@ -652,20 +842,33 @@ public sealed class DeskHub
         try
         {
             var result = await _actions.RunAsync(press, ct).ConfigureAwait(false);
+            NoteButton(press.ButtonId, press.Long == true, result);
             await SendResultAsync(send, MessageType.ButtonResult, result, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException)
         {
             // 端末が切れた。結果は実行の記録に残っている
         }
+        finally
+        {
+            EndPress(press);
+        }
     }
 
-    // 同じトグルの 2 回目は、1 回目の反転を保存するまで busy(同じ側を 2 回実行しない)
-    private bool BeginToggle(string buttonId)
+    // 同じトグルの 2 回目は、1 回目の反転を保存するまで busy(同じ側を 2 回実行しない)。同じ「開く」の 2 回目は、1 回目が返るまで busy
+    private bool BeginPress(ButtonPressMsg press)
     {
         lock (_lock)
         {
-            return _toggling.Add(buttonId);
+            return _pressing.Add((press.ButtonId, press.Long == true));
+        }
+    }
+
+    private void EndPress(ButtonPressMsg press)
+    {
+        lock (_lock)
+        {
+            _pressing.Remove((press.ButtonId, press.Long == true));
         }
     }
 
@@ -676,6 +879,7 @@ public sealed class DeskHub
             // 実行器と同じ決め方で、実行する側を知る(状態を持つ Live の付いたトグルは実際の状態)
             var wasOn = Settings.Panel.Find(press.ButtonId)?.Button is { } button && PanelRunner.IsOn(button, LiveStateOf);
             var result = await _actions.RunAsync(press, ct).ConfigureAwait(false);
+            NoteButton(press.ButtonId, press.Long == true, result);
             if (result.Ok)
             {
                 await ToggleDoneAsync(press.ButtonId, wasOn).ConfigureAwait(false);
@@ -689,10 +893,7 @@ public sealed class DeskHub
         }
         finally
         {
-            lock (_lock)
-            {
-                _toggling.Remove(press.ButtonId);
-            }
+            EndPress(press);
         }
     }
 
@@ -710,7 +911,7 @@ public sealed class DeskHub
 
     private async Task SendNowAsync<T>(MessageType type, T msg, string trace)
     {
-        (FrameSender Send, CancellationToken Ct)? session;
+        Tablet? session;
         lock (_lock)
         {
             session = _session;
@@ -810,6 +1011,12 @@ public sealed class DeskHub
                 }
                 else
                 {
+                    if (Interlocked.Read(ref _songAgainUs) is > 0 and var at && _clock.NowUs >= at)
+                    {
+                        Interlocked.Exchange(ref _songAgainUs, 0);
+                        tracker.Again();
+                    }
+
                     var (art, msg) = tracker.Next(source.Current, _clock.NowUs);
                     if (art is not null)
                     {
@@ -838,11 +1045,29 @@ public sealed class DeskHub
         Trace?.Invoke(msg.Title.Length == 0 ? "SENT NowPlaying empty" : $"SENT NowPlaying playing={Bool(msg.Playing)} art={Bool(msg.ArtId is not null)}");
     }
 
-    /// <summary>再生の操作(0x5A): 門番は ButtonMedia(メディアのボタンと同じキーを送る)。断った時と知らない操作は Reject(forType 0x5A)で返す(同じ理由は 1 秒に 1 回まで)。</summary>
+    /// <summary>
+    /// 再生の操作(0x5A): 門番は ButtonMedia(メディアのボタンと同じキーを送る)。入力を送らないアプリが前面の時と、位置を移す時(seek)は、キーを送らず再生中のアプリへ直に頼む。
+    /// 断った時と知らない操作は Reject(forType 0x5A)で返す(同じ理由は 1 秒に 1 回まで)。
+    /// </summary>
     private async Task<bool> MediaCommandAsync(MediaCommandMsg m, GateState gate, FrameSender send, CancellationToken ct)
     {
         string reason;
         var verdict = InputGate.Decide(Operation.ButtonMedia, gate);
+        var seek = m is { Command: "seek", PositionMs: >= 0 };
+        var known = seek || m.Command is "playPause" or "next" or "prev";
+        if (known && (verdict == GateVerdict.BlockedApp || (seek && verdict == GateVerdict.Allow)) && _services.NowPlaying is { } media)
+        {
+            Trace?.Invoke($"RECV {MessageType.MediaCommand} ask {m.Command}");
+            var run = AskPlayerAsync(media, m, send, ct); // アプリの返事を待つ間、受け取りを止めない(端末の非常停止のボタンを待たせない)
+            lock (_lock)
+            {
+                _scriptPresses.RemoveAll(t => t.IsCompleted);
+                _scriptPresses.Add(run);
+            }
+
+            return true;
+        }
+
         if (verdict != GateVerdict.Allow)
         {
             reason = Rejected(MessageType.MediaCommand, verdict, out var close)!;
@@ -851,11 +1076,12 @@ public sealed class DeskHub
                 return false;
             }
         }
-        else if (m.Command is "playPause" or "next" or "prev")
+        else if (known && !seek)
         {
             Trace?.Invoke($"RECV {MessageType.MediaCommand} allow {m.Command}");
             Keys.Send(KeyPlanner.Media(new MediaAction { Command = m.Command }));
             _log($"media {m.Command} ok");
+            Recent.Add(RecentKinds.Media);
             return true;
         }
         else
@@ -865,12 +1091,42 @@ public sealed class DeskHub
         }
 
         _log($"media command {reason}");
-        if (Due(MessageType.MediaCommand, reason))
-        {
-            await SendResultAsync(send, MessageType.Reject, new RejectMsg((int)MessageType.MediaCommand, reason), ct).ConfigureAwait(false);
-        }
-
+        await RejectMediaAsync(reason, send, ct).ConfigureAwait(false);
         return true;
+    }
+
+    private Task RejectMediaAsync(string reason, FrameSender send, CancellationToken ct)
+    {
+        Recent.Add(RecentKinds.Media, reason: reason);
+        return Due(MessageType.MediaCommand, reason) ? SendResultAsync(send, MessageType.Reject, new RejectMsg((int)MessageType.MediaCommand, reason), ct) : Task.CompletedTask;
+    }
+
+    /// <summary>再生中のアプリへ直に頼む。受けないアプリなら、位置は not_found、ほかは今までどおり blocked_app で断る。</summary>
+    private async Task AskPlayerAsync(INowPlaying media, MediaCommandMsg m, FrameSender send, CancellationToken ct)
+    {
+        try
+        {
+            var ok = await Task.Run(() => media.ControlAsync(m.Command, m.PositionMs ?? 0), ct).ConfigureAwait(false); // 固まったアプリへの問い合わせは、呼んだ所で止まることがある
+            _log($"media {m.Command} asked {(ok ? "ok" : "refused")}");
+            if (m.Command == "seek")
+            {
+                // 端末は動かした位置を先に出している。アプリが動くのを待って、実物の位置を 1 回送り直す(受けないアプリなら、すぐ元へ戻す)
+                Interlocked.Exchange(ref _songAgainUs, Math.Max(1, _clock.NowUs + (ok ? SongSettleUs : 0)));
+            }
+
+            if (ok)
+            {
+                Recent.Add(RecentKinds.Media);
+            }
+            else
+            {
+                await RejectMediaAsync(m.Command == "seek" ? Reasons.NotFound : Reasons.BlockedApp, send, ct).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException)
+        {
+            // 端末が切れた
+        }
     }
 
     /// <summary>
@@ -919,6 +1175,7 @@ public sealed class DeskHub
         }
 
         _log($"text {mode} {reason ?? "ok"} chars={m.Text.Length.ToString(CultureInfo.InvariantCulture)}");
+        Recent.Add(clipboard ? RecentKinds.ClipboardSet : RecentKinds.Text, reason: reason);
         await SendResultAsync(send, MessageType.TextResult, new TextResultMsg(m.SendId, reason is null, reason), ct).ConfigureAwait(false);
         return true;
     }
@@ -985,6 +1242,7 @@ public sealed class DeskHub
             }
 
             _log($"text type {reason ?? "ok"} chars={m.Text.Length.ToString(CultureInfo.InvariantCulture)}");
+            Recent.Add(RecentKinds.Text, reason: reason);
             await SendResultAsync(send, MessageType.TextResult, new TextResultMsg(m.SendId, reason is null, reason), ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException)
@@ -1018,6 +1276,7 @@ public sealed class DeskHub
         }
 
         _log($"clipboard read {(result.Ok ? "ok" : result.Reason)} chars={(result.Text?.Length ?? 0).ToString(CultureInfo.InvariantCulture)}");
+        Recent.Add(RecentKinds.ClipboardGet, reason: result.Ok ? null : result.Reason);
         await SendResultAsync(send, MessageType.ClipboardText, result, ct).ConfigureAwait(false);
         return true;
     }
@@ -1032,11 +1291,17 @@ public sealed class DeskHub
         {
             Trace?.Invoke($"RECV {MessageType.MixerSet} allow");
             ((IAudioSessions?)_services.Mixer ?? _audio).Apply(set);
+            NoteMixer(set, null);
             return true;
         }
 
         // MixerSet は結果のメッセージを持たないので Reject で返す(§9.3)
         var reason = Rejected(MessageType.MixerSet, verdict, out var close);
+        if (!close)
+        {
+            NoteMixer(set, reason);
+        }
+
         if (!close && Due(MessageType.MixerSet, reason!))
         {
             await SendResultAsync(send, MessageType.Reject, new RejectMsg((int)MessageType.MixerSet, reason!), ct).ConfigureAwait(false);
@@ -1045,18 +1310,59 @@ public sealed class DeskHub
         return !close;
     }
 
+    // 名前は PC の行の物(端末から来た key は出さない)。Apply は結果を返さないので、今は無いアプリと、切り替わらなかったマイクをここで見分ける
+    private void NoteMixer(MixerSetMsg set, string? reason)
+    {
+        var (master, mic) = (set.Key == MixerService.MasterKey, set.Key == MixerService.MicKey);
+        if (set.Muted is null && (mic || set.Volume is null))
+        {
+            return; // Apply が何もしない物
+        }
+
+        var row = _services.Mixer?.AllRows.FirstOrDefault(r => r.Key == set.Key);
+        if (reason is null && _services.Mixer is { } mixer && !master)
+        {
+            reason = mic ? (mixer.Mic?.Muted == set.Muted ? null : Reasons.WriteFailed) : row is null ? Reasons.NotFound : null;
+        }
+
+        Recent.Add(set.Muted switch
+        {
+            null => master ? RecentKinds.MasterVolume : RecentKinds.Volume,
+            true => mic ? RecentKinds.MicMute : master ? RecentKinds.MasterMute : RecentKinds.Mute,
+            false => mic ? RecentKinds.MicUnmute : master ? RecentKinds.MasterUnmute : RecentKinds.Unmute,
+        }, row?.Name, reason);
+    }
+
     /// <summary>プリセットを当てる(0x62、2026-12-05)。知らない ID は not_found。</summary>
     private static Func<MixerService, Task<string?>> PresetRun(MixerPresetMsg m, Settings s) =>
         mixer => Task.FromResult(s.MixerPresets.FirstOrDefault(p => p.Id == m.Id) is { } preset ? mixer.ApplyPreset(preset) : Reasons.NotFound);
 
+    private static string? PresetName(Frame f, Settings s) =>
+        s.MixerPresets.FirstOrDefault(p => p.Id == MessageJson.Deserialize<MixerPresetMsg>(f.Payload.Span).Id)?.Name;
+
+    private string? OutputName(Frame f) =>
+        _services.Mixer?.Current.Outputs?.FirstOrDefault(o => o.Id == MessageJson.Deserialize<MixerOutputMsg>(f.Payload.Span).Id)?.Name;
+
     /// <summary>今の音量を保存する(0x64、2026-12-07)。名前はログにも Trace にも出さない。</summary>
     private static Func<MixerService, Task<string?>> SaveRun(MixerPresetSaveMsg m) => mixer => mixer.SaveNewAsync(m.Name);
 
+    /// <summary>出力先を選ぶ(0x66、2026-12-22)。</summary>
+    private static Func<MixerService, Task<string?>> OutputRun(MixerOutputMsg m) => mixer => Task.FromResult(mixer.SetOutput(m.Id));
+
+    // 送る量を決めるだけで PC の何も変えないので、門番は要らない(機能がオフの間は MixerLoopAsync が読まず送らない)
+    private bool Watch(MixerWatchMsg m)
+    {
+        _mixerWatch = m.On;
+        Trace?.Invoke($"RECV {MessageType.MixerWatch} on={Bool(m.On)}");
+        return true;
+    }
+
     /// <summary>
-    /// ミキサーのプリセットの操作(当てる 0x62・戻す 0x63・保存 0x64): 門番は MixerSet と同じ。結果のメッセージは無く、断った・失敗した時だけ Reject(forType は来た番号)。
+    /// ミキサーの、結果のメッセージの無い操作(プリセットを当てる 0x62・戻す 0x63・保存 0x64・出力先 0x66): 門番は MixerSet と同じ。結果のメッセージは無く、断った・失敗した時だけ Reject(forType は来た番号)。
     /// ミキサーが無ければ not_found。
     /// </summary>
-    private async Task<bool> MixerOpAsync(MessageType type, Func<MixerService, Task<string?>> run, GateState gate, FrameSender send, CancellationToken ct)
+    /// <param name="name">最近の操作に出す名前(PC の設定と一覧から引いた物)。</param>
+    private async Task<bool> MixerOpAsync(MessageType type, Func<MixerService, Task<string?>> run, GateState gate, FrameSender send, CancellationToken ct, string? name = null)
     {
         string? reason;
         var verdict = InputGate.Decide(Operation.MixerSet, gate);
@@ -1074,6 +1380,13 @@ public sealed class DeskHub
         }
 
         Trace?.Invoke($"RECV {type} {reason ?? "allow"}");
+        Recent.Add(type switch
+        {
+            MessageType.MixerPreset => RecentKinds.Preset,
+            MessageType.MixerUndo => RecentKinds.PresetUndo,
+            MessageType.MixerPresetSave => RecentKinds.PresetSave,
+            _ => RecentKinds.Output,
+        }, name, reason);
         if (reason is not null && Due(type, reason))
         {
             await SendResultAsync(send, MessageType.Reject, new RejectMsg((int)type, reason), ct).ConfigureAwait(false);
@@ -1089,11 +1402,14 @@ public sealed class DeskHub
         if (verdict == GateVerdict.Allow)
         {
             Trace?.Invoke($"RECV {MessageType.ScanText} allow {op}");
-            // 部品が無ければ(Attach の前)何もせず disabled。打つ間は受け取りを待たせる(打ち込みが重ならない。最長 256 文字 × 50 ms)
-            var result = _services.Scan is { } scanner
-                ? await scanner.HandleAsync(scan, ct).ConfigureAwait(false)
-                : new ScanResultMsg(scan.ScanId, false, Reasons.Disabled);
-            await SendResultAsync(send, MessageType.ScanResult, result, ct).ConfigureAwait(false);
+            // 打つ間(最長 256 文字 × 50 ms)も受け取りを止めない(端末の非常停止を待たせない)。続けて届いた分は、前の物を打ち終えてから順に打つ
+            _scans = RunScanAsync(_scans, scan, send, ct);
+            lock (_lock)
+            {
+                _scriptPresses.RemoveAll(t => t.IsCompleted);
+                _scriptPresses.Add(_scans);
+            }
+
             return true;
         }
 
@@ -1103,8 +1419,27 @@ public sealed class DeskHub
             return false;
         }
 
+        Recent.Add(RecentKinds.Scan, reason: reason);
         await SendResultAsync(send, MessageType.ScanResult, new ScanResultMsg(scan.ScanId, false, reason), ct).ConfigureAwait(false);
         return true;
+    }
+
+    private async Task RunScanAsync(Task previous, ScanTextMsg scan, FrameSender send, CancellationToken ct)
+    {
+        await previous.ConfigureAwait(false);
+        try
+        {
+            // 部品が無ければ(Attach の前)何もせず disabled。順番を待った後と 1 文字ごとに門番を見直す
+            var result = _services.Scan is { } scanner
+                ? await scanner.HandleAsync(scan, ct, op => InputGate.ToReason(InputGate.Decide(op, new GateState(true, Settings, _foregroundExe())))).ConfigureAwait(false)
+                : new ScanResultMsg(scan.ScanId, false, Reasons.Disabled);
+            Recent.Add(RecentKinds.Scan, reason: result.Ok ? null : result.Reason);
+            await SendResultAsync(send, MessageType.ScanResult, result, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException)
+        {
+            // 端末が切れた
+        }
     }
 
     /// <param name="msg">PhotoBeginMsg・PhotoEndMsg、PhotoChunk はバイナリの ReadOnlyMemory&lt;byte&gt;(かたまりごとには返さない)。</param>
@@ -1144,6 +1479,12 @@ public sealed class DeskHub
 
         if (result is not null)
         {
+            if (_notedPhoto != result.PhotoId) // 始まりで断った写真の終わりが、後から届くことがある
+            {
+                Recent.Add(RecentKinds.Photo, reason: result.Ok ? null : result.Reason);
+            }
+
+            _notedPhoto = result.PhotoId;
             await SendResultAsync(send, MessageType.PhotoResult, result, ct).ConfigureAwait(false);
         }
 

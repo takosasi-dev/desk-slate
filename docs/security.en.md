@@ -4,7 +4,7 @@
 
 DeskSlate gives a tablet a way to act on the PC. Tablet buttons can open apps on the PC, send keys, run scripts, type text and move the mouse. This document covers what that makes possible, how to stop it, where administrator rights and a driver are used, and where the earthquake data comes from.
 
-DeskSlate is a work in progress. The mechanisms below are covered by automated tests, but real key and mouse injection and real script execution have not been checked on real hardware yet.
+DeskSlate is a work in progress. The mechanisms below are covered by automated tests. Real key injection, approving and running scripts, blocked apps and emergency stop were checked on real hardware in the version before the redesign (0.1.0), but not yet in this one.
 
 ## Contents
 
@@ -24,14 +24,16 @@ DeskSlate is a work in progress. The mechanisms below are covered by automated t
 | Rule | Details |
 |---|---|
 | Paired tablets only | Traffic uses TLS (1.2 or later). The first pairing works only over USB: you compare a 6-digit number shown on both the PC and the tablet and allow it on the PC. The PC stores only the SHA-256 of each tablet's token. The LAN listener is closed by default |
-| Actions live only on the PC | The tablet only sends "the ID of the button pressed", "a volume value", "scanned text" and "finger movement". What to open, which keys to send and which script to run are looked up from the PC's settings only. Values from the tablet are never used as paths, commands, arguments or URLs. The tablet receives each button's label, color and symbol plus the values shown on screen; never the kind or content of an action, an exe location or a script (see "What is sent to the tablet" below) |
+| Actions live only on the PC | The tablet only sends "the ID of the button pressed", "a volume value", "scanned text" and "finger movement". What to open, which keys to send and which script to run are looked up from the PC's settings only. Values from the tablet are never used as paths, commands, arguments or URLs. The tablet receives each button's label, color, symbol and picture plus the values shown on screen; never the kind or content of an action, the location of an exe or picture file, or a script (see "What is sent to the tablet" below) |
 | Risky actions are off by default | Key actions, type-text actions, script actions and power actions do nothing until you turn them on in the PC's Safety page (type-text is turned on with "Use key actions", power with "Use power actions"). Text typed on the tablet is typed on the PC only while "Use key actions" is on; its line breaks, tabs and Enter need "Allow Enter in text typed on the device", and viewing the PC clipboard on the tablet needs "Let the device view the PC clipboard" (both off by default) |
-| Scripts run only as approved | The SHA-256 is recorded at approval and recomputed right before each run; if it differs, the script does not run. Only the arguments registered with it are passed. Scripts never run as administrator (if DeskSlate itself runs as administrator, scripts are not started). One at a time, with a timeout |
+| Scripts run only as approved | The SHA-256 is recorded at approval and recomputed right before each run; if it differs, the script does not run. Only the arguments registered with it are passed. Scripts never run as administrator (if DeskSlate itself runs as administrator, scripts are not started). One at a time, with a timeout. This covers the "Run script" action; a `.bat` or similar registered under "Open file" skips the approval and runs through its Windows association (the edit page says so, and a script dropped on the board becomes a "Run script" button that is not approved yet) |
+| Strangers get very little | While LAN is on, a peer that has not authenticated can send frames of up to 64 KiB only, for 10 seconds in total, over at most 8 connections per address. Anything beyond that is closed |
 | URLs are restricted | "Open" accepts only `http://` and `https://` URLs and uses only the `open` verb |
 | No repetition | No key repeat, no timed repetition, no macro recording. A key action sends at most 4 steps per press. The one exception is the multi-action, which runs up to 8 registered actions once each, in order (each wait at most 5 seconds, no nesting, the gate re-checked before every step). The no-repetition rule is relaxed only by that much |
 | Power is lock and sleep only | There are no shutdown, restart or sign-out actions |
 | The main app is not administrator | `DeskSlate.App.exe` does not ask for administrator rights (`asInvoker`). The only administrator process is `DeskSlate.SensorHost.exe`, which only reads temperatures and fans (off by default) |
 | The PC can stop it | Emergency stop and apps that never receive input. Both can only be released on the PC |
+| A restore loosens nothing | Restoring a backup of the settings leaves emergency stop, the permissions and blocked apps on the Safety page, how to connect, features on and off, and pairing as they are now. Every script approval is removed |
 
 ### What is sent to the tablet
 
@@ -39,15 +41,18 @@ The PC sends only the following to the tablet.
 
 | What | When | How to stop it |
 |---|---|---|
-| Button labels, colors and symbols, and the mark on hold-to-press buttons | On connecting and when the panel changes | Turn the Panel feature off |
-| App icon pictures (96×96 PNG, up to 64 KiB each) | When an "Open" button uses "App icon" as its symbol. Only the picture; the exe location is not sent | Change that button's symbol |
+| Button labels, colors and symbols, the mark on hold-to-press buttons, and the mark on buttons that have a long-press action (not what that action is) | On connecting and when the panel changes | Turn the Panel feature off |
+| App icon pictures (96×96 PNG, up to 64 KiB each) | When an "Open" button uses "App icon" as its symbol, and for the mixer strips. Only the picture; the exe location is not sent | Change that button's symbol; turn the Mixer feature off |
+| Pictures you chose as button symbols (PNG shrunk to at most 192×192, up to 64 KiB each; not the name or location of the original file) | When a button uses that picture | Change that button's symbol |
 | Button values and lit/unlit state (time, CPU, memory, monitors, mute state, now-playing title, whether an app is running) | Every second, only what changed | Set the button's "Show a value on the button" to None |
 | Now playing (title, artist, cover art as a JPEG of at most 256 px on the long side and 64 KiB) and the playback position | When the Panel feature is on and the song changes | Turn off "Show now playing on the device" on the Status page (on by default) |
 | Text on the PC clipboard (up to 4,096 characters) | Only when "Show the PC clipboard" is pressed on the tablet | "Let the device view the PC clipboard" on the Safety page (off by default) |
-| Dashboard values, mixer app names and volumes, earthquake data, notice texts | As before | Turn the feature off |
-| The current playback device name, and volume preset names with the playback device each one switches to (not the volumes inside) | With the mixer state | Turn the mixer feature off |
+| Dashboard values, mixer app names and volumes, earthquake data, notice texts | While connected, on change or every second | Turn the feature off |
+| Title, text and number of external tiles (from files written by your own tools; the file location is not sent) | When the dashboard has such a tile | Turn off "Use external tiles" |
+| Names of the available playback devices, volume preset names with the playback device each one switches to (not the device IDs, nor the volumes inside a preset), and whether the microphone is muted | With the mixer state | Turn the Mixer feature off |
+| How loud the master and each app are right now (a number from 0 to 255 only, never the sound itself) | Only while the tablet shows the mixer | Turn off "Show moving sound levels" on the tablet, or turn the Mixer feature off |
 
-Never sent: the kind and content of actions (what to open, keys, text to type, script paths and arguments), exe locations, script output.
+Never sent: the kind and content of actions (what to open, keys, text to type, script paths and arguments), the location of exe and picture files, script output.
 
 ## 2. What a paired tablet can do
 
@@ -55,7 +60,7 @@ Whoever holds a paired tablet (or software misbehaving on it) can do the followi
 
 | Feature | What becomes possible |
 |---|---|
-| Panel "Open" | Open the apps, files, folders and URLs registered on the PC |
+| Panel "Open" | Open the apps, files, folders and URLs registered on the PC. If the file is a script or a program, it runs |
 | Panel "Keys" (if turned on) | Send the registered key combinations to the app in front. Depending on that app, this can delete, close or send things |
 | Panel "Type text" (if "Use key actions" is on) | **Type** the registered text (up to 1,000 characters; line breaks are sent as Enter) **into the app in front**. If a terminal is in front, text containing a line break is the same as typing and running a command |
 | Panel "Multi-action" | Run up to 8 registered actions (open, keys, text, script, power and so on) one after another. Each action inside is re-checked by the rules for its kind (on/off, apps that never receive input, emergency stop) |
@@ -63,13 +68,13 @@ Whoever holds a paired tablet (or software misbehaving on it) can do the followi
 | Panel "Power" (if "Use power actions" is on) | Lock the PC or put it to sleep. Sleep interrupts unsaved work, downloads and calls |
 | Panel "DeskSlate" | Open a tab on the tablet, or turn on emergency stop (it cannot turn it off) |
 | Panel "Script" (if turned on) | Run approved scripts with the rights of the user running DeskSlate. Whatever that user can do, a script can do (delete files, send data out, and so on) |
-| Mixer | Change per-app volume and mute. Apply a volume preset saved on the PC (this also switches the default playback device) |
+| Mixer | Change per-app volume and mute. Switch the sound output (Windows' default playback device). Toggle the microphone mute (which can also turn your microphone on during a meeting). Apply a volume preset saved on the PC (this also switches the default playback device) and undo it. Add the current volumes to the PC's settings as a new preset (up to 8; the tablet names it) |
 | Scan "Type" | **Type** a printable ASCII string (up to 256 characters) plus Enter or Tab **into the focused field**. If a terminal is in front, that is the same as typing and running a command |
 | Scan "Clipboard" | Replace the clipboard contents (up to 4,096 characters) |
 | Pad "Text": type on the PC (if "Use key actions" is on) | **Type** text written on the tablet (up to 1,000 characters) **into the app in front**. If "Allow Enter in text typed on the device" is also on, line breaks and tabs (up to 20 in total) and a final Enter can be typed too. If a terminal is in front, that is the same as typing and running a command |
 | Pad "Text": put on the PC clipboard | Replace the clipboard contents (up to 4,096 characters) |
 | Pad "Text": view the PC clipboard (if "Let the device view the PC clipboard" is on) | Show the PC clipboard text (up to 4,096 characters) on the tablet. **Copied passwords and the like appear on the tablet as they are** |
-| Panel now-playing band | Send play/pause, next and previous (same rules as media actions) |
+| Now playing (the strip below the panel and the large song view) | Send play/pause, next and previous, and jump within the song. This keeps working while a blocked app is in front, because DeskSlate then asks the app that plays the song directly (no keys are sent) |
 | Photos | Put JPEG files into the photo folder (up to 20 MiB each) |
 | Pad | Move the cursor, click, scroll, press keypad keys. The app in front can be operated with the mouse and keypad |
 
@@ -79,7 +84,7 @@ What it cannot do:
 
 - Specify what to open, which keys to send, or which script to run. The PC accepts nothing but the ID of a registered button.
 - Change button actions. The tablet never receives them, so it cannot even see what is registered.
-- Run a script that is not approved or that changed after approval.
+- Use a "Run script" button to run a script that is not approved or that changed after approval.
 - Run anything as administrator.
 - Reach a window running as administrator with keys, text or mouse input (Windows blocks it; see also section 10).
 
@@ -112,6 +117,7 @@ There are two stop mechanisms. Both can only be switched on the PC; the tablet c
 
 - On the Safety page, type an exe name or pick one from "Add from running apps".
 - While a listed app is in front, **key actions, type-text actions, media actions, typing, the pad and text typed on the tablet** are refused. The tablet shows "Not sent to this app". Actions inside toggles and multi-actions are refused by their own kind as well.
+- Only the now-playing controls below the tablet's panel are not refused. Instead of sending a key, DeskSlate asks the app that plays the song directly through Windows' media controls (nothing reaches the app in front).
 - "Open", scripts, volume and mic, power, clipboard (put and view) and photos are not refused (they do not deliver keys or mouse input to the app in front). "Bring to front if running" on an "Open" button only brings a window forward; it sends no keys.
 - When the exe name of the app in front cannot be read (protected processes and so on), DeskSlate errs on the side of stopping.
 - As soon as a listed app (or an app whose exe name cannot be read) comes to the front, every held key and mouse button is released.
@@ -192,18 +198,20 @@ Only these two make outgoing connections, and only when you enable them.
 
 ## 8. What is not kept
 
-- The log records only the kind of action and its result (for example `button script ok exit=0`). It never records the opened target's path, key contents, typed text, barcode contents, clipboard or photo contents, script output, or anything after `?` in a monitor URL. Text typed on the tablet, PC clipboard text, now-playing titles and window titles are not recorded either (only counts and lengths).
+- The log records only the kind of action and its result (for example `button script ok exit=0`). It never records the opened target's path, key contents, typed text, barcode contents, clipboard or photo contents, script output, or anything after `?` in a monitor URL. Text typed on the tablet, PC clipboard text, now-playing titles, window titles and the content of external tiles are not recorded either (only counts and lengths; for external tiles, the file name and the result of the check).
 - Script output is kept only in memory, in "Run history" on the PC (last 20 runs). It disappears when DeskSlate exits.
+- The kind of each operation from the tablet, the name of its button or app, and its result are kept only in memory, in "Recent actions" on the PC's Status page (last 50). Scanned barcodes, typed text, clipboard contents, photos and song titles are not included. The list disappears when DeskSlate exits.
 - Photos are kept only in the photo folder. Interrupted photos are deleted.
 - Earthquake data is not saved.
 - Monitor addresses are stored in plain text in the settings file (`%APPDATA%\DeskSlate\settings.json`). Do not register URLs that contain secrets. Exported panel files contain the targets and script paths as they are. **Text registered for "Type text" is also stored in plain text in the settings file and in exported files. Do not register passwords.**
+- Backups of the settings (`%APPDATA%\DeskSlate\backup\`, up to 10) hold the same plain text as the settings file. Things you delete from the settings stay in them until newer backups push them out. If you registered a secret by mistake, delete it from the settings and then delete the backups in that folder too.
 
 ## 9. Tablet permissions and signing
 
 - The tablet app asks for four permissions: `INTERNET`, `ACCESS_NETWORK_STATE`, `CAMERA` and `VIBRATE`.
 - In addition, a library (androidx.core) automatically adds `io.github.takosasidev.deskslate.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`. It is a signature permission held only by this app and grants nothing to other apps, so it is kept by the author's decision.
 - The camera is open only while the Scan tab is shown.
-- The tablet keeps only the paired PCs and its screen settings. The history of scanned barcodes is kept in memory only (last 20), and photos are not kept on the tablet after sending.
+- The tablet keeps only the paired PCs and its screen settings. The history of scanned barcodes (last 20), the dashboard charts (30 minutes) and a photo that the PC has not saved yet are kept in memory only.
 - The current APK is a **temporary build signed with a debug key**. There is no way yet to tell an official build from its signature. Install only builds from this repository's Releases or ones you built yourself.
 
 ## 10. Accepted risks
@@ -215,4 +223,5 @@ The following cannot be prevented by design, so avoid them in how you use DeskSl
 - Keys and mouse input do not reach windows running as administrator, and DeskSlate cannot tell (the tablet shows success).
 - How injected keys and mouse input reach the lock screen while the PC is locked has not been checked yet. Turn on emergency stop when you leave.
 - Monitor addresses are stored in plain text in the settings file.
-- It can be hard to notice that earthquake reception has stopped. Tiles show 「受信できていません」 (not receiving), but do not use the display for safety decisions.
+- DeskSlate does not check who wrote an external tile. Any software that can write to that folder (running with that user's rights) can show any text on the tablet. It cannot make the PC do anything.
+- It can be hard to notice that earthquake reception has stopped. Tiles show "Not receiving", but do not use the display for safety decisions.

@@ -21,6 +21,7 @@ public sealed class NetProbe : IProbeNet
         UseCookies = false,
         Credentials = null,
         PreAuthenticate = false,
+        MaxResponseDrainSize = 0, // 本文を読まない(INV-15)。既定では、接続を使い回すために 1 MiB まで読み捨てる
     })
     {
         Timeout = Timeout.InfiniteTimeSpan,

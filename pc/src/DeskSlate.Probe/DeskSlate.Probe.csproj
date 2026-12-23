@@ -2,6 +2,10 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <RootNamespace>DeskSlate.Probe</RootNamespace>
+    <!-- Platform から付いてくる WPF と WinForms を入れない(Probe は画面を持たない。入れると、配る一式が 80 MB 増える) -->
+    <DisableTransitiveFrameworkReferences>true</DisableTransitiveFrameworkReferences>
+    <!-- 使うのは外部タイルの見張り(ExtTileWatcher)だけ。ホットキーの使う WindowsBase の版の違いの警告は当たらない -->
+    <NoWarn>$(NoWarn);MSB3277</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="NAudio.Wasapi" />
@@ -10,6 +14,7 @@
   <ItemGroup>
     <!-- serve が App と同じ部品で待ち受ける -->
     <ProjectReference Include="..\DeskSlate.Link\DeskSlate.Link.csproj" />
+    <ProjectReference Include="..\DeskSlate.Platform\DeskSlate.Platform.csproj" />
     <InternalsVisibleTo Include="DeskSlate.Link.Tests" />
   </ItemGroup>
 </Project>

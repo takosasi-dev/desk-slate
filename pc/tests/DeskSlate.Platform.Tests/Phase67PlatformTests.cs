@@ -59,6 +59,29 @@ public class Phase67PlatformTests
     public void 仮想のインターフェースはネットの合計に入れない(NetworkInterfaceType type, string description, bool counted) =>
         Assert.Equal(counted, SystemMetrics.IsPhysical(type, description));
 
+    [Fact]
+    public void この_PC_のアドレスは_使っている口の_IPv4_だけを出す()
+    {
+        static IPAddress Ip(string s) => IPAddress.Parse(s);
+        Assert.Equal(["192.168.1.10", "10.0.0.5"], LanAddresses.Pick([
+            (NetworkInterfaceType.Ethernet, "Hyper-V Virtual Ethernet Adapter", true, Ip("172.20.0.1")), // 仮想の口
+            (NetworkInterfaceType.Ethernet, "Intel(R) Ethernet Controller", false, Ip("10.0.0.5")),
+            (NetworkInterfaceType.Wireless80211, "Intel(R) Wi-Fi 6", true, Ip("fe80::1")),
+            (NetworkInterfaceType.Wireless80211, "Intel(R) Wi-Fi 6", true, Ip("192.168.1.10")),
+            (NetworkInterfaceType.Ethernet, "USB Ethernet", false, Ip("169.254.10.20")), // つながっていない
+            (NetworkInterfaceType.Loopback, "Software Loopback Interface 1", false, Ip("127.0.0.1")),
+        ]));
+        Assert.DoesNotContain("127.0.0.1", LanAddresses.Read());
+
+        // Hyper-V の外部スイッチを作った PC: アドレスは仮想の口に移り、本物の口には無い。ゲートウェイのある仮想の口だけを代わりに出す
+        Assert.Equal(["192.168.1.20"], LanAddresses.Pick([
+            (NetworkInterfaceType.Ethernet, "Hyper-V Virtual Ethernet Adapter", false, Ip("172.20.0.1")),
+            (NetworkInterfaceType.Ethernet, "Hyper-V Virtual Ethernet Adapter #2", true, Ip("192.168.1.20")),
+            (NetworkInterfaceType.Ethernet, "Intel(R) Ethernet Controller", false, Ip("169.254.1.2")),
+            (NetworkInterfaceType.Loopback, "Software Loopback Interface 1", true, Ip("127.0.0.1")),
+        ]));
+    }
+
     // ---- NetProbe(AC-23 ほか)
 
     [Fact]
@@ -157,8 +180,8 @@ public class Phase67PlatformTests
     public async Task 決めたアドレスのほかには_つなぐ前に例外()
     {
         var socket = new P2PQuakeSocket();
-        await Assert.ThrowsAsync<ArgumentException>(() => socket.RunAsync(new Uri("ws://127.0.0.1:47999/"), _ => Task.CompletedTask, CancellationToken.None));
-        await Assert.ThrowsAsync<ArgumentException>(() => socket.RunAsync(new Uri("wss://example.com/v2/ws"), _ => Task.CompletedTask, CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => socket.RunAsync(new Uri("ws://127.0.0.1:47999/"), () => { }, _ => Task.CompletedTask, CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => socket.RunAsync(new Uri("wss://example.com/v2/ws"), () => { }, _ => Task.CompletedTask, CancellationToken.None));
         await Assert.ThrowsAsync<ArgumentException>(() => socket.HistoryAsync(new Uri("https://example.com/v2/"), 5, CancellationToken.None));
     }
 

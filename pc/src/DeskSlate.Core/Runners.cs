@@ -5,8 +5,8 @@ namespace DeskSlate.Core;
 
 public interface IActionRunner
 {
-    /// <summary>ボタンの ID から動作の種類(ButtonOpen・ButtonKeys・ButtonMedia・ButtonScript)を引く。設定に無い ID は null。</summary>
-    Operation? KindOf(string buttonId);
+    /// <summary>ボタンの ID から動作の種類(ButtonOpen・ButtonKeys・ButtonMedia・ButtonScript)を引く。設定に無い ID と、長く押した時の動作の無いボタンの longPress は null。</summary>
+    Operation? KindOf(string buttonId, bool longPress = false);
 
     /// <summary>InputGate を通った押下だけが来る。</summary>
     Task<ButtonResultMsg> RunAsync(ButtonPressMsg press, CancellationToken ct);
@@ -35,7 +35,7 @@ public interface IKeySender
 /// <summary>Phase 1 の実行器: ボタンは 1 つも無く(unknown_button)、音量と入力は何もしない。</summary>
 public sealed class NoRunners : IActionRunner, IAudioSessions, IKeySender
 {
-    public Operation? KindOf(string buttonId) => null;
+    public Operation? KindOf(string buttonId, bool longPress = false) => null;
 
     public Task<ButtonResultMsg> RunAsync(ButtonPressMsg press, CancellationToken ct) =>
         Task.FromResult(new ButtonResultMsg(press.PressId, false, Reasons.UnknownButton));
@@ -51,7 +51,7 @@ public sealed class NoRunners : IActionRunner, IAudioSessions, IKeySender
 
 /// <summary>
 /// 注入の口を包み、押したままのキーとマウスのボタンを覚える。ReleaseAll で、押した順の逆で全部離す(INV-10・AC-5)。
-/// stopped が真の間(非常停止)は、離す入力のほかは注入しない(INV-10)。
+/// stopped が真の間(非常停止)は、離す入力のほかは注入しない(INV-10)。押していない物の「離す」は送らない(ReleaseAll の後に遅れて来た分が、入力を送らないアプリに届かない)。
 /// </summary>
 public sealed class HeldInputs(IKeySender inner, Func<bool> stopped) : IKeySender
 {
@@ -67,14 +67,25 @@ public sealed class HeldInputs(IKeySender inner, Func<bool> stopped) : IKeySende
                 return;
             }
 
-            inner.Send(inputs);
+            var send = new List<InputEvent>(inputs.Count);
             foreach (var e in inputs)
             {
-                _held.RemoveAll(h => h.Kind == e.Kind && h.Code == e.Code);
+                var held = _held.RemoveAll(h => h.Kind == e.Kind && h.Code == e.Code) > 0;
                 if (e.Down)
                 {
                     _held.Add(e);
                 }
+                else if (!held && e.Kind is InputKind.Key or InputKind.MouseButton or InputKind.Unicode)
+                {
+                    continue;
+                }
+
+                send.Add(e);
+            }
+
+            if (send.Count > 0)
+            {
+                inner.Send(send);
             }
         }
     }

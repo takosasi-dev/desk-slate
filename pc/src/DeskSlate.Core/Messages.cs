@@ -47,6 +47,11 @@ public enum MessageType : byte
     // 元に戻す・端末から保存(2026-12-07)。端末 → PC。断った時は Reject(forType 0x63・0x64)
     MixerUndo = 0x63,
     MixerPresetSave = 0x64,
+
+    // 音の高さ・出力先(2026-12-22)。MixerLevels は PC → 端末のバイナリ。ほかは端末 → PC(MixerOutput を断った時は Reject(forType 0x66))
+    MixerLevels = 0x65,
+    MixerOutput = 0x66,
+    MixerWatch = 0x67,
     DashLayout = 0x70,
     DashData = 0x71,
     DashAlert = 0x72,
@@ -85,6 +90,9 @@ public static class Reasons
     public const string UnknownKey = "unknown_key";
     public const string Full = "full";
     public const string Empty = "empty";
+
+    /// <summary>長く押した時だけ動くボタンを短く押した(何も実行していない)。</summary>
+    public const string LongPress = "long_press";
 }
 
 public sealed record RejectMsg(int ForType, string Reason);
@@ -100,15 +108,18 @@ public sealed record FeaturesMsg(bool Panel, bool Mixer, bool Dashboard, bool Sc
 /// <param name="OnLabel">状態(ButtonLive の states)が真の間のラベル。無ければ Label のまま。</param>
 /// <param name="OnColor">状態が真の間の色。無ければ Color のまま(端末は枠を点けるだけ)。</param>
 /// <param name="OnIcon">状態が真の間の記号。無ければ Icon のまま。</param>
-/// <param name="Art">ボタンの絵(ButtonArt で送る PNG)の印。16 桁の 16 進。ある間は記号の代わりに絵を出す。exe の場所は載せない。</param>
+/// <param name="Art">ボタンの絵(ButtonArt で送る PNG)の印。16 桁の 16 進。ある間は記号の代わりに絵を出す。exe の場所と画像のファイル名は載せない。</param>
+/// <param name="Long">長く押した時に動く物があるボタン(別の動作か、長く押した時だけ動くボタン)。真の時だけ書く。端末は、このボタンだけ長く押した時に long の付いた ButtonPress を送る。</param>
+/// <param name="OnArt">状態が真の間の絵の印。無ければ、OnIcon があればその記号、無ければ Art のまま。</param>
 public sealed record PanelButton(string Id, int Row, int Col, string Label, string Color, string? Icon = null, bool? Hold = null,
-    string? OnLabel = null, string? OnColor = null, string? OnIcon = null, string? Art = null);
+    string? OnLabel = null, string? OnColor = null, string? OnIcon = null, string? Art = null, bool? Long = null, string? OnArt = null);
 
 public sealed record PanelPage(string Id, string Name, int Rows, int Cols, IReadOnlyList<PanelButton> Buttons);
 
 public sealed record PanelLayoutMsg(IReadOnlyList<PanelPage> Pages);
 
-public sealed record ButtonPressMsg(string ButtonId, long PressId);
+/// <param name="Long">長く押した。真の時だけ書く(古い PC は知らない項目として読み飛ばすが、並びに long が無いので端末は送らない)。</param>
+public sealed record ButtonPressMsg(string ButtonId, long PressId, bool? Long = null);
 
 public sealed record ButtonResultMsg(long PressId, bool Ok, string? Reason = null, string? Detail = null);
 
@@ -125,10 +136,11 @@ public sealed record ButtonLiveMsg(IReadOnlyDictionary<string, string> Values, I
 /// <summary>再生中の曲(0x58、PC → 端末)。変わった時だけ送る。何も再生の情報が無い時は title が空の文字。</summary>
 /// <param name="PositionMs">送った時点の位置。端末は playing の間、自分の時計で進める。</param>
 /// <param name="ArtId">ジャケットの絵(NowPlayingArt で先に送った物)の番号。絵が無ければ書かない。</param>
-public sealed record NowPlayingMsg(string Title, string Artist, bool Playing, long? PositionMs = null, long? DurationMs = null, uint? ArtId = null);
+/// <param name="CanSeek">位置を移せる(MediaCommand の seek をアプリが受ける)。真の時だけ書く。</param>
+public sealed record NowPlayingMsg(string Title, string Artist, bool Playing, long? PositionMs = null, long? DurationMs = null, uint? ArtId = null, bool? CanSeek = null);
 
-/// <summary>再生の操作(0x5A、端末 → PC)。Command は playPause・next・prev。門番は ButtonMedia と同じ。結果は返さない(NowPlaying が変わる)。</summary>
-public sealed record MediaCommandMsg(string Command);
+/// <summary>再生の操作(0x5A、端末 → PC)。Command は playPause・next・prev・seek(PositionMs へ移る)。結果は返さない(NowPlaying が変わる)。断った時は Reject。</summary>
+public sealed record MediaCommandMsg(string Command, long? PositionMs = null);
 
 /// <summary>端末で打った文(0x86、端末 → PC)。Mode は type(前面の入力欄に打つ)か clipboard(PC のクリップボードに入れる)。Enter は type の時だけ見る。</summary>
 public sealed record TextSendMsg(long SendId, string Text, string Mode, bool Enter = false);
@@ -146,7 +158,14 @@ public sealed record ShowTabMsg(string Tab);
 
 public sealed record MixerMaster(int Volume, bool Muted);
 
-public sealed record MixerRow(string Key, string Name, int Volume, bool Muted, bool Active);
+/// <param name="Art">アプリの絵の印(2026-12-22。先に ButtonArt で送った物の先頭 8 バイトの 16 進)。取れなければ書かない。</param>
+public sealed record MixerRow(string Key, string Name, int Volume, bool Muted, bool Active, string? Art = null);
+
+/// <summary>選べる再生デバイス(2026-12-22)。Id は本当の ID のハッシュ(端末から来た文字を、そのまま OS へ渡さないため)。</summary>
+public sealed record MixerOutputInfo(string Id, string Name);
+
+/// <summary>既定の録音デバイスの消音(2026-12-22)。切り替えは MixerSet の key "mic"。</summary>
+public sealed record MixerMic(bool Muted);
 
 /// <summary>端末に見せるプリセット(名前と、当てた時に切り替える再生デバイスの名前だけ。音量の中身は載せない)。</summary>
 public sealed record MixerPresetInfo(string Id, string Name, string Device);
@@ -157,9 +176,13 @@ public sealed record MixerPresetInfo(string Id, string Name, string Device);
 /// <param name="CurrentPreset">今のプリセットの ID(2026-12-05)。最後に当てた・保存した物で、今の既定の再生デバイスがそのプリセットの物の時だけ書く。</param>
 /// <param name="CanUndo">直前に当てたプリセットの前へ MixerUndo で戻せる(2026-12-07。当ててから 60 秒の間)。真の時だけ書く。</param>
 /// <param name="CanSave">MixerPresetSave で今の音量を保存できる(2026-12-07。保存の口があって、既定の再生デバイスがある)。真の時だけ書く。</param>
+/// <param name="Outputs">使える再生デバイス(2026-12-22)。分からなければ書かない。</param>
+/// <param name="Output">今の既定の再生デバイスの Id(Outputs の中の物)。</param>
+/// <param name="Mic">マイクの消音(2026-12-22)。録音デバイスが無ければ書かない。</param>
 public sealed record MixerStateMsg(MixerMaster Master, IReadOnlyList<MixerRow> Rows, bool NoDevice = false,
     string? Device = null, IReadOnlyList<MixerPresetInfo>? Presets = null, string? CurrentPreset = null,
-    bool? CanUndo = null, bool? CanSave = null);
+    bool? CanUndo = null, bool? CanSave = null,
+    IReadOnlyList<MixerOutputInfo>? Outputs = null, string? Output = null, MixerMic? Mic = null);
 
 public sealed record MixerSetMsg(string Key, int? Volume = null, bool? Muted = null);
 
@@ -174,7 +197,14 @@ public sealed record MixerUndoMsg;
 /// 名前が空は empty、8 個ある時は full、デバイスが無い時は not_found を Reject で返す。</summary>
 public sealed record MixerPresetSaveMsg(string Name);
 
-public sealed record DashTile(string Id, string Kind, string Title, string? Unit = null);
+/// <summary>既定の再生デバイスを選ぶ(0x66、端末 → PC、2026-12-22)。門番は MixerSet と同じ。Id は MixerState の outputs の物。無ければ not_found、切り替えられなければ write_failed を Reject で返す。</summary>
+public sealed record MixerOutputMsg(string Id);
+
+/// <summary>端末がミキサーを出している(0x67、端末 → PC、2026-12-22)。真の間だけ MixerLevels を送る。接続のたびに偽から始める。</summary>
+public sealed record MixerWatchMsg(bool On);
+
+/// <param name="Size">升目の大きさ(2026-12-22): small・wide・large(DashPacking)。種類に任せる時は書かない。</param>
+public sealed record DashTile(string Id, string Kind, string Title, string? Unit = null, string? Size = null);
 
 public sealed record DashPage(string Id, string Name, IReadOnlyList<DashTile> Tiles);
 

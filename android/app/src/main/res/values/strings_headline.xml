@@ -9,7 +9,14 @@
     <string name="now_playing_pause">Pause</string>
     <string name="now_playing_next">Next track</string>
     <string name="now_playing_paused">Paused</string>
-    <string name="settings_now_playing">Show what is playing above the panel</string>
+    <string name="song_title">Now playing</string>
+    <string name="song_open">Show the song larger</string>
+    <string name="song_position">Position %1$s of %2$s</string>
+    <string name="song_back">−10 s</string>
+    <string name="song_forward">+10 s</string>
+    <string name="song_refused">This app cannot jump to a position</string>
+    <string name="dock_no_song">Nothing is playing</string>
+    <string name="settings_now_playing">Show what is playing and the master volume below the panel</string>
 
     <string name="pad_text">Text</string>
     <string name="text_label">Text to send to the PC</string>

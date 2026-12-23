@@ -10,7 +10,7 @@ public sealed class HubOverLinkTests
     {
         public int Calls;
 
-        public Operation? KindOf(string buttonId)
+        public Operation? KindOf(string buttonId, bool longPress = false)
         {
             Interlocked.Increment(ref Calls);
             return Operation.ButtonOpen;

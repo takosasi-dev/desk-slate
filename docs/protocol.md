@@ -23,13 +23,14 @@ PC 側の実装は `pc\src\DeskSlate.Core`(`FrameCodec.cs` `LinkMessages.cs` `Me
 | 項目 | 決まり |
 |---|---|
 | 待ち受け | PC が TCP で待つ。ポートの既定は 47816。LAN の接続がオフ(既定)なら `127.0.0.1` だけ、オンなら全部のアドレスで待つ |
-| USB | PC が `adb reverse tcp:47816 tcp:47816` を張り、端末は `127.0.0.1:47816` につなぐ |
+| USB | PC が `adb reverse tcp:47816 tcp:<待ち受けのポート>` を張り、端末はいつも `127.0.0.1:47816` につなぐ(PC が待ち受けのポートを変えても、端末側の番号は変わらない) |
 | 暗号 | TLS 1.2 か 1.3。PC の証明書は ECDSA P-256 の自己署名(10 年)で、PC の利用者の DPAPI で守った `identity.bin` に置く |
 | PC の確かめ | 端末はペアリングのときだけ PC の証明書(DER)を受け入れて控える。その後は TLS の確立の中で DER の SHA-256(指紋)を比べ、合わなければ何も送らずに閉じる |
-| LAN の探索 | 端末が UDP で `DESKSLATE-DISCOVER 1 <deviceId>` を `255.255.255.255:<ポート>` へ 500 ms おきに 3 回送り、最後から 1 秒待つ。PC はペアリングした端末からの問い合わせにだけ、送り元へ `DESKSLATE-HERE 1 <pcInstanceId> <tcpPort>` を返す。512 バイトを超える・形が合わない・台帳に無い問い合わせには黙る。PC からは同報しない |
+| LAN の探索 | 端末が UDP で `DESKSLATE-DISCOVER 1 <deviceId>` を `255.255.255.255:47816` へ 500 ms おきに 3 回送り(PC の探索の口も、いつも UDP の 47816)、最後から 1 秒待つ。PC はペアリングした端末からの問い合わせにだけ、送り元へ `DESKSLATE-HERE 1 <pcInstanceId> <tcpPort>` を返す。512 バイトを超える・形が合わない・台帳に無い問い合わせには黙る。PC からは同報しない |
 | 端末が試す順 | USB(`127.0.0.1`)→ 前回つながったアドレス → 手で入れたアドレス → LAN の探索 |
-| 同時の接続 | 1 台だけ。2 台目の `Hello` には `HelloAck(ok=false, reason=busy)` |
+| 同時の接続 | 1 台だけ。別の端末の `Hello` には `HelloAck(ok=false, reason=busy)`。同じ端末がつなぎ直してきた時は、前のセッションを閉じて入れ替わる(3 秒まで待つ) |
 | 認証の失敗 | 同じアドレスから 5 回続けて失敗すると、60 秒の間 TLS の確立の直後に `Bye(blocked)` を送って閉じる |
+| 認証の前の上限 | 枠の中身は 64 KiB まで、読み飛ばす知らない `type` は 8 個まで、待つのは全部で 10 秒。同じアドレスからの接続は同時に 8 本まで(USB は数えない。超えた分は TLS も始めずに閉じる)。0.2.0 から |
 
 ## 2. 枠
 
@@ -39,7 +40,7 @@ PC 側の実装は `pc\src\DeskSlate.Core`(`FrameCodec.cs` `LinkMessages.cs` `Me
 [type: u8][len: u32 ビッグエンディアン][payload: len バイト]
 ```
 
-- `len` の上限は 4 MiB(4,194,304)。超えていたら、中身を読まずに接続を閉じる。
+- `len` の上限は 4 MiB(4,194,304)、PC が認証の前に受ける枠は 64 KiB(65,536)。超えていたら、中身を読まずに接続を閉じる。
 - payload は、断りが無ければ UTF-8 の JSON。キーは camelCase、値が null の項目は書かない。
 - 知らない `type` の枠は読み飛ばす。
 - 認証の前に読めない枠が来たら、接続を閉じて認証の失敗として数える。
@@ -50,8 +51,8 @@ PC 側の実装は `pc\src\DeskSlate.Core`(`FrameCodec.cs` `LinkMessages.cs` `Me
 | type | 名前 | 向き | payload |
 |---|---|---|---|
 | 0x01 | Hello | 端末 → PC | `{ protocolVersion, app, deviceId, token?, deviceName, appVersion, screen: { widthPx, heightPx, densityDpi } }`。`app` は `"deskslate"`。`token` はペアリングで受けた 32 バイトの Base64 |
-| 0x02 | HelloAck | PC → 端末 | `{ ok, reason?, pcInstanceId, pcName, appVersion, touchEnabled }`。`reason` は `version` `auth` `busy`。`touchEnabled` は DeskSlate ではいつも `false` |
-| 0x03 | PairRequest | 端末 → PC | `{ protocolVersion, deviceId, deviceName, clientNonce }`(16 バイトの Base64) |
+| 0x02 | HelloAck | PC → 端末 | `{ ok, reason?, pcInstanceId, pcName, appVersion, touchEnabled, port? }`。`reason` は `version` `auth` `busy`。`touchEnabled` は DeskSlate ではいつも `false`。`port` は PC の待ち受けの番号で、通した時だけ付ける(0.2.0 から。USB の口の番号はいつも同じなので、端末は LAN でつなぐ番号をここで知る) |
+| 0x03 | PairRequest | 端末 → PC | `{ protocolVersion, deviceId, deviceName, clientNonce }`(16 バイトの Base64)。`deviceId` は空白の無い ASCII で 64 字まで(端末は UUID を送る)。PC は `deviceName` から制御文字と向きを変える字を除き、64 字までで使う |
 | 0x04 | PairChallenge | PC → 端末 | `{ pcInstanceId, pcName, serverNonce }`(16 バイトの Base64) |
 | 0x05 | PairAccept | PC → 端末 | `{ token }`(32 バイトの Base64) |
 | 0x06 | PairReject | PC → 端末 | `{ reason }`。`version` `usb_only` `not_accepting` `busy` `full` `denied` |
@@ -65,7 +66,7 @@ PC 側の実装は `pc\src\DeskSlate.Core`(`FrameCodec.cs` `LinkMessages.cs` `Me
 - `protocolVersion` が 1 でない、または `app` が無い・`"deskslate"` でない `Hello` には、トークンを見る前に `HelloAck(ok=false, reason=version)` を返す(認証の失敗には数えない)。
 - トークンが合わなければ `HelloAck(ok=false, reason=auth)`。PC はトークンの SHA-256 だけを台帳(`devices.json`、10 台まで)に持つ。
 - 認証が済むまで、PC は `HelloAck` `Pair*` `Bye` のほかを送らず、機能のメッセージを 1 つも実行しない。
-- 認証の後、PC は 1 秒ごとに `Ping` を送り、5 秒 `Pong` が来なければ切る。
+- 認証の後、PC は 1 秒ごとに `Ping` を送り、5 秒の間 `Pong` もほかのメッセージも来なければ切る。
 
 ### ペアリング
 
@@ -80,23 +81,26 @@ PC 側の実装は `pc\src\DeskSlate.Core`(`FrameCodec.cs` `LinkMessages.cs` `Me
 |---|---|---|---|
 | 0x41 | Reject | PC → 端末 | `{ forType, reason }`。`forType` は断ったメッセージの type の番号(10 進の数) |
 | 0x50 | Features | PC → 端末 | `{ panel, mixer, dashboard, scan, pad, panic, typeText?, typeEnter?, clipRead? }`(すべて真偽)。後ろの 3 つは真の時だけ書く(下の「端末で打つ」) |
-| 0x51 | PanelLayout | PC → 端末 | `{ pages: [ { id, name, rows, cols, buttons: [ { id, row, col, label, color, icon?, hold?, onLabel?, onColor?, onIcon?, art? } ] } ] }`。`hold` は押している間だけ押すキーのボタンで真の時だけ書く。`on*` は状態が真の間の見た目、`art` はボタンの絵の印(下の「パネル」) |
-| 0x52 | ButtonPress | 端末 → PC | `{ buttonId, pressId }` |
+| 0x51 | PanelLayout | PC → 端末 | `{ pages: [ { id, name, rows, cols, buttons: [ { id, row, col, label, color, icon?, hold?, onLabel?, onColor?, onIcon?, art?, long? } ] } ] }`。`hold` は押している間だけ押すキーのボタン、`long` は長く押した時の動作のあるボタンで、どちらも真の時だけ書く。`on*` は状態が真の間の見た目、`art` はボタンの絵の印(下の「パネル」) |
+| 0x52 | ButtonPress | 端末 → PC | `{ buttonId, pressId, long? }`。`long` は長く押した時で、真の時だけ書く(下の「パネル」) |
 | 0x53 | ButtonResult | PC → 端末 | `{ pressId, ok, reason?, detail? }` |
 | 0x54 | ShowPage | PC → 端末 | `{ pageId, force? }`。`force` が真なら「ページへ移る」のボタンからの物 |
 | 0x55 | ButtonLive | PC → 端末 | `{ values: { "<ボタンの ID>": "<短い文字>" }, states?: { "<ボタンの ID>": 真偽 } }`。ボタンに出す値と状態(真 = 点いている)。変わったボタンだけを載せる。`values` はいつも書く(変わった値が無ければ `{}`) |
 | 0x56 | ShowTab | PC → 端末 | `{ tab }`。`panel` `mixer` `dashboard` `scan` `pad` のどれか |
 | 0x57 | ButtonHold | 端末 → PC | `{ buttonId, pressId, down }`。押している間だけ押すキーのボタン(下の「パネル」) |
-| 0x58 | NowPlaying | PC → 端末 | `{ title, artist, playing, positionMs?, durationMs?, artId? }`。再生中の曲。再生の情報が無い時は `title` が `""`(下の「再生中の曲」) |
+| 0x58 | NowPlaying | PC → 端末 | `{ title, artist, playing, positionMs?, durationMs?, artId?, canSeek? }`。`canSeek` は位置を移せる曲の時だけ `true`。再生中の曲。再生の情報が無い時は `title` が `""`(下の「再生中の曲」) |
 | 0x59 | NowPlayingArt | PC → 端末 | バイナリ(下の 6)。ジャケットの絵 |
-| 0x5A | MediaCommand | 端末 → PC | `{ command }`。`playPause` `next` `prev` のどれか |
-| 0x5B | ButtonArt | PC → 端末 | バイナリ(下の 6)。ボタンの絵(exe のアイコン) |
-| 0x60 | MixerState | PC → 端末 | `{ master: { volume, muted }, rows: [ { key, name, volume, muted, active } ], noDevice, device?, presets?: [ { id, name, device } ], currentPreset?, canUndo?, canSave? }` |
+| 0x5A | MediaCommand | 端末 → PC | `{ command, positionMs? }`。`playPause` `next` `prev` `seek` のどれか。`seek` だけが `positionMs`(0 以上。移る先)を持つ |
+| 0x5B | ButtonArt | PC → 端末 | バイナリ(下の 6)。ボタンの絵(exe のアイコンか、PC で選んだ画像) |
+| 0x60 | MixerState | PC → 端末 | `{ master: { volume, muted }, rows: [ { key, name, volume, muted, active, art? } ], noDevice, device?, presets?: [ { id, name, device } ], currentPreset?, canUndo?, canSave?, outputs?: [ { id, name } ], output?, mic?: { muted } }` |
 | 0x61 | MixerSet | 端末 → PC | `{ key, volume?, muted? }` |
 | 0x62 | MixerPreset | 端末 → PC | `{ id }`。音量プリセットを当てる |
 | 0x63 | MixerUndo | 端末 → PC | `{}`。直前に当てたプリセットの前へ戻す |
 | 0x64 | MixerPresetSave | 端末 → PC | `{ name }`。今の音量を新しいプリセットとして保存する |
-| 0x70 | DashLayout | PC → 端末 | `{ pages: [ { id, name, tiles: [ { id, kind, title, unit? } ] } ] }` |
+| 0x65 | MixerLevels | PC → 端末 | バイナリ(下の 6)。音の高さ |
+| 0x66 | MixerOutput | 端末 → PC | `{ id }`。既定の再生デバイスを選ぶ |
+| 0x67 | MixerWatch | 端末 → PC | `{ on }`(真偽)。端末がミキサーを出している |
+| 0x70 | DashLayout | PC → 端末 | `{ pages: [ { id, name, tiles: [ { id, kind, title, unit?, size? } ] } ] }` |
 | 0x71 | DashData | PC → 端末 | `{ at, tiles: { "<タイルの ID>": { state, value?, text?, since? } } }` |
 | 0x72 | DashAlert | PC → 端末 | `{ tileId, kind, text }` |
 | 0x80 | ScanText | 端末 → PC | `{ scanId, format, text }` |
@@ -119,7 +123,9 @@ PC 側の実装は `pc\src\DeskSlate.Core`(`FrameCodec.cs` `LinkMessages.cs` `Me
 | `pressId` `scanId` `sendId` `requestId` | JSON の数(整数) |
 | `artId` | JSON の数。セッションごとに 1 から、絵が変わるたびに 1 ずつ増やす u32 |
 | `positionMs` `durationMs` | ミリ秒の整数。長さの分からない曲では書かない |
-| `art`(PanelLayout) | PNG の SHA-256 の先頭 16 桁(小文字の 16 進) |
+| `art` `onArt`(PanelLayout)・`art`(MixerState の行) | PNG の SHA-256 の先頭 16 桁(小文字の 16 進) |
+| `outputs[].id` `output`(MixerState) | 再生デバイスの ID の SHA-256 の先頭 12 桁(小文字の 16 進)。本当の ID は送らない |
+| `size`(DashLayout のタイル) | `small`(1×1 升) `wide`(2×1) `large`(2×2)。無ければ種類で決める(下の「ダッシュボード」) |
 | `title` `artist`(NowPlaying) | 200 文字まで |
 | `photoId` | JSON の数。1 から増やす u32(上限を超えたら 1 に戻る) |
 | `detail` | 文字(例: `exit_code` の番号 `"3"`) |
@@ -128,21 +134,21 @@ PC 側の実装は `pc\src\DeskSlate.Core`(`FrameCodec.cs` `LinkMessages.cs` `Me
 | `bytes` | 写真の全体の長さ(バイト) |
 | `sha256` | 小文字の 16 進 64 文字 |
 | `color` | `gray` `red` `orange` `yellow` `green` `teal` `blue` `purple` |
-| `icon` `onIcon` | 記号の名前。`play` `pause` `next` `prev` `volumeUp` `volumeDown` `mute` `mic` `folder` `file` `web` `terminal` `code` `keyboard` `camera` `star` `home` `power` `micOff` `lock` `sleep` `pages` `text` `toggle` `layers`。無ければ書かない(PC の設定の特別な値 `exe` は送らず、代わりに `art`) |
+| `icon` `onIcon` | 記号の名前。`play` `pause` `next` `prev` `volumeUp` `volumeDown` `mute` `mic` `folder` `file` `web` `terminal` `code` `keyboard` `camera` `star` `home` `power` `micOff` `lock` `sleep` `pages` `text` `toggle` `layers` `monitor` `headphones` `chat` `mail` `calendar` `clock` `search` `copy` `paste` `save` `undo` `refresh` `trash` `settings` `game` `record` `image` `music` `bell` `bulb` `sun` `heart` `bolt`。知らない名前は記号なしで出す。無ければ書かない(PC の設定の特別な値 `exe` と `img:<印>` は送らず、代わりに `art`・`onArt`) |
 | `values`(ButtonLive) | 1 つ 20 文字まで。取れない値は `—`。空の文字 `""` は「このボタンの値を消す」 |
 | `format` | ZXing の `BarcodeFormat` の名前(`EAN_13` `EAN_8` `UPC_A` `UPC_E` `CODE_128` `CODE_39` `ITF` `QR_CODE`) |
 | `state`(DashData) | `ok` `warn` `bad` `unknown` `unavailable` |
 | `kind`(DashAlert) | `monitor`(監視の状態が変わった)・`quake`(緊急地震速報(警報)を受けた) |
-| `kind`(DashLayout のタイル) | `clock` `cpu` `memory` `disk` `net` `battery` `gpu` `cpuTemp` `gpuTemp` `fan` `monitor` `quakeList` `quakeBanner` `media` |
+| `kind`(DashLayout のタイル) | `clock` `cpu` `memory` `disk` `net` `battery` `gpu` `cpuTemp` `gpuTemp` `fan` `monitor` `quakeList` `quakeBanner` `media` `ext` |
 
 PC が受ける JSON は、必須の項目が無い物と、null を入れた物を読まずに捨てる。既にあるメッセージに足した項目(`typeText` `typeEnter` `clipRead` `on*` `art` `states`)は、どれも無くてよい項目で、偽・無しの時は書かない(古い端末と同じ形のまま)。
 
-`PanelLayout` に、ボタンの動作の種類と中身(開く対象・キー・打つ文字・スクリプトの場所・SHA-256・マルチアクションのステップ・exe の場所)は入らない。端末は押されたボタンの ID を返すだけで、PC が自分の設定から動作を引く。`ButtonLive` に載るのは表示する値と状態だけで、値の出どころ(どの監視か・どのアプリか)は載らない。端末へ送る物を増やしたのは 3 つだけ: ボタンの絵(exe のアイコンの PNG)、再生中の曲(題・歌手・ジャケットの絵)、求められた時のクリップボードの文。
+`PanelLayout` に、ボタンの動作の種類と中身(開く対象・キー・打つ文字・スクリプトの場所・SHA-256・マルチアクションのステップ・exe の場所)は入らない。端末は押されたボタンの ID を返すだけで、PC が自分の設定から動作を引く。`ButtonLive` に載るのは表示する値と状態だけで、値の出どころ(どの監視か・どのアプリか)は載らない。端末へ送る物を増やしたのは 3 つだけ: ボタンの絵(exe のアイコンか、PC で選んだ画像の PNG)、再生中の曲(題・歌手・ジャケットの絵)、求められた時のクリップボードの文。
 
 ## 5. 断るときの決まり
 
 - 結果のメッセージを持つ操作(`ButtonPress` `ButtonHold`(最初の `down=true` だけ) `ScanText` `PhotoBegin`/`PhotoEnd` `PadInput` `TextSend` `ClipboardGet`)は、その結果のメッセージ(`ButtonResult` `ScanResult` `PhotoResult` `PadResult` `TextResult` `ClipboardText`)で `reason` を返す。
-- 結果のメッセージを持たない `MixerSet`・`MixerPreset`・`MixerUndo`・`MixerPresetSave`・`MediaCommand` は、`Reject(forType=0x61)`・`Reject(forType=0x62)`・`Reject(forType=0x63)`・`Reject(forType=0x64)`・`Reject(forType=0x5A)` で返す。`MixerPreset`・`MixerUndo`・`MixerPresetSave` の門番は `MixerSet` と同じ(機能「ミキサー」・非常停止)。`MediaCommand` の門番はメディアのボタンと同じ(機能「パネル」・非常停止・入力を送らないアプリ)。
+- 結果のメッセージを持たない `MixerSet`・`MixerPreset`・`MixerUndo`・`MixerPresetSave`・`MixerOutput`・`MediaCommand` は、`Reject(forType=0x61)`・`Reject(forType=0x62)`・`Reject(forType=0x63)`・`Reject(forType=0x64)`・`Reject(forType=0x66)`・`Reject(forType=0x5A)` で返す。`MixerPreset`・`MixerUndo`・`MixerPresetSave`・`MixerOutput` の門番は `MixerSet` と同じ(機能「ミキサー」・非常停止)。`MediaCommand` の門番はメディアのボタンと同じ(機能「パネル」・非常停止)。入力を送らないアプリが前面の時は、キーを送らずに再生中のアプリへ直に頼み、受けない時だけ `blocked_app` で断る(下の「再生中の曲」)。
 - `TextSend` と `ClipboardGet` は機能「パッド」の操作。`TextSend(type)` は `allowKeyActions` が要り、入力を送らないアプリの対象。`TextSend(clipboard)` は読み取りのクリップボードと同じく設定なしで、入力を送らないアプリの対象にしない。`ClipboardGet` は `allowClipboardRead` が要り、入力を送らないアプリの対象にしない。
 - `Reject` と `PadResult` は、同じ理由を 1 秒に 1 回までしか送らない。
 - 理由が重なったときは、機能のオフ(`disabled`)→ 非常停止(`panic`)→ キー・文字を打つ・スクリプト・電源の動作のオフ(`disabled`)→ 入力を送らないアプリ(`blocked_app`)の順で、先の物を返す。
@@ -159,7 +165,7 @@ PC が受ける JSON は、必須の項目が無い物と、null を入れた物
 | `panic` | 非常停止の間 |
 | `blocked_app` | 入力を送らないアプリが前面にある(または前面が分からない) |
 | `unknown_button` | そのボタンは PC 側の設定に無い |
-| `not_found` | 開く対象、スクリプトのファイル、移る先のページ、音量の対象(アプリ・マイク)が無い、PC のクリップボードを読めない |
+| `not_found` | 開く対象、スクリプトのファイル、移る先のページ、音量の対象(アプリ・マイク)が無い、PC のクリップボードを読めない、再生中のアプリが位置を移すのを受けない(`MediaCommand` の `seek`) |
 | `not_approved` | スクリプトが未承認、または承認の後に中身が変わった |
 | `busy` | 別のスクリプトが実行中、打ち込みの枠(マルチアクション・文字を打つ・キーの動作・読み取りの打ち込み・押している間だけ押すキー。同時に 1 本)が埋まっている、同じトグルの前の押下の後始末の途中、またはスリープから戻った直後の 5 秒(眠っている間に届いた押下を捨てる) |
 | `timeout` | スクリプトを時間切れで打ち切った |
@@ -171,9 +177,10 @@ PC が受ける JSON は、必須の項目が無い物と、null を入れた物
 | `too_large` | 写真が 20 MiB を超える |
 | `hash_mismatch` | 写真の SHA-256 か長さが合わない、またはかたまりの順か大きさが崩れた |
 | `write_failed` | 写真を保存できない、またはクリップボードに書けない |
-| `unknown_key` | 表に無いキーの名前、知らない `MediaCommand` の `command` |
+| `unknown_key` | 表に無いキーの名前、知らない `MediaCommand` の `command`、`positionMs` の無い(か負の)`seek` |
 | `full` | 音量プリセットが 8 個あって、もう保存できない(`MixerPresetSave`) |
 | `empty` | 保存する音量プリセットの名前が空(`MixerPresetSave`) |
+| `long_press` | 長く押した時だけ動くボタンを短く押した(PC は何も実行していない) |
 
 ## 6. バイナリのメッセージ
 
@@ -220,9 +227,18 @@ PC が受ける JSON は、必須の項目が無い物と、null を入れた物
 [印: 8 バイト][PNG]
 ```
 
-- 印は `PanelLayout` の `art`(16 桁の 16 進)をバイトにした物。PNG は 96×96、1 枚 64 KiB まで(超えたら絵なし)。
-- PC は `PanelLayout` より先に送る。つないだ直後は並びにある絵を全部、その後は、そのセッションでまだ送っていない印だけ。
-- 端末は印 → 絵をセッションの間だけ覚える(64 枚まで)。`art` のあるボタンは記号の場所に絵を出し、絵が届いていなければ記号なしで出す。
+- 印は `PanelLayout` と `MixerState` の `art`(16 桁の 16 進)をバイトにした物。PNG は 1 枚 64 KiB まで(超えたら絵なし)、一辺 256 まで。アプリのアイコンは 96×96、選んだ画像は 192×192(64 KiB を超える時は 144×144、それも超える時は 96×96)。
+- PC は、印の載ったメッセージより先に送る。つないだ直後は並びにある絵を全部、その後は、そのセッションでまだ送っていない印だけ。
+- 端末は印 → 絵をセッションの間だけ覚える(128 枚まで)。`art` のあるボタンは記号の場所に絵を出し、絵が届いていなければ記号なしで出す。
+
+### MixerLevels(0x65)
+
+```
+[全体: u8][行の数: u8][行ごとの高さ: u8 × 行の数]
+```
+
+- 高さは音量を掛ける前のピーク(0 = 無音、255 = 振り切れ)。行の並びは、その接続で最後に送った `MixerState` の `rows` と同じ。
+- 端末は、行の数が手元の `rows` と違う物を捨てる。
 
 ## 7. 機能ごとの振る舞い
 
@@ -261,6 +277,9 @@ PC が受ける JSON は、必須の項目が無い物と、null を入れた物
 - 一度離した `pressId` の `down=true` が後から届いても押し直さない(押し直すのは新しい `pressId` だけ)。
 - hold のボタンに `ButtonPress` が来たら(古い端末、PC の画面の「試す」)、押して約 120 ms 後に離す 1 回の打鍵として扱う。
 - hold でないボタン(と設定に無いボタン)への `down=true` は `unknown_button` を返して何もしない。`down=false` には何も返さない。
+- `PanelLayout` の `long` が真のボタンは、長く押した時(端末の「長押しと判断する時間」を過ぎた時)に、離すのを待たずに `ButtonPress(long=true)` を 1 回送る。その後に離しても普段の `ButtonPress` は送らない。短く押した時は今までどおり、離した時に `ButtonPress`。`long` の無いボタンでは送らない(古い PC は `long` を書かないので、長い方は出ない)。
+- `ButtonPress(long=true)` は、PC の設定の「長く押した時の動作」を、その動作の種類の門番に通して実行する。長い方の無いボタン(並びが古い)には `unknown_button` を返して `PanelLayout` を送り直す。結果の返し方と「応答なし」は普段の押下と同じ。トグルと、押している間だけ押すキーは、長く押した時の動作にできない。トグルのボタンを長く押しても、トグルの側は変わらない。
+- PC の設定で「長く押した時だけ動かす」にしたボタン(押し間違いを防ぐ)も、`PanelLayout` の `long` が真になる。短く押した `ButtonPress` には、PC は何も実行せずに `long_press` を返す(`long` を送らない古い端末からは動かせない)。
 - PC のログは、最初の `down=true` の結果だけを `button hold ok` か `button hold <理由>` で 1 行、見張りで離した時は `button hold released (timeout)`。
 - 機能「パネル」がオンの間、PC は 1 秒ごとにボタンに出す値と状態を作り、前に送った物から変わったボタンだけを `ButtonLive` で送る(つないだ直後とパネルをオンに戻した直後は全部)。値を出すのをやめたボタンには `""` を、状態を出すのをやめたボタンには偽を 1 回送る。何も変わらなければ送らない。
 
@@ -283,6 +302,8 @@ PC が受ける JSON は、必須の項目が無い物と、null を入れた物
 #### アプリのアイコン付きボタン
 
 - PC の設定で記号が `exe` の「開く(app)」のボタンは、PC が exe のアイコンを 96×96 の PNG にして `ButtonArt` で送り、`PanelLayout` の `art` に印を入れる(`icon` は書かない)。取れなければ絵も記号も無し。`exe` は「開く(app)」のボタンにだけ付けられる。
+- PC の設定で記号が `img:<印>` のボタンは、PC が選んだ画像(PC のデータのフォルダの `icons\<印>.png`)を同じ道で送る。印は中身の SHA-256 の先頭 16 桁で、読むたびに突き合わせ、違えば送らない。ファイル名は送らない。
+- トグルの B の側の画像は、状態(`ButtonLive` の `states`)で点くボタンでは `onArt` に入る。端末は、点いている間 `onArt` → `onIcon` → `art` → `icon` の順に、ある物を出す。
 - 「開く(app)」の `focusIfRunning`(PC の設定だけ。端末へは送らない)が真なら、同じ exe の窓があれば起動せずにその窓を前へ出す。キーは送らない。前へ出せない時は、PC はタスクバーのボタンを光らせて成功を返す(2 重に起動しない方を取る)。
 
 #### 動作の種類ごとの決まり
@@ -302,10 +323,13 @@ PC が受ける JSON は、必須の項目が無い物と、null を入れた物
 
 ### 再生中の曲
 
-- PC は Windows の「今のメディアのセッション」を読むだけ。設定 `nowPlayingEnabled`(既定 真)と機能「パネル」がオンの間だけ、1 秒ごとに読んで、変わった時だけ `NowPlaying` を送る(つないだ直後は 1 回送る)。オフの間は読まず送らない。オフにした時は、曲を送っていれば空の `NowPlaying`(`title: ""`)を 1 回送る。
+- PC は Windows の「今のメディアのセッション」を読む。設定 `nowPlayingEnabled`(既定 真)と機能「パネル」がオンの間だけ、1 秒ごとに読んで、変わった時だけ `NowPlaying` を送る(つないだ直後は 1 回送る)。オフの間は読まず送らない。オフにした時は、曲を送っていれば空の `NowPlaying`(`title: ""`)を 1 回送る。
 - 位置だけの進みでは送らない(端末が `playing` の間、自分の時計で進める)。前に送った位置から時計で進めた見込みと 2 秒より大きくずれたら(シークなど)送り直す。
 - 絵が変わったら、先に `NowPlayingArt` を送る。絵が無い曲では `artId` を書かない。
-- 端末は、パネルのタブの上に帯(絵・題・歌手・進みの棒・前/再生と一時停止/次)を出す。`title` が空なら帯を出さない。帯のボタンは `MediaCommand` を送る。
+- 端末は、パネルの下の台に曲(絵・題・歌手・進みの棒・前/再生と一時停止/次)を出す。`title` が空なら「再生中の曲はありません」。曲を押すと、大きな絵と位置の棒の小窓が開く。鍵と棒は `MediaCommand` を送る。
+- `playPause` `next` `prev` は、メディアのキーを送る。ただし入力を送らないアプリが前面の時(前面が分からない時も)は、キーを送らずに、再生中のアプリへ Windows のメディアの口で直に頼む(ゲーム中でも曲を止められる)。アプリが受けなければ `blocked_app` で断る。
+- `seek` は、いつも再生中のアプリへ直に頼む。アプリが受けなければ `not_found` で断る。端末は移した位置を先に出し、PC は 2.5 秒後(断った時はすぐ)に、変わっていなくても `NowPlaying` を 1 回送り直す(アプリが別の所へ動いた時や、動かなかった時に、端末の位置を合わせる)。
+- `canSeek` は、アプリが位置の移動を受けると言っていて、曲の長さが分かる時だけ書く。無い時、端末は棒を動かせない。
 - ダッシュボードのタイル `media` は文字だけ: `text` に「題 — 歌手」、再生中は `ok`、止めている間は `unknown`、曲が無ければ `unavailable`。
 
 ### 端末で打つ
@@ -318,22 +342,29 @@ PC が受ける JSON は、必須の項目が無い物と、null を入れた物
 
 ### ミキサー
 
-- PC は既定の再生デバイスのセッションを exe の名前でまとめ、16 行まで `MixerState` で送る。音を出している物を先に、次に名前順。固定した物は音を出していなくても出す。
+- PC は既定の再生デバイスのセッションを exe の名前でまとめ、16 行まで `MixerState` で送る。固定した物、5 分以内に音を出した物、ほかの順で、中は名前順(音が止まるたびに行が入れ替わると、触る直前に別のアプリのフェーダーになるため、5 分は場所を変えない)。`active` は今音を出しているか。
 - PC は 500 ms(設定の `mixerPollMs`)ごとに状態を見て、前回送った物と違えば送る。
 - 端末は、フェーダーを動かしている間、50 ms に 1 回までに間引いて `MixerSet` を送る。
+- 行の `art` はアプリの絵(exe のアイコン)の印。PC は、その接続でまだ送っていない絵を、印の載った `MixerState` より先に `ButtonArt` で送る(パネルのボタンの絵と同じ覚え。同じ絵は 2 回送らない)。exe の場所は送らない。
+- `mic` は既定の録音デバイスの消音(無ければ書かない)。切り替えは `MixerSet` の `key: "mic"` と `muted`(`volume` は見ない)。
+- `outputs` は使える再生デバイス(5 秒ごとと、既定が替わった時に読み直す)、`output` は今の既定。端末が `MixerOutput` を送ると、PC は印を今の一覧と突き合わせて、合ったデバイスを 3 つの役割の既定にする。音量は動かさない。一覧に無ければ `not_found`、切り替えられなければ `write_failed`。人が Windows で切り替えたのと同じ扱い(`mixerAutoPreset` がオンなら、そのデバイスのプリセットが当たる)。
+- 端末は、ミキサーの画面を前に出している間だけ `MixerWatch(on: true)` を送り、離れたら `on: false` を送る。接続のたびに偽から始まる。真の間、PC は約 80 ms ごとに音の高さを読み、前に送った物と違う時だけ `MixerLevels` を送る。行の並びは、その接続で最後に送った `MixerState` の `rows` と同じ。高さは音量を掛ける前の値なので、端末は音量を掛けて(消音なら 0 で)描く。
 - 音量プリセットは PC の「ミキサー」の画面で、今の既定の再生デバイス・全体・全部の行(隠した行も)の音量とミュートを保存する(8 個まで、名前は 20 文字まで)。端末へは `MixerState` の `presets` で名前と切り替え先のデバイスの名前だけを送り、音量の中身は送らない。
 - 端末が `MixerPreset` を送ると、PC はデバイスを ID で探し(無ければ同じ名前が 1 つだけの時その名前で)、既定でなければ 3 つの役割(コンソール・マルチメディア・通信)の既定を切り替えてから、全体と保存したアプリの音量・ミュートを入れる。保存に無いアプリには触らない。デバイスが見つからなければ `not_found`、切り替えられなければ `write_failed`(どちらも何も変えない)。知らない `id` も `not_found`。
 - 切り替えの直後はアプリの音がまだ新しいデバイスへ移っていない事があるので、行の無かったアプリには 1.5 秒後と 4 秒後に当て直す(その間に既定が変わったらやめる)。
 - 最後に当てた(端末・PC の画面・パネルのボタンのどれでも)か、PC の画面で保存・上書きしたプリセットが「今のプリセット」になる。PC は `MixerState` の `currentPreset` にその `id` を書く(既定の再生デバイスがそのプリセットの物でない間と、プリセットが無い間は書かない)。端末はその名前をプリセットの鍵に出す。
 - 今のプリセットがある間、PC は全体とアプリの音量・ミュートの変化(端末のフェーダー・PC の音量ミキサーのどちらでも)をそのプリセットに書き戻す。書くのは、読み直した値が前の回と同じになってから(動かしている最中は書かない。`mixerPollMs` の 1〜2 回分の後)。今は行の無いアプリの保存は残し、保存に無かったアプリは足す。当て直しの途中と、既定の再生デバイスが別の物の間は書かない。書き戻しで PC が音量を入れる事は無い(後から起動したアプリは、現れた時の音量をそのまま保存する)。
-- プリセットを当てると(端末・PC の画面・パネルのボタン)、PC は当てる前の既定の再生デバイス・全体と全部の行の音量・ミュート・今のプリセットを覚え、60 秒の間 `MixerState` に `canUndo: true` を書く。端末が `MixerUndo` を送ると(PC の画面の「元に戻す」も同じ)、デバイスを切り替え直してその音量を入れ、今のプリセットも当てる前の物に戻す(戻した音量を、当てたプリセットへ書き戻さない)。戻せるのは 1 回だけで、次に当てると覚え直す。戻せる物が無い・60 秒を過ぎた・前のデバイスが無い時は `not_found`、切り替えられない時は `write_failed`。戻した後は、前に当てた分の当て直しをしない。
-- PC の設定 `mixerAutoPreset`(既定 偽。PC の「ミキサー」の画面のチェック)がオンの間、PC は 1 秒ごとに(端末がつながっていなくても)既定の再生デバイスを読み、替わったデバイスが 0.8 秒以上続いたら(次の読みで)、そのデバイスのプリセットを当てる(当てるのと同じ。`canUndo` も立つ)。当て直しの途中に替わった時は、終わった後の読みで当てる。同じデバイスのプリセットが何個かあれば、この起動の間にそのデバイスで最後に今のプリセットだった物、無ければ一覧の最初の物。デバイスの ID で合う物が無ければ名前で探す。PC が起動して最初の読み・プリセットを当てた・戻した時の切り替え・今のプリセットのデバイスへ戻っただけ・非常停止の間・機能「ミキサー」がオフ・当て直しの途中では当てない。端末へ送る物は増えない。
+- プリセットを当てると(端末・PC の画面・パネルのボタン)、PC は当てる前の既定の再生デバイス・全体と全部の行の音量・ミュート・今のプリセットを覚え、60 秒の間 `MixerState` に `canUndo: true` を書く。端末が `MixerUndo` を送ると(PC の画面の「元に戻す」も同じ)、デバイスを切り替え直してその音量を入れ、今のプリセットも当てる前の物に戻す(戻した音量を、当てたプリセットへ書き戻さない)。通信の既定だけ別のデバイスにしていた時は、役割ごとに戻す。戻せるのは 1 回だけで、次に当てると覚え直す。戻せる物が無い・60 秒を過ぎた・前のデバイスが無い時は `not_found`、切り替えられない時は `write_failed`。戻した後は、前に当てた分の当て直しをしない。
+- PC の設定 `mixerAutoPreset`(既定 偽。PC の「ミキサー」の画面のチェック)がオンの間、PC は 1 秒ごとに(端末がつながっていなくても)既定の再生デバイスを読み、替わったデバイスが 0.8 秒以上続いたら(次の読みで)、そのデバイスのプリセットを当てる(当てるのと同じ。`canUndo` も立つ)。当て直しの途中に替わった時は、終わった後の読みで当てる。同じデバイスのプリセットが何個かあれば、この起動の間にそのデバイスで最後に今のプリセットだった物、無ければ一覧の最初の物。デバイスの ID で合う物が無ければ名前で探す(元のデバイスがまだ使える時は、同じ名前の別の機器なので当てない)。PC が起動して最初の読み・プリセットを当てた・戻した時の切り替え・今のプリセットのデバイスへ戻っただけ・非常停止の間・機能「ミキサー」がオフ・当て直しの途中では当てない。端末へ送る物は増えない。
 - `MixerPresetSave` は PC の画面の「今の音量を保存」と同じ: 今の既定の再生デバイスと全部の行の音量・ミュートを、端末が付けた名前で足し、今のプリセットにする。名前は制御文字と前後の空白を除いて 20 文字で切る。空なら `empty`、8 個ある時は `full`、既定の再生デバイスが無い時は `not_found`。PC は保存できる間(保存の口があって既定の再生デバイスがある間)`MixerState` に `canSave: true` を書き、端末はその間だけ「保存」の鍵を出す。名前は PC のログにも端末のログにも書かない。
 
 ### ダッシュボード
 
 - PC は、つないだ直後と並びが変わったときに `DashLayout`、1 秒ごとに全部のタイルの値を `DashData` で送る。`clock` のタイルは端末が自分の時計で出す。
 - 監視の状態が変わったときと、緊急地震速報(警報)を受けたときに `DashAlert` を送る。
+- `DashData` の `text`(値に添える文と、出せない理由)は、PC の表示の言葉(日本語か英語)で載せる。地震情報の行と緊急地震速報(警報)の帯は、いつも日本語(地名が日本語で届く。端末は行の形を読み分けて並べる)。
+- タイルは升目に置く。`size` が無ければ、`quakeList` と `media` は `wide`、ほかは `small`。`quakeBanner` は升目に置かず、帯で出す。列の数の決め方と置き方(空いている所へ順に置き、余った空きは左の物を右へ、上の物を下へ伸ばす)は `docs/test-vectors/dash-packing.json` の例のとおりで、PC の画面の下見も同じ決め方をする。
+- 外部タイル(自作のツールが PC のフォルダに置いたファイルから作るタイル)は `kind` が `ext`、ID は `ext:<ファイルの名前>:<タイルの id>`。`value` と `text` は両方載ることがあり、その時は `value` と `unit` を大きく、`text` を小さく出す。ファイルが無い・古い・形が合わない間も並びに残し、`unavailable` と理由の文を載せる。状態が `bad` に変わっても `DashAlert` は送らない。ファイルの形は [ext-tiles.md](ext-tiles.md)。
 
 ### 読み取り
 
@@ -362,6 +393,12 @@ PC が受ける JSON は、必須の項目が無い物と、null を入れた物
 | ミキサーの `key` | 行は exe 名の小文字。全体の音量は `master`、システム音の行は `system` |
 | `MixerState` の `device`・`presets`・`currentPreset` | 2026-12-05 に足した。どれも無ければ書かない(古い端末は読み飛ばす)。`device` は今の既定の再生デバイスの名前、`currentPreset` は今のプリセットの `id` |
 | `MixerState` の `canUndo`・`canSave` と、`MixerUndo`(0x63)・`MixerPresetSave`(0x64) | 2026-12-07 に足した。`canUndo`・`canSave` は真の時だけ書く。古い PC は書かないので、端末は「元に戻す」「保存」の鍵を出さない(古い PC は知らない番号を読み飛ばす) |
+| `MixerState` の `outputs`・`output`・`mic`、行の `art` と、`MixerLevels`(0x65)・`MixerOutput`(0x66)・`MixerWatch`(0x67) | 2026-12-22 に足した。無ければ書かない。古い PC は書かないので、端末は出力先の欄とマイクの列を出さず、音の高さを描かない |
+| `outputs` の `id` | デバイスの ID は端末へ送らず、PC が ID の SHA-256 の先頭 12 桁を印として付ける。端末から来た印は、その時につながっている出力先の中から引き直し、無ければ `not_found` |
+| ミキサーの行の並び | ピン留め → 今か 5 分以内に音を出したアプリ → 名前の順。曲の切れ目で行が入れ替わらない |
+| 音の高さ | 画面のためだけの値なので、壊れていても接続を切らずに捨てる。端末が `MixerWatch` で見ていると伝えた間だけ、変わった時に 80 ms ごとまで送る |
+| `DashLayout` のタイルの `size` と升目 | 2026-12-22 に足した。`small`・`wide`・`large`、無ければ種類で決める。置き方は PC の下見と端末で同じ(`dash-packing.json`) |
+| タイル `ext`(外部タイル) | 2026-12-22 に足した。端末は `ext` を知らなくても、値・単位・文・状態をほかの種類と同じ形で出せる。題は、PC で付けていなければファイルの題。ファイルの場所や中身のほかの項目は端末へ送らない |
 | 理由 `full`・`empty` | 2026-12-07 に足した(`MixerPresetSave` だけが使う) |
 | 既定の再生デバイスの切り替え | Windows に公開の API が無いので、非公開の `IPolicyConfig`(Windows 7 からある)を使う。無くなったら `write_failed` |
 | `HelloAck` の `touchEnabled` | TabSpan と同じ形のまま残し、いつも `false` |
@@ -380,6 +417,7 @@ PC が受ける JSON は、必須の項目が無い物と、null を入れた物
 | 再生中の曲を止めた時 | 機能「パネル」をオフにした時も、`nowPlayingEnabled` をオフにした時と同じく、曲を送っていれば空の `NowPlaying` を 1 回送る |
 | `artId` | オフにしてオンに戻しても 1 に戻さず続ける(同じセッションの間) |
 | タイル `media` の状態 | 止めている間は `unknown`(止まっていることを表す専用の状態が無い)。曲が無い時は `unavailable` と「再生していません」、`nowPlayingEnabled` が偽なら「無効」 |
+| 再生中のアプリへ直に頼む | 2026-12-22 に足した(`seek` と、入力を送らないアプリが前面の時)。アプリの返事は 2 秒まで待つ。返事を待つ間も、ほかのメッセージを受け続ける。古い端末は `canSeek` を読まず `seek` を送らない。古い PC は `seek` を `unknown_key` で断るが、`canSeek` を書かないので端末は送らない |
 | `ButtonArt` の送り直し | 設定を変えた時に並びを作り直して比べる(exe のアイコンの中身が変わっても、設定を変えるまでは送り直さない) |
 
 ## 9. テストベクタ
@@ -388,7 +426,9 @@ PC が受ける JSON は、必須の項目が無い物と、null を入れた物
 
 | ファイル | 中身 |
 |---|---|
-| `frames.json` | メッセージごとの payload と、枠に入れた後のバイト列(16 進)。`Hello` から `PadInput` まで(目玉の 4 機能の `NowPlaying` `NowPlayingArt` `MediaCommand` `ButtonArt` `TextSend` `TextResult` `ClipboardGet` `ClipboardText` と、`Features` `PanelLayout` `ButtonLive` の新しい項目の例も)、知らない type も含む |
+| `frames.json` | メッセージごとの payload と、枠に入れた後のバイト列(16 進)。`Hello` から `PadInput` まで(目玉の 4 機能の `NowPlaying` `NowPlayingArt` `MediaCommand` `ButtonArt` `TextSend` `TextResult` `ClipboardGet` `ClipboardText` と、`Features` `PanelLayout` `ButtonLive` の新しい項目、位置を移せる曲と `seek` の例も)、知らない type も含む |
 | `pairing.json` | 証明書の DER・`deviceId`・2 つのノンスから出す 6 桁 |
 | `gate.json` | 入力の門番の判定の表。操作の種類 19(ボタンの動作 11 種・音量・打つ・クリップボード・写真・パッド・端末で打つ文の 3 種)× 状態 4(通常・非常停止・入力を送らないアプリが前面・前面が不明) |
 | `monitors.json` | 監視の状態の移り変わり(不明・正常・異常)と、知らせとタイルの文 |
+| `dash-packing.json` | ダッシュボードの升目の置き方(`place`: 列の数とタイルから、置き場所と行の数)と、列の数の決め方(`choose`: 画面の大きさとタイルから) |
+| `ext-tiles.json` | 外部タイルのファイルの検査(通る例と、通らない理由)。読むのは PC の単体テストだけ |

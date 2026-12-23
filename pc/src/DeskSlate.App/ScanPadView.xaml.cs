@@ -92,7 +92,7 @@ public partial class ScanPadView : UserControl
             return;
         }
 
-        _ = host.ApplySettingsAsync(change(host.Settings));
+        _ = host.ApplySettingsAsync(change);
         Refresh();
     }
 

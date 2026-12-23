@@ -145,7 +145,7 @@ public sealed class PhotoReceiver : IDisposable
             }
 
             var name = Path.GetFileName(saved)!;
-            if (_settings().PhotoToClipboard && !_clipboard.SetImage(File.ReadAllBytes(saved!)))
+            if (_settings().PhotoToClipboard && !ToClipboard(saved!))
             {
                 _log("photo クリップボードに入れられなかった(保存はできた)");
             }
@@ -156,6 +156,19 @@ public sealed class PhotoReceiver : IDisposable
 
         _saved?.Invoke(result.FileName!);
         return result;
+    }
+
+    // 保存した直後は、ウイルス対策などが開いていて読めないことがある。保存はできているので、失敗にも切断にもしない
+    private bool ToClipboard(string saved)
+    {
+        try
+        {
+            return _clipboard.SetImage(File.ReadAllBytes(saved));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     /// <summary>接続が切れた: 途中の .part を閉じて消す。</summary>

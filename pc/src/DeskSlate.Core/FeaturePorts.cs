@@ -6,7 +6,8 @@ namespace DeskSlate.Core;
 /// <param name="Exe">exe 名(小文字)。取れないときは null。</param>
 /// <param name="IsSystem">システムの音のセッション(pid 0)。</param>
 /// <param name="Active">いま音を出している(セッションの状態が Active)。</param>
-public sealed record AudioSessionInfo(string Id, string? Exe, bool IsSystem, float Volume, bool Muted, bool Active);
+/// <param name="ExePath">exe の場所(行の絵を引くためだけに使う。端末へ送らず、ログにも書かない)。取れなければ null。</param>
+public sealed record AudioSessionInfo(string Id, string? Exe, bool IsSystem, float Volume, bool Muted, bool Active, string? ExePath = null);
 
 /// <param name="HasDevice">既定の再生デバイスがあるか。偽なら残りは既定値(§10「音のデバイスが 1 つも無い」)。</param>
 /// <param name="DeviceId">既定のデバイスの ID(変わったら作り直したと分かる)。</param>
@@ -19,6 +20,16 @@ public sealed record AudioSnapshot(bool HasDevice, string DeviceId, float Master
 
 /// <summary>使える(刺さっている)再生デバイス 1 つ。</summary>
 public sealed record AudioOutput(string Id, string Name);
+
+/// <summary>3 つの役割(コンソール・マルチメディア・通信)の既定の再生デバイスの ID。通信だけ別の人がいる。</summary>
+public sealed record AudioRoles(string Console, string Multimedia, string Communications);
+
+/// <summary>音の高さ(音量を掛ける前のピーク、0.0〜1.0)を続けて読む口。既定の再生デバイスと、開いた時にあったセッションを持ち続ける。</summary>
+public interface IAudioMeter : IDisposable
+{
+    /// <summary>セッションの Id → 高さ("" は全体)。読めないセッションは入れない。デバイスごと読めなくなったら null(閉じて開き直す)。</summary>
+    IReadOnlyDictionary<string, float>? Read();
+}
 
 /// <summary>既定の再生デバイスの音量の口(D-13: NAudio の Core Audio)。呼ぶたびに既定のデバイスを引き直す。</summary>
 public interface IAudioDevice
@@ -35,6 +46,15 @@ public interface IAudioDevice
 
     /// <summary>既定の再生デバイスを切り替える(全部の役割)。失敗したら偽。</summary>
     bool SetDefault(string deviceId) => false;
+
+    /// <summary>今の役割ごとの既定(2026-12-22、「元に戻す」で通信の既定も戻すため)。読めなければ null。</summary>
+    AudioRoles? Roles() => null;
+
+    /// <summary>役割ごとの既定を戻す。マルチメディアを戻せたら真(ほかの 2 つは戻せる分だけ)。</summary>
+    bool SetRoles(AudioRoles roles) => false;
+
+    /// <summary>音の高さを読む口を開く(2026-12-22)。開けなければ null。使い終えたら Dispose。</summary>
+    IAudioMeter? OpenMeter() => null;
 }
 
 /// <summary>クリップボードに書く口(FR-24・FR-25)。失敗したら偽。</summary>
@@ -49,13 +69,16 @@ public interface IClipboard
     string? GetText() => null;
 }
 
-/// <summary>再生中の曲。Art は PC 側で縮めた JPEG(長辺 256 以下・64 KiB 以下。無ければ null)。題と歌手は 200 文字まで。</summary>
-public sealed record NowPlayingInfo(string Title, string Artist, bool Playing, long? PositionMs = null, long? DurationMs = null, byte[]? Art = null);
+/// <summary>再生中の曲。Art は PC 側で縮めた JPEG(長辺 256 以下・64 KiB 以下。無ければ null)。題と歌手は 200 文字まで。CanSeek は、位置を移すのをアプリが受けるか。</summary>
+public sealed record NowPlayingInfo(string Title, string Artist, bool Playing, long? PositionMs = null, long? DurationMs = null, byte[]? Art = null, bool CanSeek = false);
 
-/// <summary>再生の情報を読む口(Platform は Windows.Media.Control)。読むだけ。再生の情報が無ければ null。呼ぶのは 1 秒ごと(中で覚えてよい)。</summary>
+/// <summary>再生の情報の口(Platform は Windows.Media.Control)。Current は再生の情報が無ければ null。呼ぶのは 1 秒ごと(中で覚えてよい)。</summary>
 public interface INowPlaying
 {
     NowPlayingInfo? Current { get; }
+
+    /// <summary>再生中のアプリへ直に頼む(2026-12-22。キーは送らない)。playPause・next・prev と、seek(positionMs へ移る)。曲が無い・アプリが受けないなら偽。</summary>
+    Task<bool> ControlAsync(string command, long positionMs) => Task.FromResult(false);
 }
 
 /// <summary>exe のアイコンを PNG(96×96)で返す口(Platform)。取れなければ null。同じ場所は中で覚えてよい。</summary>
@@ -72,8 +95,9 @@ public interface IWindowFocus
 
 /// <summary>
 /// DeskHub.Attach で渡す Phase 3〜5 の部品。どれも null 可。Mic はボタンに出す値(mute:mic)だけに使う(PanelRunner.Extras.Mic と同じ物を渡す)。
-/// Hold は押している間だけ押すキー(無ければ ButtonHold は disabled)。
+/// Hold は押している間だけ押すキー(無ければ ButtonHold は disabled)。Pictures は自分の画像(印 → PNG。PictureStore.Read)。
 /// </summary>
 public sealed record DeskServices(MixerService? Mixer = null, PadTranslator? Pad = null, ScanService? Scan = null, PhotoReceiver? Photo = null, DashboardService? Dashboard = null,
     IMicrophone? Mic = null, HoldKeys? Hold = null,
-    INowPlaying? NowPlaying = null, IIconSource? Icons = null, IClipboard? Clipboard = null, Func<IReadOnlyList<string>>? RunningExes = null);
+    INowPlaying? NowPlaying = null, IIconSource? Icons = null, IClipboard? Clipboard = null, Func<IReadOnlyList<string>>? RunningExes = null,
+    Func<string, byte[]?>? Pictures = null);

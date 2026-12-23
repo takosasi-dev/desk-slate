@@ -1,13 +1,18 @@
 // 音量ミキサー卓(仕様書 FR-13〜FR-15・D-13・§10・AC-16)。セッションを exe 名でまとめた行にし、端末の MixerSet をその exe の全部のセッションに入れる。
 // mixerPollMs ごとに読み直し、前回送った物と違えば MixerState を送る(送るのは DeskHub のセッションの中から)。
 // 行の音量は最初のセッションの値、ミュートは全部がミュートのときだけ真、active はどれかが active(契約の決め)。
+// 2026-12-22 に、出力先の選び・マイクの消音・アプリの絵・音の高さを足した。
+using System.Collections.Concurrent;
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace DeskSlate.Core;
 
 /// <summary>P4 の画面に出す 1 行(端末へ送る前の、隠す・16 行の絞りをかける前の物)。</summary>
 /// <param name="Key">exe 名の小文字。システム音は "system"。</param>
-public sealed record MixerAppRow(string Key, string Name, int Volume, bool Muted, bool Active, bool Pinned, bool Hidden);
+/// <param name="Art">アプリの絵の印(中身は ArtPng)。取れなければ null。</param>
+public sealed record MixerAppRow(string Key, string Name, int Volume, bool Muted, bool Active, bool Pinned, bool Hidden, string? Art = null);
 
 public sealed class MixerService : IAudioSessions
 {
@@ -17,13 +22,19 @@ public sealed class MixerService : IAudioSessions
     public const string SystemKey = "system";
     public const string MasterKey = "master";
 
+    /// <summary>MixerSet の key の 1 つ(2026-12-22): 既定の録音デバイスの消音。音量は持たない。</summary>
+    public const string MicKey = "mic";
+
     private readonly IAudioDevice _device;
     private readonly Func<Settings> _settings;
     private readonly Action<string> _log;
     private readonly Lock _lock = new();
-    private AudioSnapshot _snapshot = AudioSnapshot.None;
-    private IReadOnlyList<MixerAppRow> _all;
-    private MixerStateMsg _current;
+
+    // 書き替えるのは _lock の中だけ。読むだけの側(Current・AllRows・DeviceId・HasDevice・ReadPeaks)は _lock を取らない: 出力先の切り替えの間は、
+    // _lock を持ったまま音の口を待つので、取ると PC の画面が止まる。どれも作った後は変えない物なので、参照を取るだけでよい
+    private volatile AudioSnapshot _snapshot = AudioSnapshot.None;
+    private volatile IReadOnlyList<MixerAppRow> _all;
+    private volatile MixerStateMsg _current;
     private byte[] _currentJson;
 
     /// <summary>プリセットを当てた後、まだ行の無かったアプリに当て直すまでの待ち(既定の切り替えの後、アプリの音が新しいデバイスへ移るのに少しかかる)。</summary>
@@ -42,7 +53,8 @@ public sealed class MixerService : IAudioSessions
             Remember(current.Id, current.DeviceId); // 前の起動で使っていた物を続ける
         }
 
-        _current = Build(_snapshot, s, null, out _all);
+        _current = Build(_snapshot, s, null, out var all);
+        _all = all;
         _currentJson = MessageJson.Serialize(_current);
     }
 
@@ -68,8 +80,9 @@ public sealed class MixerService : IAudioSessions
 
     public IClock Clock { get; init; } = SystemClock.Instance;
 
-    /// <summary>当てる前の状態。Levels は当てる前のデバイスと全部の行の音量(プリセットの形)。</summary>
-    private sealed record UndoPoint(MixerPreset Levels, string? PresetId, string PresetDevice, long AtUs);
+    /// <summary>当てる前の状態。Levels は当てる前のデバイスと全部の行の音量(プリセットの形)、Target は切り替えた先のデバイスの当てる前の音量(切り替えなかった時は null)。</summary>
+    /// <remarks>Roles は当てる前の役割ごとの既定(切り替えなかった時・読めない時は null)。通信だけ別のデバイスにしている人の分も戻す。</remarks>
+    private sealed record UndoPoint(MixerPreset Levels, MixerPreset? Target, string? PresetId, string PresetDevice, long AtUs, AudioRoles? Roles);
 
     private UndoPoint? _undo;
 
@@ -220,7 +233,9 @@ public sealed class MixerService : IAudioSessions
         var mine = s.MixerPresets.Where(p => p.DeviceId == now).ToList();
         if (mine.Count == 0 && _snapshot.DeviceName.Length > 0)
         {
-            mine = [.. s.MixerPresets.Where(p => p.DeviceName == _snapshot.DeviceName)]; // Bluetooth を組み直して ID が変わった
+            // Bluetooth を組み直して ID が変わった。元のデバイスがまだ使えるなら同じ名前の別の機器なので、当てない(当てると元の方へ引き戻してしまう)
+            var here = _device.Outputs().Select(o => o.Id).ToHashSet(StringComparer.Ordinal);
+            mine = [.. s.MixerPresets.Where(p => p.DeviceName == _snapshot.DeviceName && !here.Contains(p.DeviceId))];
         }
 
         return _lastByDevice.TryGetValue(now, out var last) && mine.FirstOrDefault(p => p.Id == last) is { } l ? l : mine.FirstOrDefault();
@@ -306,56 +321,179 @@ public sealed class MixerService : IAudioSessions
     private static bool SameLevels(MixerPreset a, MixerPreset b) =>
         (a.DeviceId, a.DeviceName, a.MasterVolume, a.MasterMuted) == (b.DeviceId, b.DeviceName, b.MasterVolume, b.MasterMuted) && a.Apps.SequenceEqual(b.Apps);
 
-    /// <summary>最後に読んだ状態から作った、端末へ送る形(隠した物を除き、固定 → 音を出している → 名前順で 16 行まで)。</summary>
-    public MixerStateMsg Current
-    {
-        get
-        {
-            lock (_lock)
-            {
-                return _current;
-            }
-        }
-    }
+    /// <summary>最後に読んだ状態から作った、端末へ送る形(隠した物を除き、固定 → 5 分以内に音を出した → 名前順で 16 行まで)。</summary>
+    public MixerStateMsg Current => _current;
 
     /// <summary>P4 の画面用: 隠した物も含む全部の行(端末と同じ並び)。</summary>
-    public IReadOnlyList<MixerAppRow> AllRows
-    {
-        get
-        {
-            lock (_lock)
-            {
-                return _all;
-            }
-        }
-    }
+    public IReadOnlyList<MixerAppRow> AllRows => _all;
 
     /// <summary>最後に読んだ既定の再生デバイスの ID(無ければ null。PC の画面のプリセットの選びの初期値に使う)。</summary>
-    public string? DeviceId
-    {
-        get
-        {
-            lock (_lock)
-            {
-                return _snapshot.HasDevice ? _snapshot.DeviceId : null;
-            }
-        }
-    }
+    public string? DeviceId => _snapshot is { HasDevice: true } s ? s.DeviceId : null;
 
     /// <summary>既定の再生デバイスがあるか(無ければ端末に「再生デバイスがありません」)。</summary>
-    public bool HasDevice
-    {
-        get
-        {
-            lock (_lock)
-            {
-                return _snapshot.HasDevice;
-            }
-        }
-    }
+    public bool HasDevice => _snapshot.HasDevice;
 
     /// <summary>読み直した結果、Current が前回と変わった(UI 以外のスレッドからも来る)。</summary>
     public event Action? Changed;
+
+    // ----- 出力先とマイク(2026-12-22) -----
+
+    /// <summary>既定の録音デバイス(App は PanelExtras・DeskServices と同じ物)。無ければ端末に出さない。</summary>
+    public IMicrophone? Mic { get; init; }
+
+    /// <summary>使える再生デバイスの一覧を読み直す間隔(抜き差しはそう起きないので、毎回は読まない)。既定が替わった時はすぐ読み直す。</summary>
+    public static readonly TimeSpan OutputsEvery = TimeSpan.FromSeconds(5);
+
+    private IReadOnlyList<AudioOutput> _outputs = [];
+    private string? _outputsFor;
+    private long _outputsAtUs;
+
+    /// <summary>端末と画面に見せる再生デバイスの印: 本当の ID の SHA-256 の先頭 12 桁。</summary>
+    public static string OutputMark(string deviceId) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(deviceId)))[..12];
+
+    /// <summary>_lock の中で、_snapshot を読んだ後に呼ぶ。</summary>
+    private void ReadOutputs()
+    {
+        var now = Clock.NowUs;
+        if (_outputsFor != _snapshot.DeviceId || now - _outputsAtUs >= (long)OutputsEvery.TotalMicroseconds)
+        {
+            _outputs = _device.Outputs();
+            _outputsFor = _snapshot.DeviceId;
+            _outputsAtUs = now;
+        }
+    }
+
+    /// <summary>
+    /// 既定の再生デバイスを選ぶ(MixerOutput 0x66 と PC の画面)。印を今の一覧と突き合わせ、OS へは一覧の側の ID を渡す(INV-4)。
+    /// 音量は動かさない(人が Windows で替えたのと同じ扱い: 設定 mixerAutoPreset がオンなら、そのデバイスのプリセットが当たる)。
+    /// 成功なら null、一覧に無ければ not_found、切り替えられなければ write_failed。
+    /// </summary>
+    public string? SetOutput(string mark)
+    {
+        AudioOutput? target;
+        bool ok;
+        lock (_lock)
+        {
+            target = _device.Outputs().FirstOrDefault(o => OutputMark(o.Id) == mark);
+            ok = target is not null && _device.SetDefault(target.Id);
+            _outputsFor = null; // 抜いた直後だった時も、一覧を今の物にする
+        }
+
+        _log($"出力先: {(ok ? "切り替えた" : target is null ? "見つからない" : "切り替えられなかった")}"); // 名前は書かない
+        Refresh();
+        return ok ? null : target is null ? Reasons.NotFound : Reasons.WriteFailed;
+    }
+
+    // ----- アプリの絵(2026-12-22) -----
+    // exe の場所からアイコンを引くのは重い(1 個で数十 ms)ので、初めて見た場所だけ、_lock の外の Background で読む。読めたら Refresh をもう 1 回。
+    // ponytail: 起動の間に見た exe の数だけ覚える(1 個 64 KiB まで。IIconSource も場所ごとに覚える)
+
+    /// <summary>exe のアイコンの口(DeskServices と同じ物)。無ければ絵を付けない。</summary>
+    public IIconSource? Icons { get; init; }
+
+    private readonly Dictionary<string, string?> _artOf = new(StringComparer.OrdinalIgnoreCase); // 場所 → 印(取れなかった物は null)
+    private readonly ConcurrentDictionary<string, byte[]> _artPng = new(StringComparer.Ordinal);
+
+    /// <summary>行の Art の印の中身(PNG)。知らない印は null。</summary>
+    public byte[]? ArtPng(string mark) => _artPng.GetValueOrDefault(mark);
+
+    /// <summary>まだ引いていない場所(引いた事にして返す)。_lock の中で呼ぶ。</summary>
+    private List<string> NewArts()
+    {
+        var paths = Icons is null ? [] : _snapshot.Sessions.Select(x => x.ExePath).OfType<string>().Where(p => !_artOf.ContainsKey(p)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        paths.ForEach(p => _artOf[p] = null);
+        return paths;
+    }
+
+    private void LoadArts(List<string> paths)
+    {
+        var got = false;
+        foreach (var path in paths)
+        {
+            if (Icons!.PngFor(path) is not { Length: > 0 and <= DeskHub.MaxButtonArtBytes } png)
+            {
+                continue;
+            }
+
+            var mark = PictureStore.MarkOf(png);
+            lock (_lock)
+            {
+                _artPng[mark] = png;
+                _artOf[path] = mark;
+            }
+
+            got = true;
+        }
+
+        if (got)
+        {
+            Refresh();
+        }
+    }
+
+    // ----- 音の高さ(2026-12-22) -----
+    private readonly Lock _meterLock = new();
+    private IAudioMeter? _meter;
+    private AudioSnapshot? _meterFor;
+
+    /// <summary>
+    /// 行の Key(全体は MasterKey)ごとの、音量を掛ける前のピーク(0.0〜1.0。同じ exe の中では一番高い物)。読めなければ null。
+    /// 口は初めて呼ばれた時に開いて持ち続け、デバイスかセッションが入れ替わったら開き直す。読むのをやめる時は CloseMeter。
+    /// COM を何度も呼ぶので、UI のスレッドから呼ばない。
+    /// </summary>
+    public IReadOnlyDictionary<string, float>? ReadPeaks()
+    {
+        var snap = _snapshot;
+        lock (_meterLock)
+        {
+            if (!ReferenceEquals(snap, _meterFor)) // 読み直しが来た時だけ見る(失敗した口も、ここでだけ開き直す)
+            {
+                if (_meter is null || snap.DeviceId != _meterFor?.DeviceId || !snap.Sessions.Select(x => x.Id).SequenceEqual(_meterFor.Sessions.Select(x => x.Id)))
+                {
+                    _meter?.Dispose();
+                    _meter = snap.HasDevice ? _device.OpenMeter() : null;
+                }
+
+                _meterFor = snap;
+            }
+
+            if (_meter?.Read() is not { } raw)
+            {
+                _meter?.Dispose();
+                _meter = null;
+                return null;
+            }
+
+            var peaks = new Dictionary<string, float>(StringComparer.Ordinal) { [MasterKey] = raw.GetValueOrDefault("") };
+            foreach (var x in snap.Sessions)
+            {
+                if (KeyOf(x) is { } key)
+                {
+                    peaks[key] = Math.Max(peaks.GetValueOrDefault(key), raw.GetValueOrDefault(x.Id));
+                }
+            }
+
+            return peaks;
+        }
+    }
+
+    /// <summary>音の高さの口を閉じる(何度呼んでもよい。次に ReadPeaks を呼べばまた開く)。</summary>
+    public void CloseMeter()
+    {
+        lock (_meterLock)
+        {
+            _meter?.Dispose();
+            _meter = null;
+            _meterFor = null;
+        }
+    }
+
+    /// <summary>MixerLevels(0x65)の中身: [全体][行の数][行ごと]、高さはどれも 0〜255。読めない間(null)は全部 0。</summary>
+    public static byte[] EncodeLevels(IReadOnlyList<MixerRow> rows, IReadOnlyDictionary<string, float>? peaks)
+    {
+        byte Of(string key) => (byte)Math.Round(Math.Clamp(peaks?.GetValueOrDefault(key) ?? 0f, 0f, 1f) * 255, MidpointRounding.AwayFromZero);
+        return [Of(MasterKey), (byte)rows.Count, .. rows.Select(r => Of(r.Key))];
+    }
 
     /// <summary>今の状態を読み直す。Current が変わったら真(DeskHub が MixerState を送る)。</summary>
     public bool Refresh()
@@ -363,18 +501,26 @@ public sealed class MixerService : IAudioSessions
         bool changed;
         Func<Settings, Settings>? save;
         MixerPreset? auto;
+        List<string> arts;
+        var mic = Mic?.Muted;
         lock (_lock)
         {
             _snapshot = _device.Read();
             var s = _settings();
             auto = AutoTarget(s);
-            var next = Build(_snapshot, s, ShownPreset(_snapshot, s), out _all) with
+            ReadOutputs();
+            arts = NewArts();
+            var next = Build(_snapshot, s, ShownPreset(_snapshot, s), out var all) with
             {
                 CanUndo = CanUndo ? true : null,
                 CanSave = Save is not null && _snapshot.HasDevice ? true : null,
+                Outputs = _outputs.Count == 0 ? null : _outputs.Select(o => new MixerOutputInfo(OutputMark(o.Id), o.Name)).ToList(),
+                Output = _snapshot.HasDevice && _outputs.Any(o => o.Id == _snapshot.DeviceId) ? OutputMark(_snapshot.DeviceId) : null,
+                Mic = mic is { } off ? new MixerMic(off) : null,
             };
             var json = MessageJson.Serialize(next);
             changed = !json.AsSpan().SequenceEqual(_currentJson); // record の == は一覧の中身を比べないので、送る形の JSON で比べる
+            _all = all;
             _current = next;
             _currentJson = json;
             save = Track(_snapshot, s);
@@ -406,6 +552,11 @@ public sealed class MixerService : IAudioSessions
             OnChanged();
         }
 
+        if (arts.Count > 0)
+        {
+            Background(() => LoadArts(arts));
+        }
+
         return changed;
     }
 
@@ -415,6 +566,16 @@ public sealed class MixerService : IAudioSessions
         if (set.Volume is null && set.Muted is null)
         {
             return; // 契約: 両方が無い物は捨てる
+        }
+
+        if (set.Key == MicKey)
+        {
+            if (set.Muted is { } off && Mic?.SetMuted(off) != true)
+            {
+                _log("マイク: 消音を切り替えられなかった");
+            }
+
+            return;
         }
 
         float? volume = set.Volume is { } v ? Math.Clamp(v, 0, 100) / 100f : null;
@@ -505,10 +666,23 @@ public sealed class MixerService : IAudioSessions
 
             var before = _device.Read();
             var snap = before;
-            if (snap.DeviceId != target.Id)
+            var roles = undoing is null && before.DeviceId != target.Id ? _device.Roles() : null; // 当てる前の役割ごとの既定
+            if (snap.DeviceId != target.Id || undoing?.Roles is not null)
             {
-                if (!_device.SetDefault(target.Id) || (snap = _device.Read()).DeviceId != target.Id)
+                var leaving = undoing?.Target is { } t && t.DeviceId == before.DeviceId ? t : null;
+                if (leaving is not null)
                 {
+                    SetLevels(before, leaving); // 切り替えた先の音量も、当てる前に戻してから離れる(入れられるのは既定の間だけ)
+                }
+
+                var switched = (undoing?.Roles is { } back && _device.SetRoles(back)) || _device.SetDefault(target.Id);
+                if (!switched || (snap = _device.Read()).DeviceId != target.Id)
+                {
+                    if (leaving is not null)
+                    {
+                        SetLevels(before, LevelsOf(before));
+                    }
+
                     _log("プリセット: 既定の再生デバイスを切り替えられなかった");
                     return Reasons.WriteFailed;
                 }
@@ -518,7 +692,9 @@ public sealed class MixerService : IAudioSessions
             // 戻す時は当てる前の今のプリセットへ戻す。戻した音量が、当てたばかりのプリセットへ書き戻されない)
             if (undoing is null)
             {
-                _undo = before.HasDevice ? new UndoPoint(LevelsOf(before), _presetId, _presetDevice, Clock.NowUs) : null;
+                _undo = before.HasDevice
+                    ? new UndoPoint(LevelsOf(before), snap.DeviceId == before.DeviceId ? null : LevelsOf(snap), _presetId, _presetDevice, Clock.NowUs, roles)
+                    : null;
                 Remember(preset.Id, target.Id);
             }
             else
@@ -532,8 +708,7 @@ public sealed class MixerService : IAudioSessions
             _nextDevice = null;
 
             gen = ++_applyGen;
-            _device.SetMaster(preset.MasterVolume / 100f, preset.MasterMuted);
-            missing = ApplyApps(snap, preset.Apps);
+            missing = SetLevels(snap, preset);
             retry = missing.Count > 0 && _retryDelays.Count > 0;
             if (retry)
             {
@@ -549,6 +724,13 @@ public sealed class MixerService : IAudioSessions
 
         Refresh();
         return null;
+    }
+
+    /// <summary>今の既定のデバイスに、全体とアプリの音量・ミュートを入れる。行の無かったアプリを返す。_lock の中で呼ぶ。</summary>
+    private List<MixerPresetApp> SetLevels(AudioSnapshot snap, MixerPreset levels)
+    {
+        _device.SetMaster(levels.MasterVolume / 100f, levels.MasterMuted);
+        return ApplyApps(snap, levels.Apps);
     }
 
     /// <summary>行のあるアプリに入れ、行の無かったアプリを返す。_lock の中で呼ぶ。</summary>
@@ -619,8 +801,20 @@ public sealed class MixerService : IAudioSessions
 
     private static int Percent(float v) => (int)Math.Round(Math.Clamp(v, 0f, 1f) * 100, MidpointRounding.AwayFromZero);
 
-    private static MixerStateMsg Build(AudioSnapshot snap, Settings s, string? currentPreset, out IReadOnlyList<MixerAppRow> all)
+    /// <summary>音が止まってからこの間は「音を出している」側に並べておく(2026-12-22)。曲の間や通知のたびに行が入れ替わると、触る直前に別のアプリのフェーダーになる。</summary>
+    public static readonly TimeSpan HeardFor = TimeSpan.FromMinutes(5);
+
+    private readonly Dictionary<string, long> _heardAt = new(StringComparer.Ordinal);
+
+    /// <summary>コンストラクタの外では _lock の中で呼ぶ(_heardAt と _artOf を見る)。</summary>
+    private MixerStateMsg Build(AudioSnapshot snap, Settings s, string? currentPreset, out IReadOnlyList<MixerAppRow> all)
     {
+        var now = Clock.NowUs;
+        foreach (var key in snap.Sessions.Where(x => x.Active).Select(KeyOf).OfType<string>())
+        {
+            _heardAt[key] = now;
+        }
+
         IReadOnlyList<MixerPresetInfo>? presets = s.MixerPresets.Count == 0 ? null : s.MixerPresets.Select(p => new MixerPresetInfo(p.Id, p.Name, p.DeviceName)).ToList();
         if (!snap.HasDevice)
         {
@@ -638,14 +832,15 @@ public sealed class MixerService : IAudioSessions
             {
                 var first = g.First();
                 var name = g.Key == SystemKey ? systemName : Path.GetFileNameWithoutExtension(g.Key);
-                return new MixerAppRow(g.Key, name, Percent(first.Volume), g.All(x => x.Muted), g.Any(x => x.Active), pinned.Contains(g.Key), hidden.Contains(g.Key));
+                var art = g.Select(x => x.ExePath is { } path ? _artOf.GetValueOrDefault(path) : null).FirstOrDefault(m => m is not null);
+                return new MixerAppRow(g.Key, name, Percent(first.Volume), g.All(x => x.Muted), g.Any(x => x.Active), pinned.Contains(g.Key), hidden.Contains(g.Key), art);
             })
             .OrderBy(r => r.Pinned ? pinned.IndexOf(r.Key) : int.MaxValue)
-            .ThenBy(r => r.Active ? 0 : 1)
+            .ThenBy(r => _heardAt.TryGetValue(r.Key, out var at) && now - at < (long)HeardFor.TotalMicroseconds ? 0 : 1)
             .ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase)
             .ThenBy(r => r.Key, StringComparer.Ordinal)
             .ToList();
-        var rows = all.Where(r => !r.Hidden).Take(MaxRows).Select(r => new MixerRow(r.Key, r.Name, r.Volume, r.Muted, r.Active)).ToList();
+        var rows = all.Where(r => !r.Hidden).Take(MaxRows).Select(r => new MixerRow(r.Key, r.Name, r.Volume, r.Muted, r.Active, r.Art)).ToList();
         return new MixerStateMsg(new MixerMaster(Percent(snap.MasterVolume), snap.MasterMuted), rows,
             Device: snap.DeviceName.Length == 0 ? null : snap.DeviceName, Presets: presets, CurrentPreset: currentPreset);
     }

@@ -1,0 +1,209 @@
+<UserControl x:Class="DeskSlate.App.ActionFields"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:DeskSlate.App">
+    <!-- 動作 1 つの欄: 上に今の動作の名前と「変える」(動作の一覧が開く)、下にその動作の欄。ボタンの動作・長く押した時の動作・トグルの A と B・マルチの 1 段で同じ物を使う -->
+    <StackPanel>
+        <TextBlock x:Name="Caption" Style="{StaticResource FieldCaption}" />
+        <DockPanel x:Name="Head">
+            <Button x:Name="ChangeButton" DockPanel.Dock="Right" Style="{StaticResource CompactButton}" Content="{local:Str Field_Change}" AutomationProperties.HelpText="{local:Str Field_Action}" Margin="8,0,0,0" Click="OnChange" />
+            <Border Height="28" CornerRadius="6" BorderThickness="1" Padding="9,0" Background="{DynamicResource WellBrush}" BorderBrush="{DynamicResource LineBrush}">
+                <DockPanel VerticalAlignment="Center">
+                    <TextBlock x:Name="KindGlyph" DockPanel.Dock="Left" Style="{StaticResource Icon}" FontSize="13" Margin="0,1,9,0" Foreground="{DynamicResource AccentBrush}" />
+                    <TextBlock x:Name="KindText" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                </DockPanel>
+            </Border>
+        </DockPanel>
+        <TextBlock x:Name="UnknownNote" Text="{local:Str Unknown_Note}" Style="{StaticResource NoteText}" Foreground="{DynamicResource WarningBrush}" Margin="0,6,0,0" Visibility="Collapsed" />
+
+        <!-- 「変える」で開く一覧(開いている間は、下の欄の代わりに出す) -->
+        <Border x:Name="GalleryBox" Margin="0,8,0,0" Padding="8" CornerRadius="8" Background="{DynamicResource WellBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" Visibility="Collapsed">
+            <StackPanel>
+                <DockPanel Margin="2,0,0,8">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource CompactButton}" Content="{local:Str Safety_Close}" Click="OnCloseGallery" />
+                    <TextBlock Text="{local:Str Gallery_Header}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                </DockPanel>
+                <local:ActionGallery x:Name="Gallery" />
+            </StackPanel>
+        </Border>
+
+        <StackPanel x:Name="Body">
+            <DockPanel x:Name="KindOffNote" Margin="0,8,0,0" Visibility="Collapsed">
+                <TextBlock DockPanel.Dock="Left" Style="{StaticResource Icon}" FontSize="12" Text="{x:Static local:Glyphs.Shield}" Foreground="{DynamicResource WarningBrush}" Margin="0,2,8,0" VerticalAlignment="Top" />
+                <TextBlock Text="{local:Str Kind_Off}" Style="{StaticResource NoteText}" Foreground="{DynamicResource WarningBrush}" />
+            </DockPanel>
+
+            <!-- 開く: 種類・対象(参照)・引数(アプリだけ) -->
+            <StackPanel x:Name="OpenFields" Margin="0,12,0,0">
+                <!-- アプリだけ: 窓を持つアプリから作る(場所・ラベル・アイコン・前へ出す) -->
+                <StackPanel x:Name="OpenAppPanel" Margin="0,0,0,12">
+                    <Button x:Name="FromAppButton" Style="{StaticResource CompactButton}" HorizontalAlignment="Left" Click="OnShowOpenApps">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Style="{StaticResource Icon}" FontSize="11" Text="{x:Static local:Glyphs.Apps}" Margin="0,1,6,0" />
+                            <TextBlock Text="{local:Str Open_FromApp}" />
+                        </StackPanel>
+                    </Button>
+                    <local:AppPicker x:Name="OpenApps" Margin="0,8,0,0" />
+                </StackPanel>
+                <TextBlock Text="{local:Str Field_OpenKind}" Style="{StaticResource FieldCaption}" />
+                <ComboBox x:Name="OpenKindBox" AutomationProperties.Name="{local:Str Field_OpenKind}" SelectionChanged="OnOpenKindChanged" />
+                <TextBlock Text="{local:Str Field_Target}" Style="{StaticResource FieldCaption}" Margin="0,10,0,5" />
+                <DockPanel KeyboardNavigation.TabNavigation="Local">
+                    <Button x:Name="TargetBrowse" DockPanel.Dock="Right" Style="{StaticResource CompactButton}" Content="{local:Str Field_Browse}" Margin="6,0,0,0" Click="OnBrowseTarget" />
+                    <TextBox x:Name="TargetBox" TabIndex="0" FontFamily="{DynamicResource MonoFont}" FontSize="12" AutomationProperties.Name="{local:Str Field_Target}" LostFocus="OnFieldCommit" KeyDown="OnFieldEnter" />
+                </DockPanel>
+                <TextBlock x:Name="OpenScriptNote" Text="{local:Str Open_ScriptNote}" Style="{StaticResource NoteText}" Margin="0,6,0,0" Visibility="Collapsed" />
+                <local:ClickCheckBox x:Name="FocusCheck" Margin="0,10,0,0" Click="OnFocusClick">
+                    <StackPanel>
+                        <TextBlock Text="{local:Str Open_FocusIfRunning}" />
+                        <TextBlock Text="{local:Str Open_FocusNote}" Style="{StaticResource NoteText}" Margin="0,2,0,0" />
+                    </StackPanel>
+                </local:ClickCheckBox>
+                <StackPanel x:Name="OpenArgsPanel">
+                    <TextBlock Text="{local:Str Field_Args}" Style="{StaticResource FieldCaption}" Margin="0,10,0,5" />
+                    <TextBox x:Name="OpenArgsBox" FontFamily="{DynamicResource MonoFont}" FontSize="12" AutomationProperties.Name="{local:Str Field_Args}" LostFocus="OnFieldCommit" KeyDown="OnFieldEnter" />
+                    <TextBlock Text="{local:Str Field_ArgsNote}" Style="{StaticResource NoteText}" Margin="0,4,0,0" />
+                </StackPanel>
+                <TextBlock x:Name="OpenError" Style="{StaticResource ErrorText}" Margin="0,6,0,0" Visibility="Collapsed" />
+            </StackPanel>
+
+            <!-- キー: 登録したステップ(鍵帽)と「キーを押して登録」 -->
+            <StackPanel x:Name="KeysFields" Margin="0,12,0,0">
+                <!-- 押している間だけ押す(トグルとマルチの中では出さない) -->
+                <local:ClickCheckBox x:Name="HoldCheck" Content="{local:Str Keys_Hold}" Margin="0,0,0,10" Click="OnHoldClick" />
+                <ItemsControl x:Name="StepsList" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type local:StepRow}">
+                            <DockPanel Margin="0,0,0,6">
+                                <Border DockPanel.Dock="Left" Width="20" Height="20" CornerRadius="10" Background="{DynamicResource TagBrush}" Margin="0,0,10,0">
+                                    <TextBlock Text="{Binding Number}" FontFamily="{DynamicResource MonoFont}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                                <ItemsControl Style="{StaticResource KeyCaps}" ItemsSource="{Binding Caps}" HorizontalAlignment="Left" />
+                            </DockPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <ToggleButton x:Name="CaptureButton" Style="{StaticResource CaptureToggle}" Margin="0,4,0,0" Checked="OnCaptureArmed" PreviewKeyDown="OnCaptureKey" LostKeyboardFocus="OnCaptureLost">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Icon}" FontSize="14" Text="{x:Static local:Glyphs.Keyboard}" Margin="0,1,10,0" Foreground="{DynamicResource AccentBrush}" />
+                        <TextBlock x:Name="CaptureText" Text="{local:Str Keys_Capture}" VerticalAlignment="Center" />
+                    </StackPanel>
+                </ToggleButton>
+                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                    <Button x:Name="RemoveStepButton" Style="{StaticResource CompactButton}" Content="{local:Str Keys_RemoveLast}" Click="OnRemoveStep" />
+                    <Button x:Name="ClearStepsButton" Style="{StaticResource CompactButton}" Content="{local:Str Keys_Clear}" Margin="6,0,0,0" Click="OnClearSteps" />
+                </StackPanel>
+                <TextBlock x:Name="KeysNote" Text="{local:Str Keys_Note}" Style="{StaticResource NoteText}" Margin="0,8,0,0" />
+                <TextBlock x:Name="HoldNote" Text="{local:Str Keys_HoldNote}" Style="{StaticResource NoteText}" Margin="0,8,0,0" />
+                <TextBlock x:Name="KeysError" Style="{StaticResource ErrorText}" Margin="0,6,0,0" Visibility="Collapsed" />
+            </StackPanel>
+
+            <!-- メディア -->
+            <StackPanel x:Name="MediaFields" Margin="0,12,0,0">
+                <TextBlock Text="{local:Str Field_Media}" Style="{StaticResource FieldCaption}" />
+                <ComboBox x:Name="MediaBox" AutomationProperties.Name="{local:Str Field_Media}" SelectionChanged="OnMediaChanged" />
+            </StackPanel>
+
+            <!-- スクリプト: 場所(参照)・引数・状態・承認する -->
+            <StackPanel x:Name="ScriptFields" Margin="0,12,0,0">
+                <TextBlock Text="{local:Str Field_Path}" Style="{StaticResource FieldCaption}" />
+                <DockPanel KeyboardNavigation.TabNavigation="Local">
+                    <Button x:Name="ScriptBrowse" DockPanel.Dock="Right" Style="{StaticResource CompactButton}" Content="{local:Str Field_Browse}" Margin="6,0,0,0" Click="OnBrowseScript" />
+                    <TextBox x:Name="ScriptPathBox" TabIndex="0" FontFamily="{DynamicResource MonoFont}" FontSize="12" AutomationProperties.Name="{local:Str Field_Path}" LostFocus="OnFieldCommit" KeyDown="OnFieldEnter" />
+                </DockPanel>
+                <TextBlock Text="{local:Str Field_Args}" Style="{StaticResource FieldCaption}" Margin="0,10,0,5" />
+                <TextBox x:Name="ScriptArgsBox" FontFamily="{DynamicResource MonoFont}" FontSize="12" AutomationProperties.Name="{local:Str Field_Args}" LostFocus="OnFieldCommit" KeyDown="OnFieldEnter" />
+                <TextBlock x:Name="ScriptError" Style="{StaticResource ErrorText}" Margin="0,6,0,0" Visibility="Collapsed" />
+                <Border x:Name="ScriptStateBox" Margin="0,12,0,0" Padding="10,8" CornerRadius="6" BorderThickness="1" Background="{DynamicResource WellBrush}" BorderBrush="{DynamicResource LineBrush}">
+                    <DockPanel>
+                        <TextBlock x:Name="ScriptStateGlyph" DockPanel.Dock="Left" Style="{StaticResource Icon}" FontSize="13" Margin="0,1,10,0" VerticalAlignment="Top" />
+                        <TextBlock x:Name="ScriptStateText" TextWrapping="Wrap" FontSize="12" />
+                    </DockPanel>
+                </Border>
+                <!-- 「承認する」は確かめを出すだけ(Enter に付けない) -->
+                <Button x:Name="ApproveScriptButton" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left" Margin="0,10,0,0" Click="OnApproveScript">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Icon}" FontSize="12" Text="{x:Static local:Glyphs.Shield}" Margin="0,1,8,0" />
+                        <TextBlock Text="{local:Str Script_Approve}" />
+                    </StackPanel>
+                </Button>
+            </StackPanel>
+
+            <!-- 文字を打つ: 複数行の欄と文字数(1000 まで)。Enter は改行なので、離れた時だけ保存する -->
+            <StackPanel x:Name="TextFields" Margin="0,12,0,0">
+                <DockPanel>
+                    <TextBlock x:Name="TextCount" DockPanel.Dock="Right" FontFamily="{DynamicResource MonoFont}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
+                    <TextBlock Text="{local:Str Field_Text}" Style="{StaticResource FieldCaption}" />
+                </DockPanel>
+                <TextBox x:Name="TypeBox" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="88" MaxHeight="168" VerticalContentAlignment="Top" AutomationProperties.Name="{local:Str Field_Text}"
+                         FontFamily="{DynamicResource MonoFont}" FontSize="12" TextChanged="OnTypeTyping" LostFocus="OnFieldCommit" />
+                <TextBlock Text="{local:Str Text_Note}" Style="{StaticResource NoteText}" Margin="0,6,0,0" />
+                <TextBlock x:Name="TextError" Style="{StaticResource ErrorText}" Margin="0,6,0,0" Visibility="Collapsed" />
+            </StackPanel>
+
+            <!-- ページへ移る -->
+            <StackPanel x:Name="PageFields" Margin="0,12,0,0">
+                <TextBlock Text="{local:Str Field_Page}" Style="{StaticResource FieldCaption}" />
+                <ComboBox x:Name="PageTargetBox" AutomationProperties.Name="{local:Str Field_Page}" SelectionChanged="OnPageTargetChanged" />
+                <TextBlock Text="{local:Str Page_Note}" Style="{StaticResource NoteText}" Margin="0,6,0,0" />
+                <TextBlock x:Name="PageError" Style="{StaticResource ErrorText}" Margin="0,6,0,0" Visibility="Collapsed" />
+            </StackPanel>
+
+            <!-- 音量とマイク: 対象(全体・マイク・音を出しているアプリ・exe 名)・操作・量 -->
+            <StackPanel x:Name="AudioFields" Margin="0,12,0,0">
+                <StackPanel x:Name="AudioTargetPanel" Margin="0,0,0,10">
+                    <TextBlock Text="{local:Str Field_AudioTarget}" Style="{StaticResource FieldCaption}" />
+                    <ComboBox x:Name="AudioTargetBox" MaxDropDownHeight="320" AutomationProperties.Name="{local:Str Field_AudioTarget}" SelectionChanged="OnAudioTargetChanged" />
+                    <TextBox x:Name="AudioExeBox" FontFamily="{DynamicResource MonoFont}" FontSize="12" Margin="0,6,0,0" ToolTip="{local:Str Field_AudioExe}" AutomationProperties.Name="{local:Str Field_AudioExe}"
+                             LostFocus="OnFieldCommit" KeyDown="OnFieldEnter" />
+                </StackPanel>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock Text="{local:Str Field_Command}" Style="{StaticResource FieldCaption}" />
+                        <ComboBox x:Name="AudioCommandBox" AutomationProperties.Name="{local:Str Field_Command}" SelectionChanged="OnAudioCommandChanged" />
+                    </StackPanel>
+                    <StackPanel x:Name="AudioStepPanel" Grid.Column="1" Margin="10,0,0,0">
+                        <TextBlock Text="{local:Str Field_AudioStep}" Style="{StaticResource FieldCaption}" />
+                        <TextBox x:Name="AudioStepBox" Width="86" FontFamily="{DynamicResource MonoFont}" AutomationProperties.Name="{local:Str Field_AudioStep}" LostFocus="OnFieldCommit" KeyDown="OnFieldEnter" />
+                    </StackPanel>
+                </Grid>
+                <!-- 「音量プリセットを当てる」: 保存した音量プリセットから選ぶ(対象と量は使わない) -->
+                <StackPanel x:Name="AudioPresetPanel" Margin="0,10,0,0">
+                    <TextBlock Text="{local:Str Field_AudioPreset}" Style="{StaticResource FieldCaption}" />
+                    <ComboBox x:Name="AudioPresetBox" MaxDropDownHeight="320" AutomationProperties.Name="{local:Str Field_AudioPreset}" SelectionChanged="OnAudioPresetChanged" />
+                    <TextBlock x:Name="AudioPresetNote" Style="{StaticResource NoteText}" Margin="0,6,0,0" />
+                </StackPanel>
+                <TextBlock Text="{local:Str Audio_Note}" Style="{StaticResource NoteText}" Margin="0,6,0,0" />
+                <TextBlock x:Name="AudioError" Style="{StaticResource ErrorText}" Margin="0,6,0,0" Visibility="Collapsed" />
+            </StackPanel>
+
+            <!-- DeskSlate の操作: 端末のタブを開く・非常停止を入れる(解く動作は無い) -->
+            <StackPanel x:Name="AppFields" Margin="0,12,0,0">
+                <TextBlock Text="{local:Str Field_Command}" Style="{StaticResource FieldCaption}" />
+                <ComboBox x:Name="AppCommandBox" AutomationProperties.Name="{local:Str Field_Command}" SelectionChanged="OnAppCommandChanged" />
+                <StackPanel x:Name="AppTabPanel">
+                    <TextBlock Text="{local:Str Field_Tab}" Style="{StaticResource FieldCaption}" Margin="0,10,0,5" />
+                    <ComboBox x:Name="AppTabBox" AutomationProperties.Name="{local:Str Field_Tab}" SelectionChanged="OnAppTabChanged" />
+                </StackPanel>
+                <DockPanel x:Name="AppPanicNote" Margin="0,8,0,0">
+                    <TextBlock DockPanel.Dock="Left" Style="{StaticResource Icon}" FontSize="12" Text="{x:Static local:Glyphs.Stop}" Foreground="{DynamicResource DangerBrush}" Margin="0,2,8,0" VerticalAlignment="Top" />
+                    <TextBlock Text="{local:Str App_PanicNote}" Style="{StaticResource NoteText}" />
+                </DockPanel>
+                <TextBlock x:Name="AppError" Style="{StaticResource ErrorText}" Margin="0,6,0,0" Visibility="Collapsed" />
+            </StackPanel>
+
+            <!-- 電源: ロック・スリープだけ -->
+            <StackPanel x:Name="PowerFields" Margin="0,12,0,0">
+                <TextBlock Text="{local:Str Field_Command}" Style="{StaticResource FieldCaption}" />
+                <ComboBox x:Name="PowerCommandBox" AutomationProperties.Name="{local:Str Field_Command}" SelectionChanged="OnPowerCommandChanged" />
+                <TextBlock Text="{local:Str Power_Note}" Style="{StaticResource NoteText}" Margin="0,6,0,0" />
+                <TextBlock x:Name="PowerError" Style="{StaticResource ErrorText}" Margin="0,6,0,0" Visibility="Collapsed" />
+            </StackPanel>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

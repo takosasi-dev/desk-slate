@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Mixer volume presets (saved on the PC, picked from the tablet). The Japanese in values-ja/strings_preset.xml is the source; keep the same keys. -->
 <resources>
+    <string name="mixer_output_choose">Sound output</string>
+    <string name="mixer_presets_title">Presets</string>
     <string name="mixer_output">Output: %1$s</string>
     <string name="mixer_preset_choose">Choose a preset</string>
     <string name="mixer_preset_applying">Switching…</string>
@@ -15,7 +17,6 @@
     <string name="mixer_save_note">Saves the current playback device and the overall and per-app volumes and mutes on the PC. The saved preset becomes the one in use.</string>
     <string name="mixer_save_name">Name (up to %1$d characters)</string>
     <string name="mixer_save_ok">Save</string>
-    <string name="mixer_save_cancel">Cancel</string>
     <string name="mixer_saving">Saving…</string>
     <string name="mixer_save_no_device">No playback device, so nothing to save</string>
     <string name="mixer_preset_full">Up to %1$d presets. Delete one on the PC</string>

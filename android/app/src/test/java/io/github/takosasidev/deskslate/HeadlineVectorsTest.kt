@@ -8,6 +8,7 @@ import org.json.JSONArray
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
@@ -56,6 +57,20 @@ class HeadlineVectorsTest {
         // 絵のボタンは記号を持たず、印だけ
         assertEquals(PanelButton("b-app", 0, 1, "メモ帳", "gray", null, art = "0123456789abcdef"), l.button("b-app"))
         assertEquals(ButtonFace("消音中", "red", "mute", true), buttonFace(l.button("b-mute")!!, true))
+        // 自分の画像: 普段の絵と、状態が真の間の絵
+        val p = PanelLayout.parse(frame("panel_layout_pictures", DsType.PANEL_LAYOUT))
+        assertEquals(PanelButton("b-mic", 0, 0, "マイク", "gray", null, onLabel = "消音中", art = "0123456789abcdef", onArt = "fedcba9876543210"), p.button("b-mic"))
+        assertEquals(PanelButton("b-pic", 0, 1, "配信", "blue", null, art = "0123456789abcdef"), p.button("b-pic"))
+    }
+
+    /** 長く押した時の動作: 並びの印と、長く押した押下(PC の記録と同じバイト)。印の無いボタンは今までどおり。 */
+    @Test
+    fun longPress() {
+        val l = PanelLayout.parse(frame("panel_layout_long", DsType.PANEL_LAYOUT))
+        assertEquals(PanelButton("b-long", 0, 0, "録画", "red", "camera", long = true), l.button("b-long"))
+        assertEquals(PanelButton("b-plain", 0, 1, "再生", "blue", null), l.button("b-plain"))
+        assertArrayEquals(frame("button_press_long", DsType.BUTTON_PRESS), ButtonPress("b-long", 9, long = true).toJson())
+        assertArrayEquals(frame("button_press", DsType.BUTTON_PRESS), ButtonPress("b1", 7).toJson())
     }
 
     @Test
@@ -72,9 +87,10 @@ class HeadlineVectorsTest {
             NowPlaying("Sample Song", "Sample Artist", true, 30_000, 180_000, 1),
             NowPlaying.parse(frame("now_playing", DsType.NOW_PLAYING)),
         )
+        assertEquals(NowPlaying("Sample Song", "", false, 1_500, 180_000, canSeek = true), NowPlaying.parse(frame("now_playing_seekable", DsType.NOW_PLAYING)))
         val empty = NowPlaying.parse(frame("now_playing_empty", DsType.NOW_PLAYING))
         assertEquals(NowPlaying("", "", false), empty)
-        assertFalse(NowPlayingClock.showBand(empty, true))
+        assertNull(NowPlayingClock.song(empty))
     }
 
     @Test
@@ -90,6 +106,7 @@ class HeadlineVectorsTest {
     @Test
     fun mediaCommandAndReject() {
         assertArrayEquals(frame("media_command", DsType.MEDIA_COMMAND), MediaCommand(MediaCommand.NEXT).toJson())
+        assertArrayEquals(frame("media_command_seek", DsType.MEDIA_COMMAND), MediaCommand(MediaCommand.SEEK, 90_000).toJson())
         assertEquals(RejectMsg(DsType.MEDIA_COMMAND, "panic"), RejectMsg.parse(frame("reject_media_command_panic", DsType.REJECT)))
     }
 

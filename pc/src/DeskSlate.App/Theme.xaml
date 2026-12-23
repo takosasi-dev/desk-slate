@@ -39,22 +39,22 @@
     <SolidColorBrush x:Key="StateConnectedSoftBrush" Color="#1A2A40" />
     <SolidColorBrush x:Key="StateStreamingBrush" Color="#2EC4B6" />
     <SolidColorBrush x:Key="StateProblemBrush" Color="#F5A524" />
-    <!-- パネルのボタンの 8 色(§9.2 の名前)。Ink = 記号と縁、Face = 盤の上の暗い面(Bg に Ink を 2 割ほど混ぜた色) -->
+    <!-- パネルのボタンの 8 色(§9.2 の名前)。Ink = 記号と縁、Face = 盤の上の暗い面(Bg に Ink を 2 割ほど混ぜた色)。Ink は端末(Theme.kt の Key〜)と同じ値 -->
     <SolidColorBrush x:Key="BtnGrayInk" Color="#8FA3B5" />
     <SolidColorBrush x:Key="BtnGrayFace" Color="#222E3B" />
     <SolidColorBrush x:Key="BtnRedInk" Color="#F0616D" />
     <SolidColorBrush x:Key="BtnRedFace" Color="#3A2029" />
-    <SolidColorBrush x:Key="BtnOrangeInk" Color="#F2914A" />
+    <SolidColorBrush x:Key="BtnOrangeInk" Color="#F08A4B" />
     <SolidColorBrush x:Key="BtnOrangeFace" Color="#3A2A20" />
-    <SolidColorBrush x:Key="BtnYellowInk" Color="#EFC84A" />
+    <SolidColorBrush x:Key="BtnYellowInk" Color="#E9C64A" />
     <SolidColorBrush x:Key="BtnYellowFace" Color="#36321D" />
-    <SolidColorBrush x:Key="BtnGreenInk" Color="#62C977" />
+    <SolidColorBrush x:Key="BtnGreenInk" Color="#5CC97B" />
     <SolidColorBrush x:Key="BtnGreenFace" Color="#1D3427" />
     <SolidColorBrush x:Key="BtnTealInk" Color="#2EC4B6" />
     <SolidColorBrush x:Key="BtnTealFace" Color="#15302F" />
     <SolidColorBrush x:Key="BtnBlueInk" Color="#5B9BF0" />
     <SolidColorBrush x:Key="BtnBlueFace" Color="#1A2A40" />
-    <SolidColorBrush x:Key="BtnPurpleInk" Color="#A887F2" />
+    <SolidColorBrush x:Key="BtnPurpleInk" Color="#A58BF2" />
     <SolidColorBrush x:Key="BtnPurpleFace" Color="#29223F" />
     <!-- 確かめの重ね(承認・消す・読み込み)の下に敷く暗い幕 -->
     <SolidColorBrush x:Key="ScrimBrush" Color="#C80A1016" />
@@ -852,12 +852,26 @@
     <Style x:Key="NavItem" TargetType="ListBoxItem">
         <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
         <Setter Property="Cursor" Value="Hand" />
-        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+        <Setter Property="Padding" Value="12,9,10,9" />
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <!-- 行の幅いっぱいの部品の中に、余白 10 を空けて面がある。印は面のまわりに描く(部品のまわりに描くと、窓の左の端で切れる) -->
+        <Setter Property="FocusVisualStyle">
+            <Setter.Value>
+                <Style>
+                    <Setter Property="Control.Template">
+                        <Setter.Value>
+                            <ControlTemplate>
+                                <Rectangle Margin="7,0" RadiusX="8" RadiusY="8" Stroke="{DynamicResource AccentBrush}" StrokeThickness="2" SnapsToDevicePixels="True" />
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Style>
+            </Setter.Value>
+        </Setter>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ListBoxItem">
-                    <Border x:Name="Bd" Margin="10,2" CornerRadius="6" Padding="12,9,10,9" Background="Transparent" SnapsToDevicePixels="True">
+                    <Border x:Name="Bd" Margin="10,2" CornerRadius="6" Padding="{TemplateBinding Padding}" Background="Transparent" SnapsToDevicePixels="True">
                         <Grid>
                             <Border x:Name="Bar" Width="3" Height="18" CornerRadius="1.5" Margin="-12,0,0,0" HorizontalAlignment="Left"
                                     Background="{DynamicResource AccentBrush}" Visibility="Hidden" />

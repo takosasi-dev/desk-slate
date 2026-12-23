@@ -2,6 +2,7 @@
 // トグルの次の側を実際の状態で決めること、開く・app の FocusIfRunning、再生中の曲の「変わった時だけ」、タイル media、古い形のまま書かない項目。
 // 曲の題・クリップボードの文は偽の物だけを使う。
 using System.Buffers.Binary;
+using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json.Nodes;
 using static DeskSlate.Core.Tests.PanelSamples;
@@ -14,6 +15,21 @@ internal sealed class FakeNowPlaying : INowPlaying
     private int _reads;
 
     public NowPlayingInfo? Info { get; set; }
+
+    /// <summary>直に頼まれた物と、その返事。</summary>
+    public ConcurrentQueue<string> Asked { get; } = new();
+
+    public bool Takes { get; set; } = true;
+
+    /// <summary>頼まれるたびに呼ぶ(返ってこないアプリのまね)。</summary>
+    public Action? OnAsk { get; set; }
+
+    public Task<bool> ControlAsync(string command, long positionMs)
+    {
+        Asked.Enqueue(command + " " + positionMs);
+        OnAsk?.Invoke();
+        return Task.FromResult(Takes);
+    }
 
     public int Reads => Volatile.Read(ref _reads);
 
@@ -266,6 +282,9 @@ public class HeadlineRulesTests
         var paused = t.Next(info with { Playing = false, PositionMs = 61_000 }, 4_000_000).Message;
         Assert.False(paused!.Playing);
         None(t.Next(info with { Playing = false, PositionMs = 61_000 }, 9_000_000)); // 止まっている間は進めない
+        t.Again(); // 端末が位置を動かした後: 変わっていなくても 1 回だけ送る
+        Assert.Equal(61_000, t.Next(info with { Playing = false, PositionMs = 61_000 }, 9_100_000).Message!.PositionMs);
+        None(t.Next(info with { Playing = false, PositionMs = 61_000 }, 9_200_000));
 
         var (art2, next) = t.Next(new NowPlayingInfo("次の曲", "歌手", true, 0, 200_000, Art2), 10_000_000);
         Assert.Equal(2u, BinaryPrimitives.ReadUInt32BigEndian(art2!));

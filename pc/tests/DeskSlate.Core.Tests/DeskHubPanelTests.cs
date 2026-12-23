@@ -214,7 +214,7 @@ public sealed class DeskHubPanelTests : IDisposable
 
         Assert.Equal(
             [new(1, false, Reasons.Disabled), new(2, false, Reasons.Disabled), new(3, true), new(4, true)],
-            Results(Sent(MessageType.ButtonResult)));
+            Results(Sent(MessageType.ButtonResult)).OrderBy(r => r.PressId)); // 開くは待たずに進めるので、結果の順は前後する(端末は pressId で合わせる)
         Assert.Single(_keys.Calls); // メディアの 1 回だけ
         // 門番で断った押下も、種類と理由がログに残る(本物の実行の確かめ 2026-11-27)
         Assert.Contains("button keys disabled", _logs);
@@ -247,6 +247,73 @@ public sealed class DeskHubPanelTests : IDisposable
 
         _scripts.Processes.Single().Exit.SetResult(0);
         Assert.True((await ResultAsync(1)).Ok);
+        writer.Complete();
+        await run;
+    }
+
+    [Fact]
+    public async Task 開くが返らない間もほかのボタンを受け_同じボタンの_2_回目は_busy()
+    {
+        using var gate = new ManualResetEventSlim();
+        _opener.OnOpen = _ => gate.Wait(TimeSpan.FromSeconds(8)); // 応答しない共有フォルダ
+        var (writer, run) = Live(Hub(new Settings { Panel = Sample() }));
+        try
+        {
+            writer.TryWrite(Press("open", 1));
+            writer.TryWrite(Press("media", 2));
+            writer.TryWrite(Press("open", 3));
+
+            Assert.True((await ResultAsync(2)).Ok); // 受け取りは止まっていない(端末の非常停止も通る)
+            Assert.Equal(Reasons.Busy, (await ResultAsync(3)).Reason);
+        }
+        finally
+        {
+            gate.Set();
+        }
+
+        Assert.True((await ResultAsync(1)).Ok);
+        Assert.Single(_opener.Opened);
+        writer.Complete();
+        await run;
+    }
+
+    [Fact]
+    public async Task 長い方が先に終わっても_返らない開くの_2_回目は_busy_のまま()
+    {
+        using var gate = new ManualResetEventSlim();
+        var web = new OpenAction { Kind = "url", Target = "https://example.com/" };
+        _opener.OnOpen = open =>
+        {
+            if (open.Kind == "app")
+            {
+                gate.Wait(TimeSpan.FromSeconds(8));
+            }
+        };
+        _scripts.ExitAtOnce = true;
+        var app = new OpenAction { Kind = "app", Target = @"C:\Secret\tool.exe" };
+        var (writer, run) = Live(Hub(new Settings { Panel = Of(Button("s", app) with { LongAction = _script.Approved() }, Button("o", app) with { LongAction = web }), AllowScriptActions = true }));
+        Frame Long(string id, long pressId) => new((byte)MessageType.ButtonPress, MessageJson.Serialize(new ButtonPressMsg(id, pressId, true)));
+        try
+        {
+            writer.TryWrite(Press("s", 1));
+            writer.TryWrite(Long("s", 2));
+            Assert.True((await ResultAsync(2)).Ok);
+            await Task.Delay(50); // 長い方の片付けが済むまで
+            writer.TryWrite(Press("s", 3));
+            Assert.Equal(Reasons.Busy, (await ResultAsync(3)).Reason);
+
+            // 長い方の「開く」は、返らない短い方を待たない
+            writer.TryWrite(Press("o", 4));
+            writer.TryWrite(Long("o", 5));
+            Assert.True((await ResultAsync(5)).Ok);
+        }
+        finally
+        {
+            gate.Set();
+        }
+
+        Assert.True((await ResultAsync(1)).Ok && (await ResultAsync(4)).Ok);
+        Assert.Equal(3, _opener.Opened.Count);
         writer.Complete();
         await run;
     }

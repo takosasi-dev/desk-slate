@@ -20,7 +20,7 @@ public sealed class ExeIconSource : IIconSource
     public byte[]? PngFor(string exePath)
     {
         // ネットワークの場所は読まない(つながらないと長く待つ)。無いファイルは覚えない(後で入れたら出す)
-        if (string.IsNullOrEmpty(exePath) || exePath.StartsWith(@"\\", StringComparison.Ordinal) || !File.Exists(exePath))
+        if (string.IsNullOrEmpty(exePath) || PanelRules.IsNetworkPath(exePath) || !File.Exists(exePath))
         {
             return null;
         }

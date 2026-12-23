@@ -1,5 +1,6 @@
 // 設定の既定値・範囲の外の値の直し・読み書き・壊れたファイルの扱いを確かめる(仕様書 §9.2、FR-30、AC-36)。
 using System.Text.Json.Nodes;
+using static DeskSlate.Core.Tests.PanelSamples;
 
 namespace DeskSlate.Core.Tests;
 
@@ -10,7 +11,7 @@ public sealed class SettingsTests : IDisposable
     private const string SpecDefaults = """
         {
           "schemaVersion": 1, "port": 47816, "usbEnabled": true, "lanEnabled": false, "autoLaunchAndroidApp": true, "adbPath": "",
-          "features": { "panel": true, "mixer": true, "dashboard": true, "scan": true, "pad": true },
+          "features": { "panel": true, "mixer": true, "dashboard": true, "scan": true, "pad": true, "ext": true },
           "allowKeyActions": false, "allowScriptActions": false, "allowPowerActions": false,
           "allowRemoteEnter": false, "allowClipboardRead": false, "nowPlayingEnabled": true,
           "panic": false, "panicHotkey": "Ctrl+Alt+P", "blockedApps": [],
@@ -65,17 +66,63 @@ public sealed class SettingsTests : IDisposable
     [Theory]
     [InlineData("""{ "command": "next" }""")]
     [InlineData("""{ "type": "shell", "command": "x" }""")]
-    public void type_の無い_知らない動作の設定は壊れたファイルとして既定値で読む(string action)
+    [InlineData("""{ "type": "keys", "steps": "F5" }""")]
+    [InlineData("""{ "type": "toggle", "on": true, "a": { "type": "shell", "command": "x" }, "b": { "type": "media", "command": "mute" } }""")]
+    public void 読めない動作はそのボタンだけを使えなくし_ほかの設定は保って元の_JSON_のまま書き戻す(string action)
     {
         var json = JsonNode.Parse(SpecDefaults)!;
-        json["panel"] = JsonNode.Parse($$"""{ "pages": [ { "id": "p", "buttons": [ { "id": "b", "action": {{action}} } ] } ], "pageRules": [] }""");
+        json["port"] = 50000;
+        json["panel"] = JsonNode.Parse($$"""{ "pages": [ { "id": "p", "buttons": [ { "id": "b", "action": {{action}} }, { "id": "ok", "col": 1, "action": { "type": "media", "command": "next" } } ] } ], "pageRules": [] }""");
         File.WriteAllText(SettingsPath, json.ToJsonString());
+        var store = new SettingsStore(SettingsPath, _clock);
 
-        var (settings, broken) = new SettingsStore(SettingsPath, _clock).Load();
+        var (settings, broken) = store.Load();
 
-        Assert.Empty(settings.Panel.Pages);
-        Assert.NotNull(broken);
-        Assert.True(File.Exists(broken));
+        Assert.Null(broken);
+        Assert.Equal(50000, settings.Port);
+        Assert.Equal(new MediaAction { Command = "next" }, settings.Panel.Find("ok")!.Value.Button.Action);
+        Assert.NotNull(PanelRules.CheckAction(settings.Panel.Find("b")!.Value.Button.Action)); // 登録の判定に通らない(実行しない)
+
+        store.Save(settings);
+        var saved = JsonNode.Parse(File.ReadAllText(SettingsPath))!;
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(action), saved["panel"]!["pages"]![0]!["buttons"]![0]!["action"]));
+    }
+
+    [Fact]
+    public async Task 同時に変えても最後の値がファイルに残る()
+    {
+        var logs = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var store = new SettingsStore(SettingsPath, _clock);
+        var none = new NoRunners();
+        var hub = new DeskHub(new Settings(), store, none, none, none, _clock, logs.Enqueue, () => null);
+
+        await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(async () =>
+        {
+            for (var i = 0; i < 12; i++)
+            {
+                await hub.UpdateAsync(s => s with { ScriptTimeoutSec = s.ScriptTimeoutSec + 1 });
+            }
+        })));
+
+        Assert.Empty(logs); // 保存できないの行が出ない
+        Assert.Equal(60 + (8 * 12), hub.Settings.ScriptTimeoutSec);
+        Assert.Equal(hub.Settings.ScriptTimeoutSec, store.Load().Settings.ScriptTimeoutSec);
+    }
+
+    [Fact]
+    public async Task ほかのアプリが開いている間は待ってから読む()
+    {
+        var store = new SettingsStore(SettingsPath, _clock);
+        store.Save(new Settings { Port = 50000 });
+        Task<(Settings Settings, string? BrokenCopy)> load;
+        using (new FileStream(SettingsPath, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            load = Task.Run(store.Load);
+            await Task.Delay(300);
+            Assert.False(load.IsCompleted);
+        }
+
+        Assert.Equal(50000, (await load).Settings.Port);
     }
 
     [Fact]
@@ -117,6 +164,71 @@ public sealed class SettingsTests : IDisposable
         Assert.Equal((1024, 600, 200, 0.5, 0), (s.Port, s.ScriptTimeoutSec, s.MixerPollMs, s.PadSpeed, s.ScanKeyIntervalMs));
     }
 
+    /// <summary>手で直した設定の、どの並びに null が混ざっても、落ちずに読める(ほかの項目も捨てない)。</summary>
+    [Fact]
+    public void どの並びに_null_が混ざっても読める()
+    {
+        var full = SettingsStore.Serialize(new Settings
+        {
+            PadSpeed = 2, BlockedApps = ["game.exe"], MixerPinned = ["a.exe"], MixerHidden = ["b.exe"],
+            Panel = Of(
+                Button("k", Keys("Ctrl+F5")),
+                Button("t", new ToggleAction { A = Keys("Ctrl+A"), B = new ScriptAction { Path = "a.ps1", Args = ["x"] } }),
+                Button("m", new MultiAction { Steps = [new() { Action = Keys("Ctrl+B") }] }),
+                Button("o", new OpenAction { Kind = "app", Target = "a.exe", Args = ["-a"] }) with { LongAction = Keys("Ctrl+C") }) with { PageRules = [new PageRule { Exe = "a.exe", PageId = "p1" }] },
+            Dashboard = new Dashboard { Pages = [new DashPageDef { Id = "d", Name = "d", Tiles = [new DashTileDef { Id = "c", Kind = "clock" }] }] },
+            Monitors = [new MonitorDef { Id = "m", Name = "m" }],
+            MixerPresets = [new MixerPreset { Id = "p", Name = "p", DeviceId = "d", Apps = [new MixerPresetApp()] }],
+        });
+        static IEnumerable<JsonArray> Arrays(JsonNode? n) => n switch
+        {
+            JsonArray a => a.SelectMany(Arrays).Prepend(a),
+            JsonObject o => o.SelectMany(p => Arrays(p.Value)),
+            _ => [],
+        };
+
+        var count = Arrays(JsonNode.Parse(full)).Count();
+        Assert.True(count >= 20, $"{count}"); // 上の見本に、並びの種類が全部入っている
+        for (var i = 0; i < count; i++)
+        {
+            var broken = JsonNode.Parse(full)!;
+            var at = Arrays(broken).ElementAt(i);
+            at.Insert(0, null);
+            File.WriteAllText(SettingsPath, broken.ToJsonString());
+            var (read, renamed) = new SettingsStore(SettingsPath, _clock).Load();
+            Assert.True(renamed is null && read.PadSpeed == 2 && SettingsStore.Serialize(read).Length > 0, at.GetPath());
+            Assert.True(read.BlockedApps.Concat(read.MixerPinned).Concat(read.MixerHidden).All(x => x is not null), at.GetPath()); // 使う側(ミキサー)は、null が無いと見なしている
+        }
+    }
+
+    /// <summary>
+    /// 手で書いたダッシュボードと監視。どちらも ID だけで引くので、同じ ID が残ると、別のタイルやページが一緒に変わり、監視は 2 つが互いを作り直し続けて一度も終わらない。
+    /// </summary>
+    [Fact]
+    public void ダッシュボードと監視の_ID_の無い物と重なる物には新しい_ID_を付け_欠けた文字は空にする()
+    {
+        File.WriteAllText(SettingsPath, """
+            { "dashboard": { "pages": [
+                { "id": "p", "name": "1", "tiles": [ { "id": "t", "kind": null, "title": null }, { "id": "t", "kind": "monitor", "title": "重なる", "monitorId": "m" }, { "kind": "clock" }, { "id": "p", "kind": "cpu" } ] },
+                { "id": "p", "name": null, "tiles": [ { "id": "t", "kind": "memory" } ] },
+                { "id": "p-2", "name": "名前が先に使われそうな物" }, { "id": null, "name": "ID が null" } ] },
+              "monitors": [ { "id": "m", "name": null, "type": null }, { "id": "m", "name": "重なる", "type": "ping", "host": "a" }, { "name": "ID が無い", "type": "ping", "host": "b" } ] }
+            """);
+        var read = new SettingsStore(SettingsPath, _clock).Load().Settings;
+
+        var (pages, monitors) = (read.Dashboard.Pages, read.Monitors);
+        List<string> ids = [.. pages.SelectMany(p => p.Tiles.Select(t => t.Id).Prepend(p.Id))];
+        Assert.DoesNotContain("", ids);
+        Assert.Equal(ids.Count, ids.Distinct().Count());
+        Assert.Equal(("p", "p-2", "t"), (pages[0].Id, pages[2].Id, pages[0].Tiles[0].Id)); // 前からある ID は、先の物が持ち続ける(作った ID が取らない)
+        Assert.Equal(["m"], monitors.Select(m => m.Id).Where(id => id == "m"));
+        Assert.Equal(3, monitors.Select(m => m.Id).Where(id => id.Length > 0).Distinct().Count());
+        Assert.Equal(("m", "", ""), (monitors[0].Id, monitors[0].Name, monitors[0].Type)); // 監視の種類が無い物は、見回らず画面で直せる(bad_type)
+        Assert.Equal("m", pages[0].Tiles[1].MonitorId);
+        Assert.Equal(5, read.Dashboard.ToLayout().Pages.Sum(p => p.Tiles.Count)); // 端末へ送る形にもでき、1 つも落ちない
+        Assert.Equal(SettingsStore.Serialize(read), SettingsStore.Serialize(read.Normalize())); // 直した物は、もう変わらない
+    }
+
     [Fact]
     public void ページの行と列が無ければ_3_行_5_列にする()
     {
@@ -131,14 +243,28 @@ public sealed class SettingsTests : IDisposable
     }
 
     [Fact]
-    public void 知らない種類の動作があればファイル全体を壊れているとして扱う()
+    public async Task ファイルに書けない間は知らせの印を立て_書けるようになったら最後の値を書く()
     {
-        File.WriteAllText(SettingsPath, """{ "panel": { "pages": [ { "id": "p1", "name": "a", "buttons": [ { "id": "b", "action": { "type": "shell", "cmd": "x" } } ] } ] } }""");
+        var logs = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var store = new SettingsStore(SettingsPath, _clock);
+        store.Save(new Settings());
+        var none = new NoRunners();
+        var hub = new DeskHub(new Settings(), store, none, none, none, _clock, logs.Enqueue, () => null) { SaveRetry = TimeSpan.FromMilliseconds(50) };
+        using (new FileStream(SettingsPath, FileMode.Open, FileAccess.Read, FileShare.None)) // 同期ソフトなどが開いている
+        {
+            await hub.UpdateAsync(s => s with { ScriptTimeoutSec = 61 });
+            await hub.UpdateAsync(s => s with { ScriptTimeoutSec = 62 });
+            Assert.True(hub.SaveFailed);
+            Assert.Single(logs); // 書けないの 1 行だけ
+        }
 
-        var (s, broken) = new SettingsStore(SettingsPath, _clock).Load();
+        for (var i = 0; i < 100 && hub.SaveFailed; i++)
+        {
+            await Task.Delay(50);
+        }
 
-        Assert.NotNull(broken);
-        Assert.Empty(s.Panel.Pages);
+        Assert.False(hub.SaveFailed);
+        Assert.Equal(62, store.Load().Settings.ScriptTimeoutSec);
     }
 
     [Fact]

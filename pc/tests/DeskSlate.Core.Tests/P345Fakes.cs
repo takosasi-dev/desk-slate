@@ -9,9 +9,13 @@ internal sealed class FakeAudio : IAudioDevice
     public List<(float? Volume, bool? Muted)> MasterSets { get; } = [];
     public int Reads { get; private set; }
 
+    /// <summary>読むたびに呼ぶ(返ってこない音のデバイスのまね)。</summary>
+    public Action? OnRead { get; set; }
+
     public AudioSnapshot Read()
     {
         Reads++;
+        OnRead?.Invoke();
         return Snapshot;
     }
 

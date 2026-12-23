@@ -9,6 +9,9 @@ internal sealed class FakeOpener : IShellOpener
     public bool ExistsResult { get; set; } = true;
     public bool OpenResult { get; set; } = true;
 
+    /// <summary>開くたびに、開く物を渡して呼ぶ(返ってこない共有フォルダのまね)。押下は並んで走るので、Opened の最後の物は自分の物とは限らない。</summary>
+    public Action<OpenAction>? OnOpen { get; set; }
+
     public bool Exists(string kind, string target)
     {
         ExistsCalls.Add((kind, target));
@@ -17,7 +20,12 @@ internal sealed class FakeOpener : IShellOpener
 
     public bool Open(OpenAction action)
     {
-        Opened.Add(action);
+        lock (Opened)
+        {
+            Opened.Add(action);
+        }
+
+        OnOpen?.Invoke(action);
         return OpenResult;
     }
 }
@@ -121,7 +129,7 @@ internal sealed class FixedClock : IClock
 /// <summary>後から作る実行器へ回す(DeskHub と PanelRunner がお互いを要るので)。</summary>
 internal sealed class LateRunner(Func<IActionRunner> runner) : IActionRunner
 {
-    public Operation? KindOf(string buttonId) => runner().KindOf(buttonId);
+    public Operation? KindOf(string buttonId, bool longPress = false) => runner().KindOf(buttonId, longPress);
 
     public Task<ButtonResultMsg> RunAsync(ButtonPressMsg press, CancellationToken ct) => runner().RunAsync(press, ct);
 }

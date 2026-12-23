@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- probe の宣言。権限は CAMERA と VIBRATE だけ(外への通信をしない)。 -->
+<!-- probe の宣言。権限は本体と同じ 4 つ。通信は、「ネット」を押した時に、ルーターと DNS と画面に入れた相手を測る分だけ(追補5)。 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- カメラの無い端末でも入れられるように(CAMERA の権限はカメラ必須を暗に含むため) -->

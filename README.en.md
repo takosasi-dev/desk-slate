@@ -6,10 +6,11 @@ Turns an Android tablet on your desk into a side panel for a Windows PC.
 
 [日本語](README.md) | English
 
-> **Work in progress.** The tablet app and the PC tray app are both in place, but the parts that actually act on the PC (key and mouse injection, volume, scripts, temperature readings, live earthquake data and so on) have not been checked on real hardware yet. See [Status](#status) for what has and has not been checked.
+> **Work in progress.** The tablet app and the PC tray app are both in place. The parts that actually act on the PC (key and mouse injection, volume, scripts and so on) were checked on real hardware in the version before the redesign (0.1.0), but not yet in this one. Temperature readings and live earthquake data have never been checked on real hardware. See [Status](#status) for what has and has not been checked.
 
 ## Contents
 
+- [Screens](#screens)
 - [What it does](#what-it-does)
 - [Status](#status)
 - [Getting started](#getting-started)
@@ -19,19 +20,66 @@ Turns an Android tablet on your desk into a side panel for a Windows PC.
 - [Documents](#documents)
 - [License](#license)
 
+## Screens
+
+| Tablet: Panel | Tablet: Mixer |
+|---|---|
+| ![Buttons in 3 rows and 5 columns. Lit buttons have a glowing frame. The strip below has the song, previous, pause, next and the master volume](docs/images/tablet-panel.en.png) | ![Faders for the master volume and each app, with level meters. Sound output and volume presets at the top, microphone mute on the right](docs/images/tablet-mixer.en.png) |
+
+| Tablet: Dashboard | PC: Panel editor |
+|---|---|
+| ![Tiles with charts for CPU and network, the song, memory, clock, a monitor result and CPU temperature](docs/images/tablet-dashboard.en.png) | ![Page list on the left, a board that looks like the tablet in the middle, and the fields of the selected button on the right](docs/images/pc-panel.en.png) |
+
+The names, song and values in these pictures are samples.
+
 ## What it does
 
 DeskSlate is a pair of apps: one Android app (Kotlin, Jetpack Compose) and one Windows tray app (C# / .NET 10 / WPF). The tablet connects to the PC over USB (adb) or the LAN and has five tabs. Tabs for features turned off on the PC are not shown on the tablet.
 
 | Tab | What it does | PC page |
 |---|---|---|
-| Panel | Buttons that open apps, files, folders or URLs on the PC, send key combinations, type registered text, send media keys (play/pause, next, previous, volume, mute), change the master volume, an app's volume or the microphone mute, run scripts you registered and approved on the PC, or lock the PC or put it to sleep. You can also make toggles (two actions in turn), multi-actions (up to 8 actions in order), buttons that move to another page or tab on the tablet, and a button that turns on emergency stop. Buttons can show the time, CPU, memory, a monitor's state, a mute state or the song now playing, and light up while muted, while a monitor fails, while music plays or while an app is running (a toggle shows its B look while lit). Buttons with an app's icon can be made from a running app (bringing its window to the front if it is already running). A now-playing band (cover, title, artist, previous/play/next) sits above the panel. Pages switch to match the app in front | Panel |
-| Mixer | Per-app volume and mute on vertical faders, plus the master volume and system sounds. Pick a volume preset saved on the PC (a playback device plus volumes) from the dropdown at the top to switch the playback device and restore the volumes (the faders glide; presets can also go on panel buttons) | Mixer |
-| Dashboard | Keeps showing the clock, CPU, memory, disk, network, battery, GPU, temperatures and fans (optional), up/down state of things you monitor, and recent earthquakes with an Earthquake Early Warning banner (optional) | Dashboard, Monitors |
-| Scan | Reads barcodes with the camera (EAN-13, EAN-8, UPC-A, UPC-E, Code 128, Code 39, ITF, QR) and types them into the focused field on the PC or puts them on the clipboard. Takes photos and saves them to a folder on the PC | Scan and pad |
-| Pad | Touchpad (move, tap to left-click, two fingers to scroll and right-click, left/right buttons) and a numeric keypad. "Text" types text written on the tablet into the PC, puts it on the PC clipboard, or shows the PC clipboard (showing it and Enter are off by default) | Scan and pad, Safety |
+| Panel | Press buttons you made on the PC to open apps, send keys, change volumes or run scripts. Control the music from the strip below | Panel |
+| Mixer | Per-app volume and mute, sound output, microphone, volume presets | Mixer |
+| Dashboard | Keeps showing PC values, monitor results, earthquakes and values from your own tools. Tap a tile for a chart of up to 30 minutes | Dashboard, Monitors |
+| Scan | Reads barcodes with the camera and types them on the PC. Takes photos and saves them to a folder on the PC | Scan and pad |
+| Pad | Touchpad and numeric keypad. Types text written on the tablet on the PC | Scan and pad, Safety |
 
-The panel also has buttons that hold a key down only while pressed (for example, Discord push to talk) and a page template for Discord (see "Using it with Discord" in the [setup guide](docs/setup.en.md#using-it-with-discord)).
+**Panel**
+
+- Button actions: open (app, file, folder or URL), key combinations, type registered text, media keys, volume and mic, scripts approved on the PC, lock and sleep, a toggle that runs two actions in turn, a multi-action that runs up to 8 in order, go to another page, and open a tab on the tablet or turn on emergency stop.
+- A button can hold a key down only while pressed (for example, Discord push to talk), and there is a page template for Discord (see "Using it with Discord" in the [setup guide](docs/setup.en.md#using-it-with-discord)).
+- A button can have a second action for a long press. It can also be made to work only on a long press, to prevent accidental taps.
+- Buttons can show the time, CPU, memory, a monitor's state, a mute state or the song now playing. They light up while muted, while a monitor fails, while music plays or while an app is running.
+- Buttons with an app's icon can be made from a running app (bringing its window to the front if it is already running). There are 48 symbols, and you can use your own pictures.
+- The edit page on the PC shows the buttons as they look on the tablet. Drag to rearrange, copy and paste, and undo.
+- Pages switch to match the app in front.
+- The strip below the panel shows the song now playing (cover, title, artist), previous, play/pause, next and the master volume. Tap the song to see it large and jump to any position. Even while an app that never receives input (such as a game) is in front, you can stop the music, without any key being sent.
+
+**Mixer**
+
+- Faders for the master, each app and system sounds, with moving sound levels. Switch the sound output and mute the microphone here too. The PC page is the same console.
+- Save a volume preset (a playback device plus volumes) under a name and restore it in one tap. The faders glide, and "Undo" goes back right after applying. Presets can also go on panel buttons, and can be applied automatically when the playback device changes (off by default).
+
+**Dashboard**
+
+- Shows the clock, CPU, memory, disk, network, battery, GPU, temperatures and fans (optional), up/down state of things you monitor, recent earthquakes with an Earthquake Early Warning banner (optional) and the song now playing.
+- Values from your own tools can become tiles too: a tool only has to put a JSON file in a folder (external tiles; see the [guide](docs/ext-tiles.md), in Japanese).
+- Tap a tile to open it large. Values that change over time show a chart of the last 3 or 30 minutes with the minimum, mean and maximum.
+
+**Scan and pad**
+
+- Reads EAN-13, EAN-8, UPC-A, UPC-E, Code 128, Code 39, ITF and QR, and types them into the focused field or puts them on the clipboard.
+- The pad moves the cursor, taps to left-click, scrolls and right-clicks with two fingers, and has left/right buttons and a numeric keypad. "Text" types text written on the tablet on the PC, puts it on the PC clipboard, or shows the PC clipboard (showing it and Enter are off by default).
+
+**Connection**
+
+- When the connection drops, the last screen stays, dimmed, and the tablet keeps looking for the PC. When the PC wakes from sleep, you continue without touching the tablet.
+- While waiting for the PC without a touch, the tablet turns into a full-screen clock.
+
+**On the PC**
+
+- The Status page shows the connection and, when there is none, what to do next. "Recent actions" lists the results of the buttons pressed on the tablet, with the reason and the fix when one did nothing (kept in memory only).
+- DeskSlate backs up its settings by itself and keeps the latest 10. If you delete a panel by mistake, you can go back to the layout from when a backup was taken (when DeskSlate started, for example). A restore never loosens the permissions on the Safety page.
 
 Overview:
 
@@ -53,7 +101,7 @@ flowchart LR
 
 Design rules:
 
-- **The tablet only sends things like "button N was pressed".** What to open, which keys to send and which script to run are looked up from the PC-side settings only. Besides each button's label, color and symbol and the values shown on screen, the tablet receives app icon pictures, the song now playing (title, artist and cover art; on by default, can be turned off) and the PC clipboard text when it asks for it (off by default). Actions, exe locations and scripts are never sent.
+- **The tablet only sends things like "button N was pressed".** What to open, which keys to send and which script to run are looked up from the PC-side settings only. Besides each button's label, color and symbol and the values shown on screen, the tablet receives app icon pictures, shrunken copies of the pictures you chose for buttons, the song now playing (title, artist and cover art; on by default, can be turned off) and the PC clipboard text when it asks for it (off by default). Actions, exe locations and scripts are never sent.
 - **Scripts run only while their content matches what you approved on the PC.** If the file changes by even one byte after approval, it does not run and asks to be approved again. Scripts never run as administrator.
 - **Key, type-text, script and power actions are off by default.** Those buttons do nothing until you turn them on in the PC's Safety page. Enter in text typed on the tablet and viewing the PC clipboard on the tablet are off by default too.
 - **The main app never runs as administrator.** Only temperatures and fans are read, by a separate read-only process (SensorHost). This is also off by default.
@@ -64,18 +112,20 @@ Details are in [docs/security.en.md](docs/security.en.md).
 
 ## Status
 
-There are three levels of checking. "Unit tests" are the PC and tablet unit tests. "Tablet + test PC side" means the real tablet connected to a test receiver that never acts on the PC (`DeskSlate.Probe serve`; its runners are fakes that only print what they received). "Real PC" means the real PC app actually acting on the PC.
+There are three levels of checking. "Unit tests" are the PC and tablet unit tests. "Tablet + test PC side" means the tablet connected to a test receiver that never acts on the PC (`DeskSlate.Probe serve`; its runners are fakes that only print what they received). "Real PC" means the real PC app actually acting on the PC. "(emulator)" marks what was checked on an Android 7.0, 2560×1600 emulator instead of the real tablet. In the "Real PC" column, "earlier version" means 0.1.0, before the redesign, checked on 2026-11-27. This version (0.2.0) has not been checked on real hardware yet.
 
 | Feature | Unit tests | Tablet + test PC side | Real PC |
 |---|---|---|---|
-| Connection, pairing, tabs, emergency stop banner | Done | Done | Pairing and USB connection done. Tray and the real hotkey not yet |
-| Panel (open, keys, media, scripts, page switching, blocked apps) | Done | Done | **Not yet** (real key sending, opening and script execution have never been run) |
-| Additional panel actions (type text, toggle, multi-action, go to page, volume and mic, power, emergency stop button, values on buttons) | Done | Done for text, toggle, multi, page, mic, volume, power lock, the emergency stop button and button values | **Not yet** (real typing, volume, mic, lock and sleep) |
-| Mixer | Done | Done | **Not yet** (real volume) |
-| Pad | Done | Done | **Not yet** (real cursor and clicks, scroll speed) |
-| Scan (type, clipboard, photos) | Done | Camera opens; a photo arrives and is saved | **Not yet** (real barcode reads, real typing and clipboard) |
+| Connection, pairing, tabs, emergency stop banner | Done | Done | Earlier version: pairing, USB connection and emergency stop done. The real hotkey not yet |
+| Coming back after a drop (USB unplugged, PC asleep, moving to the LAN) | Done | Done (emulator; sleep by freezing the test receiver) | **Not yet** |
+| Panel (open, keys, media, scripts, page switching, blocked apps) | Done | Done | Earlier version: open (apps and URLs), keys (also press-and-hold keys), play and pause, approving and running scripts, and blocked apps done. Automatic page switching not yet |
+| Additional panel actions (type text, toggle, multi-action, go to page, volume and mic, power, emergency stop button, values on buttons, long press, own pictures) | Done | Done for text, toggle, multi, page, mic, volume, power lock, the emergency stop button, button values, and long press and own pictures (emulator) | Earlier version: text, toggle, multi-action, go to page, volume, mic, open a tablet tab and the emergency stop button done. Lock and sleep, long press and own pictures not yet |
+| Mixer (also sound output, microphone, sound levels and volume presets) | Done | Done (output, microphone and levels on the emulator) | Earlier version: volume and mute of each app done. Switching the output, volume presets and sound levels not yet |
+| Pad | Done | Done | Earlier version: cursor movement and the number pad done. Clicks and scroll speed not yet |
+| Scan (type, clipboard, photos) | Done | Camera opens; a photo arrives and is saved | Earlier version: photos done. Real barcode reads, typing the scanned text and the clipboard not yet |
 | Dashboard, monitors | Done | Done (values and monitor results from the test fakes) | **Not yet** (real values and monitors) |
-| The four headline features (lit buttons, now playing, app icon buttons, typing on the PC from the tablet) | Done (the PC edit and Safety pages only in the windowless checks) | **Not yet** | **Not yet** (real song reading, icons, bringing windows forward, typing, clipboard; not yet checked with the real PC app running either) |
+| External tiles | Done (including running the three examples from the guide) | Done (emulator) | **Not yet** |
+| The four headline features (lit buttons, now playing, app icon buttons, typing on the PC from the tablet) | Done (the PC edit and Safety pages only in the windowless checks) | Done (emulator) | **Not yet** (real song reading, icons, bringing windows forward, typing, clipboard; not yet checked with the real PC app running either) |
 | Temperatures and fans (SensorHost) | Done (main-app side) | Done (values from a fake SensorHost) | **Not yet** (task registration, values on a PC with PawnIO) |
 | Earthquakes | Done (with made-up reports) | Recent quakes and the Early Warning banner done (made-up reports) | **Not yet** (connecting to the live P2P Quake service) |
 
@@ -94,9 +144,9 @@ Step-by-step instructions are in [docs/setup.en.md](docs/setup.en.md). In short:
 3. Connect the tablet by USB and pair with "Add device" on the PC and "Add PC" on the tablet. If the 6-digit numbers on both match, press "Allow" on the PC.
 4. Build the panel buttons and dashboard tiles on the PC. Nothing is edited on the tablet.
 
-0.1.0 has not been tagged or released yet. [Releases](https://github.com/takosasi-dev/desk-slate/releases) only has the measurement tools used for the design (the v0.0.1 probes). To use the current version, build it as described in [Building from source](#building-from-source).
+The zip and the APK are attached to v0.2.0 (a pre-release) in [Releases](https://github.com/takosasi-dev/desk-slate/releases). v0.0.1 only has the measurement tools used for the design.
 
-The app screens and messages are in Japanese and English on the PC. Some texts generated on the PC for the tablet (earthquake tiles, monitor alerts) are in Japanese only.
+The app screens and messages are in Japanese and English on the PC. The earthquake texts on the tablet are in Japanese only.
 
 ## Safety
 
@@ -133,11 +183,11 @@ sdk.dir=<Android SDK folder, using \\ or / as separators>
 
 ```powershell
 cd android
-.\gradlew.bat :app:assembleDebug
+.\gradlew.bat :app:assembleRelease
 .\gradlew.bat test
 ```
 
-The APK ends up in `android\app\build\outputs\apk\debug\`.
+The APK ends up in `android\app\build\outputs\apk\release\` (signed with the debug key for now). `:app:assembleDebug` also builds one, but it is noticeably less smooth on older tablets.
 
 ### Release package
 
@@ -152,11 +202,11 @@ The APK ends up in `android\app\build\outputs\apk\debug\`.
 | `pc\src\DeskSlate.Link` | Connection (TLS listener, pairing, LAN discovery, adb) |
 | `pc\src\DeskSlate.Platform` | Parts that call the OS (key and mouse injection, volume, foreground app, basic metrics, monitors, earthquake feed, sensor pipe) |
 | `pc\src\DeskSlate.SensorHost` | Administrator process that only reads temperatures and fans and writes them to a pipe |
-| `pc\src\DeskSlate.Probe` | Measurement console (`audio` `metrics` `foreground` `keys` `pipe`) and the test receiver `serve` |
+| `pc\src\DeskSlate.Probe` | Measurement console (`audio` `metrics` `foreground` `keys` `pipe` `monitors` `ocr` `lock`) and the test receiver `serve` |
 | `pc\tests` | Unit tests (xUnit) and windowless UI checks |
 | `android\app` | Tablet app |
 | `android\link` | Tablet-side connection |
-| `android\probe` | Tablet-side measurement app (v0.0.1) |
+| `android\probe` | Tablet-side measurement app (v0.0.2) |
 | `docs` | Documents and test vectors shared by the PC and the tablet (`docs\test-vectors\`) |
 | `tools` | Packaging script and icon script |
 
@@ -164,8 +214,9 @@ The APK ends up in `android\app\build\outputs\apk\debug\`.
 
 | Document | Content |
 |---|---|
-| [docs/setup.en.md](docs/setup.en.md) | Setup (zip and APK, adb, pairing, LAN, start with Windows, photos, sensors, earthquakes) and situations to watch for |
+| [docs/setup.en.md](docs/setup.en.md) | Setup (zip and APK, adb, pairing, LAN, start with Windows, panel, mixer, photos, dashboard, sensors, earthquakes) and situations to watch for |
 | [docs/security.en.md](docs/security.en.md) | What a paired tablet can do, how to stop it, administrator rights and the driver, earthquake data source |
+| [docs/ext-tiles.md](docs/ext-tiles.md) | How to write external tiles (file format, with PowerShell, Python and C# examples; Japanese) |
 | [docs/protocol.md](docs/protocol.md) | Messages between the tablet and the PC (Japanese) |
 | [docs/measurements.md](docs/measurements.md) | Non-functional measurement table (Japanese; results pending) |
 | [CHANGELOG.md](CHANGELOG.md) | Change log (Japanese) |
@@ -174,4 +225,4 @@ How to use the measurement tools (probes) is in the v0.0.1 manual (`DeskSlate-Pr
 
 ## License
 
-MIT ([LICENSE](LICENSE)). Licenses of the libraries used and of the .NET runtime bundled in the zip are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+MIT ([LICENSE](LICENSE)). Licenses of the libraries used and of the .NET runtime bundled in the zip are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), with the full texts in [licenses/](licenses/). The Windows zip also contains two Windows SDK DLLs (not MIT) and PawnIO modules under the LGPL.

@@ -1,0 +1,331 @@
+{
+  "note": "外部タイルのファイルの検査(追補1 §9.2・AC-1)。now は今の時刻。file は中身(この形のまま書いた物)、raw は中身の文字をそのまま。bom が真なら先頭に UTF-8 の BOM を付け、size があればその大きさ(バイト)になるまで後ろに空白を足す。expect は通った時の中身(無い項目は書かない)、reason と field は通らない時の理由と項目の名前。",
+  "now": "2026-11-24T10:30:00+09:00",
+  "cases": [
+    {
+      "name": "仕様書の例",
+      "file": {
+        "schema": 1,
+        "title": "TaskDeck",
+        "updatedAt": "2026-11-24T10:30:00+09:00",
+        "ttlSec": 120,
+        "tiles": [
+          { "id": "today", "title": "今日のタスク", "text": "残り 3 件", "state": "ok" },
+          { "id": "overdue", "title": "期限切れ", "value": 1, "unit": "件", "state": "warn" }
+        ]
+      },
+      "expect": {
+        "title": "TaskDeck",
+        "ttlSec": 120,
+        "tiles": [
+          { "id": "today", "title": "今日のタスク", "text": "残り 3 件", "state": "ok" },
+          { "id": "overdue", "title": "期限切れ", "value": 1, "unit": "件", "state": "warn" }
+        ]
+      }
+    },
+    {
+      "name": "知らない項目は無視し、文字の中の制御文字は空白 1 つにし、状態が無ければ ok",
+      "file": {
+        "schema": 1,
+        "title": "練習\tの記録",
+        "updatedAt": "2026-11-24T01:29:00Z",
+        "ttlSec": 600,
+        "color": "#ff0000",
+        "action": { "kind": "app", "target": "calc.exe" },
+        "tiles": [
+          { "id": "streak", "title": "続いた\n日数", "text": "昨日まで\r\n\r\nの記録\u2028です", "value": -12.5, "unit": "日\u0000目", "icon": "fire", "url": "https://example.com/" }
+        ]
+      },
+      "expect": {
+        "title": "練習 の記録",
+        "ttlSec": 600,
+        "tiles": [
+          { "id": "streak", "title": "続いた 日数", "text": "昨日まで の記録 です", "value": -12.5, "unit": "日 目", "state": "ok" }
+        ]
+      }
+    },
+    {
+      "name": "上限ちょうど(題 20・本文 80・単位 8 は見た目の文字で数える、タイル 16 個、ttlSec 86400、5 分先、64 KiB、BOM つき)",
+      "bom": true,
+      "size": 65536,
+      "file": {
+        "schema": 1,
+        "title": "\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67\u200D\uD83D\uDC66が\u3099いちにさんしごろくしちはちきゅ",
+        "updatedAt": "2026-11-24T10:35:00+09:00",
+        "ttlSec": 86400,
+        "tiles": [
+          {
+            "id": "abcdefghijklmnopqrstuvwxyz-01234",
+            "title": "12345678901234567890",
+            "text": "一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十",
+            "value": 0,
+            "unit": "一二三四五六七八",
+            "state": "bad"
+          },
+          { "id": "2", "title": "2", "state": "unknown" },
+          { "id": "3", "title": "3" },
+          { "id": "4", "title": "4" },
+          { "id": "5", "title": "5" },
+          { "id": "6", "title": "6" },
+          { "id": "7", "title": "7" },
+          { "id": "8", "title": "8" },
+          { "id": "9", "title": "9" },
+          { "id": "10", "title": "10" },
+          { "id": "11", "title": "11" },
+          { "id": "12", "title": "12" },
+          { "id": "13", "title": "13" },
+          { "id": "14", "title": "14" },
+          { "id": "15", "title": "15" },
+          { "id": "-", "title": "16" }
+        ]
+      },
+      "expect": {
+        "title": "\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67\u200D\uD83D\uDC66が\u3099いちにさんしごろくしちはちきゅ",
+        "ttlSec": 86400,
+        "tiles": [
+          {
+            "id": "abcdefghijklmnopqrstuvwxyz-01234",
+            "title": "12345678901234567890",
+            "text": "一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十",
+            "value": 0,
+            "unit": "一二三四五六七八",
+            "state": "bad"
+          },
+          { "id": "2", "title": "2", "state": "unknown" },
+          { "id": "3", "title": "3", "state": "ok" },
+          { "id": "4", "title": "4", "state": "ok" },
+          { "id": "5", "title": "5", "state": "ok" },
+          { "id": "6", "title": "6", "state": "ok" },
+          { "id": "7", "title": "7", "state": "ok" },
+          { "id": "8", "title": "8", "state": "ok" },
+          { "id": "9", "title": "9", "state": "ok" },
+          { "id": "10", "title": "10", "state": "ok" },
+          { "id": "11", "title": "11", "state": "ok" },
+          { "id": "12", "title": "12", "state": "ok" },
+          { "id": "13", "title": "13", "state": "ok" },
+          { "id": "14", "title": "14", "state": "ok" },
+          { "id": "15", "title": "15", "state": "ok" },
+          { "id": "-", "title": "16", "state": "ok" }
+        ]
+      }
+    },
+    {
+      "name": "null は無いのと同じ、空の本文も無いのと同じ、日時の + は \\u002B と書いてもよい、整数は 1.0 と書いてもよい(C# の既定の書き方)",
+      "raw": "{\"schema\":1.0,\"title\":\"T\",\"updatedAt\":\"2026-11-24T10:29:59.1234567\\u002B09:00\",\"ttlSec\":10.0,\"tiles\":[{\"id\":\"a\",\"title\":\"A\",\"text\":null,\"value\":null,\"unit\":null,\"state\":null},{\"id\":\"b\",\"title\":\"B\",\"text\":\"\"}]}",
+      "expect": {
+        "title": "T",
+        "ttlSec": 10,
+        "tiles": [
+          { "id": "a", "title": "A", "state": "ok" },
+          { "id": "b", "title": "B", "state": "ok" }
+        ]
+      }
+    },
+    {
+      "name": "大きさ: 64 KiB を 1 バイト超える",
+      "size": 65537,
+      "file": { "schema": 1, "title": "T", "updatedAt": "2026-11-24T10:30:00+09:00", "ttlSec": 60, "tiles": [{ "id": "a", "title": "A" }] },
+      "reason": "too_large"
+    },
+    {
+      "name": "JSON: 書きかけで途中までしか無い",
+      "raw": "{\"schema\":1,\"title\":\"T\",\"updatedAt\":\"2026-11-24T10:30:00+09:00\",\"ttlSec\":60,\"tiles\":[{\"id\":\"a\",",
+      "reason": "bad_json"
+    },
+    { "name": "JSON: 空のファイル", "raw": "", "reason": "bad_json" },
+    { "name": "JSON: 文字の中に改行をそのまま書いた", "raw": "{\"schema\":1,\"title\":\"T\nT\"}", "reason": "bad_json" },
+    {
+      "name": "schema: 2",
+      "file": { "schema": 2, "title": "T", "updatedAt": "2026-11-24T10:30:00+09:00", "ttlSec": 60, "tiles": [{ "id": "a", "title": "A" }] },
+      "reason": "bad_schema"
+    },
+    {
+      "name": "schema: 文字の 1",
+      "file": { "schema": "1", "title": "T", "updatedAt": "2026-11-24T10:30:00+09:00", "ttlSec": 60, "tiles": [{ "id": "a", "title": "A" }] },
+      "reason": "bad_schema"
+    },
+    {
+      "name": "schema: 無い",
+      "file": { "title": "T", "updatedAt": "2026-11-24T10:30:00+09:00", "ttlSec": 60, "tiles": [{ "id": "a", "title": "A" }] },
+      "reason": "bad_schema"
+    },
+    { "name": "schema: 根が物でない", "raw": "[1]", "reason": "bad_schema" },
+    {
+      "name": "title: 21 文字",
+      "file": { "schema": 1, "title": "123456789012345678901", "updatedAt": "2026-11-24T10:30:00+09:00", "ttlSec": 60, "tiles": [{ "id": "a", "title": "A" }] },
+      "reason": "bad_field",
+      "field": "title"
+    },
+    {
+      "name": "title: 空(後ろの誤りより先に見つかる)",
+      "file": { "schema": 1, "title": "", "updatedAt": "昨日", "ttlSec": 0, "tiles": [] },
+      "reason": "bad_field",
+      "field": "title"
+    },
+    {
+      "name": "title: 無い",
+      "file": { "schema": 1, "updatedAt": "2026-11-24T10:30:00+09:00", "ttlSec": 60, "tiles": [{ "id": "a", "title": "A" }] },
+      "reason": "bad_field",
+      "field": "title"
+    },
+    {
+      "name": "updatedAt: 6 分先",
+      "file": { "schema": 1, "title": "T", "updatedAt": "2026-11-24T10:36:00+09:00", "ttlSec": 60, "tiles": [{ "id": "a", "title": "A" }] },
+      "reason": "bad_time"
+    },
+    {
+      "name": "updatedAt: 5 分と 1 秒先",
+      "file": { "schema": 1, "title": "T", "updatedAt": "2026-11-24T10:35:01+09:00", "ttlSec": 60, "tiles": [{ "id": "a", "title": "A" }] },
+      "reason": "bad_time"
+    },
+    {
+      "name": "updatedAt: 時差が無い",
+      "file": { "schema": 1, "title": "T", "updatedAt": "2026-11-24T10:30:00", "ttlSec": 60, "tiles": [{ "id": "a", "title": "A" }] },
+      "reason": "bad_time"
+    },
+    {
+      "name": "updatedAt: 日付だけ",
+      "file": { "schema": 1, "title": "T", "updatedAt": "2026-11-24", "ttlSec": 60, "tiles": [{ "id": "a", "title": "A" }] },
+      "reason": "bad_time"
+    },
+    {
+      "name": "updatedAt: PowerShell 5.1 の ConvertTo-Json が DateTime を書いた形",
+      "file": { "schema": 1, "title": "T", "updatedAt": "/Date(1795483800000)/", "ttlSec": 60, "tiles": [{ "id": "a", "title": "A" }] },
+      "reason": "bad_time"
+    },
+    {
+      "name": "updatedAt: UTC にすると暦の外に出る",
+      "file": { "schema": 1, "title": "T", "updatedAt": "0001-01-01T00:00:00+14:00", "ttlSec": 60, "tiles": [{ "id": "a", "title": "A" }] },
+      "reason": "bad_time"
+    },
+    {
+      "name": "updatedAt: 無い",
+      "file": { "schema": 1, "title": "T", "ttlSec": 60, "tiles": [{ "id": "a", "title": "A" }] },
+      "reason": "bad_time"
+    },
+    {
+      "name": "ttlSec: 9",
+      "file": { "schema": 1, "title": "T", "updatedAt": "2026-11-24T10:30:00+09:00", "ttlSec": 9, "tiles": [{ "id": "a", "title": "A" }] },
+      "reason": "bad_field",
+      "field": "ttlSec"
+    },
+    {
+      "name": "ttlSec: 86401",
+      "file": { "schema": 1, "title": "T", "updatedAt": "2026-11-24T10:30:00+09:00", "ttlSec": 86401, "tiles": [{ "id": "a", "title": "A" }] },
+      "reason": "bad_field",
+      "field": "ttlSec"
+    },
+    {
+      "name": "ttlSec: 整数でない",
+      "file": { "schema": 1, "title": "T", "updatedAt": "2026-11-24T10:30:00+09:00", "ttlSec": 60.5, "tiles": [{ "id": "a", "title": "A" }] },
+      "reason": "bad_field",
+      "field": "ttlSec"
+    },
+    {
+      "name": "tiles: 無い",
+      "file": { "schema": 1, "title": "T", "updatedAt": "2026-11-24T10:30:00+09:00", "ttlSec": 60 },
+      "reason": "bad_field",
+      "field": "tiles"
+    },
+    {
+      "name": "tiles: 0 個",
+      "file": { "schema": 1, "title": "T", "updatedAt": "2026-11-24T10:30:00+09:00", "ttlSec": 60, "tiles": [] },
+      "reason": "bad_field",
+      "field": "tiles"
+    },
+    {
+      "name": "tiles: 17 個",
+      "file": {
+        "schema": 1,
+        "title": "T",
+        "updatedAt": "2026-11-24T10:30:00+09:00",
+        "ttlSec": 60,
+        "tiles": [
+          { "id": "1", "title": "A" }, { "id": "2", "title": "A" }, { "id": "3", "title": "A" }, { "id": "4", "title": "A" }, { "id": "5", "title": "A" }, { "id": "6", "title": "A" },
+          { "id": "7", "title": "A" }, { "id": "8", "title": "A" }, { "id": "9", "title": "A" }, { "id": "10", "title": "A" }, { "id": "11", "title": "A" }, { "id": "12", "title": "A" },
+          { "id": "13", "title": "A" }, { "id": "14", "title": "A" }, { "id": "15", "title": "A" }, { "id": "16", "title": "A" }, { "id": "17", "title": "A" }
+        ]
+      },
+      "reason": "bad_field",
+      "field": "tiles"
+    },
+    {
+      "name": "tiles: 2 つ目が物でない",
+      "file": { "schema": 1, "title": "T", "updatedAt": "2026-11-24T10:30:00+09:00", "ttlSec": 60, "tiles": [{ "id": "a", "title": "A" }, "b"] },
+      "reason": "bad_field",
+      "field": "tiles[1]"
+    },
+    {
+      "name": "tiles[].id: 大文字",
+      "file": { "schema": 1, "title": "T", "updatedAt": "2026-11-24T10:30:00+09:00", "ttlSec": 60, "tiles": [{ "id": "Today", "title": "A" }] },
+      "reason": "bad_field",
+      "field": "tiles[0].id"
+    },
+    {
+      "name": "tiles[].id: 33 文字",
+      "file": { "schema": 1, "title": "T", "updatedAt": "2026-11-24T10:30:00+09:00", "ttlSec": 60, "tiles": [{ "id": "abcdefghijklmnopqrstuvwxyz-012345", "title": "A" }] },
+      "reason": "bad_field",
+      "field": "tiles[0].id"
+    },
+    {
+      "name": "tiles[].id: 同じ物が 2 つ",
+      "file": { "schema": 1, "title": "T", "updatedAt": "2026-11-24T10:30:00+09:00", "ttlSec": 60, "tiles": [{ "id": "a", "title": "A" }, { "id": "b", "title": "B" }, { "id": "a", "title": "C" }] },
+      "reason": "bad_field",
+      "field": "tiles[2].id"
+    },
+    {
+      "name": "tiles[].title: 空",
+      "file": { "schema": 1, "title": "T", "updatedAt": "2026-11-24T10:30:00+09:00", "ttlSec": 60, "tiles": [{ "id": "a", "title": "A" }, { "id": "b", "title": "" }] },
+      "reason": "bad_field",
+      "field": "tiles[1].title"
+    },
+    {
+      "name": "tiles[].text: 81 文字",
+      "file": {
+        "schema": 1,
+        "title": "T",
+        "updatedAt": "2026-11-24T10:30:00+09:00",
+        "ttlSec": 60,
+        "tiles": [{ "id": "a", "title": "A", "text": "一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一" }]
+      },
+      "reason": "bad_field",
+      "field": "tiles[0].text"
+    },
+    {
+      "name": "tiles[].text: 文字でない",
+      "file": { "schema": 1, "title": "T", "updatedAt": "2026-11-24T10:30:00+09:00", "ttlSec": 60, "tiles": [{ "id": "a", "title": "A", "text": 3 }] },
+      "reason": "bad_field",
+      "field": "tiles[0].text"
+    },
+    {
+      "name": "tiles[].text: 片方だけのサロゲート",
+      "raw": "{\"schema\":1,\"title\":\"T\",\"updatedAt\":\"2026-11-24T10:30:00+09:00\",\"ttlSec\":60,\"tiles\":[{\"id\":\"a\",\"title\":\"A\",\"text\":\"\\uD800\"}]}",
+      "reason": "bad_field",
+      "field": "tiles[0].text"
+    },
+    {
+      "name": "tiles[].value: 文字の 1",
+      "file": { "schema": 1, "title": "T", "updatedAt": "2026-11-24T10:30:00+09:00", "ttlSec": 60, "tiles": [{ "id": "a", "title": "A", "value": "1" }] },
+      "reason": "bad_field",
+      "field": "tiles[0].value"
+    },
+    {
+      "name": "tiles[].value: 大きすぎて数にならない",
+      "raw": "{\"schema\":1,\"title\":\"T\",\"updatedAt\":\"2026-11-24T10:30:00+09:00\",\"ttlSec\":60,\"tiles\":[{\"id\":\"a\",\"title\":\"A\",\"value\":1e999}]}",
+      "reason": "bad_field",
+      "field": "tiles[0].value"
+    },
+    {
+      "name": "tiles[].unit: 9 文字",
+      "file": { "schema": 1, "title": "T", "updatedAt": "2026-11-24T10:30:00+09:00", "ttlSec": 60, "tiles": [{ "id": "a", "title": "A", "value": 1, "unit": "一二三四五六七八九" }] },
+      "reason": "bad_field",
+      "field": "tiles[0].unit"
+    },
+    {
+      "name": "tiles[].state: 知らない状態",
+      "file": { "schema": 1, "title": "T", "updatedAt": "2026-11-24T10:30:00+09:00", "ttlSec": 60, "tiles": [{ "id": "a", "title": "A", "state": "unavailable" }] },
+      "reason": "bad_field",
+      "field": "tiles[0].state"
+    }
+  ]
+}

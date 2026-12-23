@@ -3,7 +3,10 @@
 // Compose を参照しない(JVM の単体テストで確かめる)。Connector がメインスレッドだけで触る。
 package io.github.takosasidev.deskslate
 
+import kotlin.math.ceil
 import kotlin.math.hypot
+import kotlin.math.log10
+import kotlinx.coroutines.channels.Channel
 
 /**
  * 1 本のフェーダーの送りの間引き(FR-14)。動かしている間は [intervalMs] に 1 回まで送り、間に来た値は [flushAt] に送る。
@@ -12,11 +15,14 @@ import kotlin.math.hypot
 class FaderThrottle(private val intervalMs: Long = INTERVAL_MS, private val graceMs: Long = GRACE_MS) {
     private var lastSentAt: Long? = null
     private var pending: Int? = null
-    private var dragging = false
     private var holdUntil = 0L
 
     /** 手元で見せている値(動かしたことが無ければ null)。 */
     var value: Int? = null
+        private set
+
+    /** 指が触れて動かしている。 */
+    var dragging = false
         private set
 
     /** 指が動いた: 今送る値を返す(間引きの間なら null で、[flushAt] に送る)。 */
@@ -76,22 +82,99 @@ object MixerView {
         rows = pc.rows.map { r -> held[r.key]?.let { r.copy(volume = it) } ?: r },
     )
 
+    /** 指が触れている間の並び: 見せている順([shown])のまま値だけ新しくし、増えた行は後ろへ(指の下で列が入れ替わらないように)。 */
+    fun keepOrder(shown: List<MixerRow>, next: List<MixerRow>): List<MixerRow> {
+        val at = shown.withIndex().associate { (i, r) -> r.key to i }
+        return next.sortedBy { at[it.key] ?: Int.MAX_VALUE }
+    }
+
     /** 送った値を先に書く(次の MixerState まで元の位置に戻らないように)。 */
     fun withVolume(pc: MixerState, key: String, volume: Int): MixerState =
         if (key == MixerState.MASTER) pc.copy(master = pc.master.copy(volume = volume)) else pc.copy(rows = pc.rows.map { if (it.key == key) it.copy(volume = volume) else it })
 
-    fun withMuted(pc: MixerState, key: String, muted: Boolean): MixerState =
-        if (key == MixerState.MASTER) pc.copy(master = pc.master.copy(muted = muted)) else pc.copy(rows = pc.rows.map { if (it.key == key) it.copy(muted = muted) else it })
+    fun withMuted(pc: MixerState, key: String, muted: Boolean): MixerState = when (key) {
+        MixerState.MASTER -> pc.copy(master = pc.master.copy(muted = muted))
+        MixerState.MIC -> if (pc.micMuted == null) pc else pc.copy(micMuted = muted)
+        else -> pc.copy(rows = pc.rows.map { if (it.key == key) it.copy(muted = muted) else it })
+    }
 
-    /** 今のミュート(行が無ければ null)。 */
-    fun muted(pc: MixerState, key: String): Boolean? = if (key == MixerState.MASTER) pc.master.muted else pc.rows.firstOrNull { it.key == key }?.muted
+    /** 今のミュート(行・マイクが無ければ null)。 */
+    fun muted(pc: MixerState, key: String): Boolean? = when (key) {
+        MixerState.MASTER -> pc.master.muted
+        MixerState.MIC -> pc.micMuted
+        else -> pc.rows.firstOrNull { it.key == key }?.muted
+    }
 }
 
-/** プリセットの選択(0x62)・元に戻す(0x63)・保存(0x64)まわりの決まり。 */
+/** 音の高さの目盛り: ピーク(音量を掛ける前)× 音量を dB に直す。 */
+object Meter {
+    /** 見せる幅(dB)。これより小さい音は底。 */
+    const val RANGE_DB = 48f
+    /** 1 ms に下がる量(いっぱいの高さを 1 として。約 0.8 秒で底まで)。 */
+    const val FALL_PER_MS = 0.0012f
+    /** 1 回に進める時間の上限(描き手が止まっていた後に、一気に落とさない)。 */
+    const val MAX_STEP_MS = 100L
+
+    /** 0〜1 の高さ。[peak] は 0〜255、[volume] は 0〜100。 */
+    fun height(peak: Int, volume: Int): Float {
+        val v = peak.coerceIn(0, 255) / 255f * volume.coerceIn(0, 100) / 100f
+        return if (v <= 0f) 0f else (1f + 20f * log10(v) / RANGE_DB).coerceIn(0f, 1f)
+    }
+
+    /** 柱の段の数(1 段 2 dB)と、点ける数(音があれば 1 段は点く)。 */
+    const val SEGMENTS = 24
+
+    fun lit(height: Float): Int = ceil(height * SEGMENTS).toInt().coerceIn(0, SEGMENTS)
+}
+
+/**
+ * 見せている音の高さ(行の key か "master" → 0〜1)。上がる時はすぐ、下がる時は [Meter.FALL_PER_MS] の速さ。
+ * 毎秒 10 回ほど変わるので UiState に入れない: 届いたら [push]、描く側が 1 コマごとに [advance] して描く段で [shown] を読む。
+ */
+class MeterBoard {
+    private val target = HashMap<String, Float>()
+    private val now = HashMap<String, Float>()
+    private var at = 0L
+    private val pushed = Channel<Unit>(Channel.CONFLATED)
+
+    /** 動いている高さが無い(次に届くまで描き直さなくてよい)。 */
+    val still: Boolean get() = target.all { (k, v) -> now[k] == v } && now.keys.all { it in target }
+
+    fun shown(key: String): Float = now[key] ?: 0f
+
+    /** 届いた高さ([pc] は最後に届いた MixerState。行の数が違えば捨てる)。消音の行は 0。 */
+    fun push(l: MixerLevels, pc: MixerState) {
+        if (l.rows.size != pc.rows.size) return
+        target.clear()
+        target[MixerState.MASTER] = if (pc.master.muted) 0f else Meter.height(l.whole, pc.master.volume)
+        pc.rows.forEachIndexed { i, r -> target[r.key] = if (r.muted) 0f else Meter.height(l.rows[i], r.volume) }
+        now.keys.retainAll(target.keys)
+        pushed.trySend(Unit)
+    }
+
+    /** [t] ms まで進める。 */
+    fun advance(t: Long) {
+        val fall = (t - at).coerceIn(0, Meter.MAX_STEP_MS) * Meter.FALL_PER_MS
+        at = t
+        for ((k, v) in target) now[k] = maxOf(v, shown(k) - fall)
+    }
+
+    /** 次に届くまで待つ。 */
+    suspend fun next() = pushed.receive()
+
+    fun clear() {
+        target.clear()
+        now.clear()
+        pushed.trySend(Unit)
+    }
+}
+
+/** 出力先の切り替え(0x66)と、プリセットの選択(0x62)・元に戻す(0x63)・保存(0x64)まわりの決まり。 */
 object MixerPresets {
     /** 返事待ちの印(presetPending)のうち、選んだプリセットの id でない物。 */
     const val UNDO = "#undo"
     const val SAVE = "#save"
+    const val OUTPUT = "#output"
 
     /** 名前の上限(PC と同じ 20 文字。UTF-16 の数)。 */
     const val MAX_NAME = 20
@@ -124,7 +207,8 @@ object MixerPresets {
         "full" -> UiText(R.string.mixer_preset_full, MAX_PRESETS)
         UNDO_GONE -> UiText(R.string.mixer_undo_gone)
         SAVE_NO_DEVICE -> UiText(R.string.mixer_save_no_device)
-        "disabled", "panic" -> UiText(R.string.result_stopped)
+        "panic" -> UiText(R.string.result_stopped)
+        "disabled" -> UiText(R.string.result_disabled)
         else -> UiText(R.string.result_failed)
     }
 

@@ -70,7 +70,7 @@ internal static partial class Program
 
         public List<Uri> Hosts { get; } = [];
 
-        public Task RunAsync(Uri ws, Func<string, Task> onMessage, CancellationToken ct)
+        public Task RunAsync(Uri ws, Action opened, Func<string, Task> onMessage, CancellationToken ct)
         {
             Interlocked.Increment(ref _connects);
             lock (Hosts)
@@ -78,6 +78,7 @@ internal static partial class Program
                 Hosts.Add(ws);
             }
 
+            opened();
             return Task.Delay(Timeout.Infinite, ct);
         }
 
@@ -146,52 +147,71 @@ internal static partial class Program
         Check(host.Settings.Dashboard.Pages.Count == 1 && dv.PageArea.Visibility == Visibility.Visible && dv.NoTiles.Visibility == Visibility.Visible
             && dv.TileCount.Text == $"0 / {DashLimits.MaxTiles}", "ページを足すとタイルの無いページが出る");
 
-        dv.SelectKind("cpu");
-        dv.SaveTile();
-        dv.SelectKind("disk");
+        dv.AddTile("cpu");
+        dv.AddTile("disk");
         dv.DriveBox.Text = "dd";
-        dv.SaveTile();
-        Check(Tiles(host).Count == 1 && dv.DriveError.Visibility == Visibility.Visible, "ドライブの形が違うと欄の下に文を出して足さない");
+        dv.Commit();
+        Check(Tiles(host) is [_, { Drive: "C:" }] && dv.DriveError.Visibility == Visibility.Visible && dv.DriveBox.Text == "dd", "ドライブの形が違うと欄の下に文を出して、書かない(打った字は残す)");
         dv.DriveBox.Text = "d";
-        dv.SaveTile();
-        dv.SelectKind("fan");
+        dv.Commit();
+        dv.AddTile("fan");
         dv.FanBox.Text = "0";
-        dv.SaveTile();
-        Check(Tiles(host).Count == 2 && dv.FanError.Visibility == Visibility.Visible, "ファンの番号 0 は足さない");
+        dv.Commit();
+        Check(Tiles(host) is [_, { Drive: "D:" }, { Fan: "fan:1" }] && dv.FanError.Visibility == Visibility.Visible, "ファンの番号 0 は書かない");
         dv.FanBox.Text = "2";
-        dv.SaveTile();
-        dv.SelectKind("cpuTemp");
+        dv.Commit();
+        Check(dv.FanError.Visibility != Visibility.Visible, "直したら文を消す");
+        dv.AddTile("cpuTemp");
         dv.WarnBox.Text = "200";
-        dv.SaveTile();
-        Check(Tiles(host).Count == 3 && dv.WarnError.Visibility == Visibility.Visible, "しきい値 200 ℃ は足さない");
+        dv.Commit();
+        Check(Tiles(host)[3].WarnAt == DashboardView.DefaultWarnAt && dv.WarnError.Visibility == Visibility.Visible, "しきい値 200 ℃ は書かない(既定の 85 のまま)");
+        dv.WarnBox.Text = "NaN";
+        dv.Commit();
+        Check(Tiles(host)[3].WarnAt == DashboardView.DefaultWarnAt && dv.WarnError.Visibility == Visibility.Visible, "しきい値 NaN は書かない(通ると、その後の設定の保存が全部失敗する)");
         dv.WarnBox.Text = "80";
-        dv.SaveTile();
-        dv.SelectKind("monitor");
-        dv.SaveTile();
-        Check(Tiles(host).Count == 4 && dv.MonitorError.Text == Strings.Get("Dash_MonitorNone"), "監視の対象が無いと「先に『監視』で足す」");
+        dv.Commit();
+        dv.AddTile("monitor");
+        Check(Tiles(host).Count == 4 && dv.PageMessage.Visibility == Visibility.Visible && dv.PageMessageText.Text == Strings.Get("Dash_MonitorNone")
+            && dv.PageMessageGo.Visibility == Visibility.Visible, "監視の対象が無いと「先に『監視』で足す」と行き先");
+        Click(dv.PageMessageGo);
+        Check(view.MonitorPage.Visibility == Visibility.Visible && dv.PageMessage.Visibility != Visibility.Visible, "行き先のボタンで「監視」の画面へ");
+        view.ShowSection(MainView.DashboardSection);
         var t = Tiles(host);
         Check(t[0] is { Kind: "cpu", Title: "CPU", Unit: "%" } && t[1] is { Kind: "disk", Drive: "D:", Unit: "%" } && t[1].Title == Strings.Format("Dash_DiskTitle", "D:")
-            && t[2] is { Kind: "fan", Fan: "fan:2", Unit: "rpm" } && t[3] is { Kind: "cpuTemp", WarnAt: 80, Unit: "\u2103" },
+            && t[2] is { Kind: "fan", Fan: "fan:2", Unit: "rpm" } && t[2].Title == Strings.Format("Dash_FanTitle", "2") && t[3] is { Kind: "cpuTemp", WarnAt: 80, Unit: "\u2103" },
             $"種類ごとの欄がタイルに入る: {string.Join(", ", t.Select(x => $"{x.Kind}/{x.Title}/{x.Drive}{x.Fan}{x.WarnAt}"))}");
-        var rows = dv.TileList.Items.Cast<DashTileRow>().ToList();
-        Check(rows.Count == 4 && rows[0] is { Number: 1, CanUp: false, CanDown: true } && rows[3] is { CanDown: false } && rows[1].Detail == "D:",
-            "並びの行: 番号・上下のボタン・種類ごとの補足");
+        Check(dv.Tiles.Select(c => c.Id).SequenceEqual(t.Select(x => x.Id)) && dv.Tiles.Select(c => c.Number).SequenceEqual([1, 2, 3, 4]) && dv.Tiles.All(c => c.Count == 4)
+            && dv.TileCount.Text == $"4 / {DashLimits.MaxTiles}" && dv.NoTiles.Visibility != Visibility.Visible, "下絵に並びの順で出て、何番目かが付く");
+        dv.SelectTile(t[0].Id);
+        Check(!dv.EarlierButton.IsEnabled && dv.LaterButton.IsEnabled, "先頭のタイルは「前へ」を押せない");
+        dv.SelectTile(t[3].Id);
+        Check(dv.EarlierButton.IsEnabled && !dv.LaterButton.IsEnabled, "最後のタイルは「後ろへ」を押せない");
 
         dv.MoveTile(t[3].Id, 0);
-        Check(Tiles(host).Select(x => x.Kind).SequenceEqual(["cpuTemp", "cpu", "disk", "fan"]), "引いて順番を変える(4 番目を先頭へ)");
-        dv.MoveTile(t[3].Id, 1);
-        Check(Tiles(host).Select(x => x.Kind).SequenceEqual(["cpu", "cpuTemp", "disk", "fan"]), "下へ 1 つ");
+        Check(Tiles(host).Select(x => x.Kind).SequenceEqual(["cpuTemp", "cpu", "disk", "fan"]), "順番を変える(4 番目を先頭へ)");
+        Click(dv.LaterButton);
+        Check(Tiles(host).Select(x => x.Kind).SequenceEqual(["cpu", "cpuTemp", "disk", "fan"]) && dv.SelectedId == t[3].Id, "「後ろへ」で 1 つ(選びはそのまま)");
+        Click(dv.EarlierButton);
+        Click(dv.LaterButton);
+        Check(Tiles(host).Select(x => x.Kind).SequenceEqual(["cpu", "cpuTemp", "disk", "fan"]), "「前へ」と「後ろへ」で元の並び");
 
         var cpu = Tiles(host)[0];
-        dv.EditTile(cpu.Id);
-        Check(dv.FormBox.Header as string == Strings.Get("Dash_EditHeader") && dv.TitleBox.Text == "CPU" && dv.CancelEditButton.Visibility == Visibility.Visible
-            && dv.TileList.Items.Cast<DashTileRow>().Single(r => r.Editing).Id == cpu.Id, "「変える」で欄に値が入り、その行が灯る");
+        dv.SelectTile(cpu.Id);
+        Check(dv.SideBox.Header as string == Strings.Get("Dash_EditHeader") && dv.TitleBox.Text == "CPU" && dv.EditForm.Visibility == Visibility.Visible && dv.Palette.Visibility != Visibility.Visible
+            && dv.Board.SelectedItem is DashTileCell { Kind: "cpu" } sel && sel.Id == cpu.Id, "選ぶと、横の欄に値が入り、下絵のそのタイルに印が付く");
         dv.TitleBox.Text = "CPU 全体";
-        dv.SaveTile();
-        Check(Tiles(host).Count == 4 && Tiles(host)[0] is { Title: "CPU 全体", Id: var id } && id == cpu.Id && dv.FormBox.Header as string == Strings.Get("Dash_AddHeader"),
-            "変えると同じ ID のまま置き換わり、欄は「足す」に戻る");
-        dv.RemoveTile(Tiles(host)[3].Id);
-        Check(Tiles(host).Count == 3, "外す");
+        dv.Commit();
+        Check(Tiles(host).Count == 4 && Tiles(host)[0] is { Title: "CPU 全体", Id: var id } && id == cpu.Id, "見出しを変えても同じ ID のまま");
+        dv.TitleBox.Text = " ";
+        dv.Commit();
+        Check(Tiles(host)[0].Title == "CPU" && dv.TitleBox.Text == "CPU", "見出しを空にすると既定の題");
+        dv.TitleBox.Text = "CPU 全体";
+        Click(dv.BackButton);
+        Check(Tiles(host)[0].Title == "CPU 全体" && dv.SelectedId is null && dv.SideBox.Header as string == Strings.Get("Dash_AddHeader") && dv.Palette.Visibility == Visibility.Visible
+            && dv.EditForm.Visibility != Visibility.Visible, "「タイルを足す」で種類の一覧に戻る(打ちかけは書いてから)");
+        dv.SelectTile(Tiles(host)[3].Id);
+        Click(dv.RemoveButton);
+        Check(Tiles(host).Count == 3 && dv.SelectedId is null, "外す");
 
         var store = new SettingsStore(DeskSlate.Link.DataPaths.Resolve().Settings, SystemClock.Instance).Load().Settings;
         Check(store.Dashboard.Pages.Single().Tiles.Count == 3 && store.Dashboard.ToLayout().Pages.Single().Tiles[0].Title == "CPU 全体", "タイルが settings.json に残り、端末へ送る並びに出る");
@@ -200,8 +220,7 @@ internal static partial class Program
         var full = Enumerable.Range(0, DashLimits.MaxTiles).Select(i => new DashTileDef { Id = $"t{i}", Kind = "cpu", Title = $"CPU {i}" }).ToList();
         Await(host.ApplySettingsAsync(host.Settings with { Dashboard = new Dashboard { Pages = [new DashPageDef { Id = "p-full", Name = "full", Tiles = full }] } }));
         dv.Refresh(force: true);
-        dv.SelectKind("memory");
-        dv.SaveTile();
+        dv.AddTile("memory");
         Check(Tiles(host).Count == DashLimits.MaxTiles && dv.PageMessage.Visibility == Visibility.Visible
             && dv.PageMessageText.Text == Strings.Format("DashErr_too_many_tiles", DashLimits.MaxPages, DashLimits.MaxTiles)
             && dv.PageMessageText.Text.Contains("24", StringComparison.Ordinal), $"1 ページ 24 個を超えては足さない: {dv.PageMessageText.Text}");
@@ -213,8 +232,18 @@ internal static partial class Program
             && dv.PageMessageText.Text.Contains("10", StringComparison.Ordinal), $"ページは 10 個を超えて足さない: {dv.PageMessageText.Text}");
         Check(new[] { "too_many_pages", "too_many_tiles", "unknown_kind" }.All(c => Strings.TryGet("DashErr_" + c) is not null) && DashboardView.ErrorText("x") == Strings.Get("Err_Generic"),
             "DashRules の誤りの符号 3 つに文がある");
+        Check(dv.PageTabs.Items.Cast<DashPageTab>().Select(p => (p.Id, p.Name, p.Selected)).SequenceEqual(ten.Select((p, i) => (p.Id, p.Name, i == 0))), "ページの札が 10 枚、開いているのは 1 枚目");
         dv.DeletePage("p0");
-        Check(host.Settings.Dashboard.Pages.Count == DashLimits.MaxPages - 1 && host.Settings.Dashboard.Pages.All(p => p.Id != "p0"), "ページを消す");
+        Check(host.Settings.Dashboard.Pages.Count == DashLimits.MaxPages - 1 && host.Settings.Dashboard.Pages.All(p => p.Id != "p0")
+            && dv.PageTabs.Items.Cast<DashPageTab>().Single(p => p.Selected).Id == "p1", "ページを消すと、隣のページが開く");
+        string Next(string gone)
+        {
+            dv.OpenPage(gone);
+            dv.DeletePage(gone);
+            return dv.PageTabs.Items.Cast<DashPageTab>().Single(p => p.Selected).Id;
+        }
+
+        Check((Next("p5"), Next("p9")) == ("p6", "p8"), "途中のページを消すと次のページ、最後のページを消すと 1 つ前が開く");
         Check(DashboardView.NormalizeDrive("c") == "C:" && DashboardView.NormalizeDrive(@"e:\") == "E:" && DashboardView.NormalizeDrive("C:/x") is null, "ドライブの欄を C: の形にする");
 
         // センサーの取得: 確かめ → UAC で断られた(偽)→ オフのまま「管理者の確認が要ります」
@@ -249,10 +278,11 @@ internal static partial class Program
         dv.AskQuake();
         Check(view.OverlayBody.Text == Strings.Get("Dash_QuakeConfirm"), "地震を表示する時に §3.5 の確かめを出す");
         view.ConfirmOverlay();
-        Check(WaitFor(() => host.Settings.QuakeEnabled) && dv.QuakeCheck.IsChecked == true
-            && dv.QuakeStateText.Text == Strings.Get("Quake_State_" + DashboardView.QuakeStateOf(host)), $"「表示する」でオン、状態の文: {dv.QuakeStateText.Text}");
+        // 状態は別のスレッドで進むので、画面が追い付くのを待つ
+        Check(WaitFor(() => host.Settings.QuakeEnabled && dv.QuakeCheck.IsChecked == true
+            && dv.QuakeStateText.Text == Strings.Get("Quake_State_" + DashboardView.QuakeStateOf(host))), $"「表示する」でオン、状態の文: {dv.QuakeStateText.Text}");
         view.RefreshDashboard();
-        Check(view.FooterText.Text.Contains(Strings.Get("Quake_State_" + DashboardView.QuakeStateOf(host)), StringComparison.Ordinal)
+        Check(WaitFor(() => view.FooterText.Text.Contains(Strings.Get("Quake_State_" + DashboardView.QuakeStateOf(host)), StringComparison.Ordinal))
             && view.FooterText.Text.Contains(Strings.Get("Footer_Sensor_disabled"), StringComparison.Ordinal), $"下の行にセンサーと地震: {view.FooterText.Text}");
         dv.SetQuake(false);
         Check(!host.Settings.QuakeEnabled && dv.QuakeStateText.Text == Strings.Get("Quake_State_off"), "地震を切る");
@@ -263,7 +293,8 @@ internal static partial class Program
 
     // ===== P6 =====
 
-    private static readonly MonitorDef SshMonitor = new() { Id = "m-ssh", Name = "借りたサーバ SSH", Type = "tcp", Host = "10.8.0.2", Port = 22 };
+    private const string SshName = "借りたサーバ SSH";
+    private static readonly MonitorDef SshMonitor = new() { Id = "m-ssh", Name = SshName, Type = "tcp", Host = "10.8.0.2", Port = 22 };
     private static readonly MonitorDef BotMonitor = new() { Id = "m-bot", Name = "Bot の心拍", Type = "file", Path = @"D:\sync\heartbeat.txt", MaxAgeSec = 180 };
     private static readonly MonitorDef SiteMonitor = new() { Id = "m-site", Name = "サイト", Type = "http", Url = "https://example.com/health", IntervalSec = 60, TimeoutMs = 5000 };
 
@@ -354,15 +385,22 @@ internal static partial class Program
         // P5 の監視のタイル: 対象を選んで足す・変えても対象が残る
         var dv = view.DashboardPage;
         dv.AddPage();
-        dv.SelectKind("monitor");
-        dv.MonitorBox.SelectedItem = host.Settings.Monitors[0];
-        dv.SaveTile();
+        dv.AddTile("monitor");
         Check(Tiles(host).SingleOrDefault() is { Kind: "monitor", MonitorId: var mid, Title: var mt } && mid == ssh && mt == SshMonitor.Name,
-            "監視のタイルは選んだ対象の ID を持ち、見出しは対象の名前");
-        dv.EditTile(Tiles(host)[0].Id);
-        Check((dv.MonitorBox.SelectedItem as MonitorDef)?.Id == ssh, "監視のタイルを「変える」と対象が選ばれている");
-        dv.SaveTile();
-        Check(Tiles(host).Single().MonitorId == ssh, "変えた後も対象の ID が残る");
+            "監視のタイルは対象の ID を持ち、見出しは対象の名前");
+        dv.SelectTile(null);
+        dv.SelectTile(Tiles(host)[0].Id);
+        Check((dv.MonitorBox.SelectedItem as MonitorDef)?.Id == ssh && dv.MonitorError.Visibility != Visibility.Visible, "監視のタイルを選ぶと対象が選ばれている");
+        dv.Commit();
+        Check(Tiles(host).Single().MonitorId == ssh, "そのまま欄を離れても対象の ID が残る");
+        dv.AddTile("monitor");
+        var second = host.Settings.Monitors[1].Id;
+        Check(Tiles(host) is [_, { MonitorId: var added }] && added == second, "2 枚目は、まだこのページに無い対象");
+        dv.MonitorBox.SelectedItem = host.Settings.Monitors[0];
+        Check(Tiles(host)[1] is { MonitorId: var picked, Title: SshName } && picked == ssh, "対象を選び替えると、すぐ書いて、既定のままの見出しも付け替える");
+        dv.TitleBox.Text = "自分で付けた題";
+        dv.MonitorBox.SelectedItem = host.Settings.Monitors[1];
+        Check(Tiles(host)[1] is { Title: "自分で付けた題", MonitorId: var other } && other == second, "自分で付けた見出しは、対象を替えても残す");
         Await(host.ApplySettingsAsync(host.Settings with { Dashboard = new Dashboard() }));
 
         // 状態と直近 60 回(作り物)。描き直しの間引き
@@ -377,8 +415,12 @@ internal static partial class Program
         var source = mv.MonitorList.ItemsSource;
         mv.ShowStatuses(SampleStatuses());
         Check(ReferenceEquals(source, mv.MonitorList.ItemsSource), "中身が同じなら表を作り直さない(1 秒ごとの描き直しで選びを外さない)");
+        Check(mv.WhyPanel.Visibility != Visibility.Visible, "正常な対象には、理由の説明を出さない");
+        mv.Select("m-bot");
+        Check(mv.WhyPanel.Visibility == Visibility.Visible && mv.WhyText.Text == "stale: " + Strings.Get("Mon_Why_stale") && rows[1].Why == Strings.Get("Mon_Why_stale"), $"異常な対象は、理由の符号の意味を下に: {mv.WhyText.Text}");
+        Check(MonitorView.WhyOf("status 503") == Strings.Get("Mon_Why_status") && MonitorView.WhyOf("何か") == Strings.Get("Mon_Why_error"), "状態の番号と、知らない符号の説明");
         mv.Select("m-site");
-        Check(mv.RecentBar.Items.Count == 0 && mv.RecentNone.Visibility == Visibility.Visible, "結果の無い対象は「まだ結果がありません」");
+        Check(mv.RecentBar.Items.Count == 0 && mv.RecentNone.Visibility == Visibility.Visible && mv.WhyPanel.Visibility != Visibility.Visible, "結果の無い対象は「まだ結果がありません」");
         view.ShowMonitorBadge(1);
         Check(view.NavMonitorBadge.Visibility == Visibility.Visible && view.NavMonitorCount.Text == "1", "左の一覧の「監視」に異常の数");
         view.ShowMonitorBadge(0);
@@ -475,19 +517,19 @@ internal static partial class Program
         Shot(stage, W, null, P("p5-dashboard-full"));
         Shot(stage, NarrowW, null, P("p5-dashboard-narrow-full"));
 
-        // P5: ディスクのタイルを変えている途中で、ドライブの誤り。センサーは UAC で断られた・ドライバが無い、地震は受信できていない
-        dv.EditTile("s4");
+        // P5: ディスクのタイルを直している途中で、ドライブの誤り。センサーはドライバが無い、地震は受信できていない
+        dv.SelectTile("s4");
         dv.DriveBox.Text = "CC";
-        dv.SaveTile();
+        dv.Commit();
         dv.ShowSensorState("driver_missing");
         dv.ShowQuakeState("lost", sandbox: false);
         Shot(stage, W, null, P("p5-edit-error-full"));
-        dv.SelectKind("monitor");
-        dv.MonitorBox.SelectedItem = null;
-        dv.SaveTile();
-        dv.SelectKind("cpuTemp");
+        Shot(stage, NarrowW, null, P("p5-edit-error-narrow-full"));
+        dv.SelectTile("s7");
+        Shot(stage, W, null, P("p5-edit-monitor-full"));
+        dv.SelectTile("s8");
         Shot(stage, NarrowW, null, P("p5-edit-temp-narrow-full"));
-        dv.CancelEdit();
+        dv.SelectTile(null);
         Await(host.ApplySettingsAsync(host.Settings with { SensorHostEnabled = false }));
         view.Refresh();
 

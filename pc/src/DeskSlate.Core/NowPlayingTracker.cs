@@ -1,5 +1,6 @@
 // 再生中の曲(NowPlaying 0x58・NowPlayingArt 0x59)を「変わった時だけ」送るための覚え(目玉の 4 機能 §2)。DeskHub がセッションごとに 1 つ作り、1 秒ごとに Next を呼ぶ。
 // 位置だけの進みでは送らない(端末が自分の時計で進める)。前に送った位置から時計で進めた見込みと 2 秒より大きくずれたら送り直す(シーク・一時停止の間の動き)。
+// 端末が位置を動かした時は、アプリが受けたかどうかに関わらず 1 回送り直す(Again。端末は動かした位置を先に出しているので、受けないアプリなら元へ戻る)。
 // 絵は中身が変わった時だけ、番号(artId)を 1 つ増やして NowPlaying より先に送る。番号はセッションの間 1 から増やし、オフにしても戻さない。
 using System.Buffers.Binary;
 
@@ -18,6 +19,10 @@ public sealed class NowPlayingTracker
     private long _lastUs;
     private byte[]? _art;
     private uint _artId;
+    private bool _again;
+
+    /// <summary>次の Next は、変わっていなくても送る。</summary>
+    public void Again() => _again = true;
 
     /// <summary>
     /// 今の情報から、送る物を決める。Art は NowPlayingArt の payload([artId u32 BE][JPEG])で、Message より先に送る。どちらも無ければ送らない。
@@ -42,12 +47,13 @@ public sealed class NowPlayingTracker
 
         var msg = info is not { Title.Length: > 0 }
             ? Empty
-            : new NowPlayingMsg(Cut(info.Title), Cut(info.Artist), info.Playing, info.PositionMs, info.DurationMs, _art is null ? null : _artId);
-        if (_last is { } last && artFrame is null && Same(last, msg, nowUs))
+            : new NowPlayingMsg(Cut(info.Title), Cut(info.Artist), info.Playing, info.PositionMs, info.DurationMs, _art is null ? null : _artId, info.CanSeek ? true : null);
+        if (!_again && _last is { } last && artFrame is null && Same(last, msg, nowUs))
         {
             return (null, null);
         }
 
+        _again = false;
         _last = msg;
         _lastUs = nowUs;
         return (artFrame, msg);

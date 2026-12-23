@@ -1,4 +1,4 @@
-// 読み取りのタブ(T4。画面設計書 §4.5、FR-23・FR-25・D-14・D-15): 「バーコード」と「写真」の切り替え、カメラの面とファインダーの四隅、
+// 読み取りのタブ(T4。画面設計書 §4.5、FR-23・FR-25・D-14・D-15): バーコードと写真(どちらかは上の行の切り替え = Shell が決める)、カメラの面とファインダーの四隅、
 // 履歴 20 件、撮る → 確かめ(送る・撮り直す)→ 進み具合と結果、権限を求める画面。カメラはこのタブが出ている間だけ開く(INV-13)。
 // 送る・結果を受けるのは Connector(Android-A)。ここは読んで呼ぶだけで、読んだ中身はログに書かない(INV-11)。
 package io.github.takosasidev.deskslate
@@ -38,21 +38,18 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -68,7 +65,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -80,7 +76,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -110,24 +105,35 @@ import androidx.compose.ui.geometry.Size as Box2
 
 private enum class ScanMode { BARCODE, PHOTO }
 
-/** 撮って縮めた写真と、確かめの画面の小さな絵。 */
-private class Shot(val jpeg: ByteArray, val thumb: Bitmap)
+/** 写真の鍵の置き方: 文の横、文の下に横並び(狭い縦向き)、文の下に縦積み(横向きの右の柱)。 */
+private enum class Keys { BESIDE, BELOW, STACKED }
+
+/** これより狭い縦向きは、鍵を文の下に。横向きの右の柱の幅。 */
+private val NARROW = 480.dp
+private val SIDE = 208.dp
 
 /** 読めた時に四隅を光らせる長さ。 */
 private const val FLASH_MS = 450L
 
 /**
+ * @param photoMode 「写真」を選んでいる間は真、「バーコード」は偽。
+ * @param shot 撮って確かめている写真(送り終わるまで Connector が持つ。タブが替わっても、送りに失敗しても残る)。
+ * @param live つながっている間だけ真。偽の間はカメラを閉じる。
  * @param enabled 非常停止の間や機能がオフの間は偽(読んでも送らない。画面は薄く)。
  * @param onScanned 読めた文字(同じ内容は 2 秒の間は呼ばない・50 ms 震えるのはこの部品の中)。format は §9.3 の ScanText の format(EAN_13 など ZXing の名前)。
- * @param onPhoto 撮った写真を JPEG(長辺 2560 以下・品質 85)にしたバイト列。
+ * @param onShot 撮った写真(長辺 2560 以下・品質 85 の JPEG)。null は「撮り直す」。
  */
 @Composable
 fun ScanTab(
+    photoMode: Boolean,
     history: List<ScanHistoryItem>,
     photo: PhotoUiState?,
+    shot: Shot?,
+    live: Boolean,
     enabled: Boolean,
     onScanned: (format: String, text: String) -> Unit,
-    onPhoto: (jpeg: ByteArray) -> Unit,
+    onShot: (Shot?) -> Unit,
+    onSend: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -157,10 +163,9 @@ fun ScanTab(
         return
     }
 
-    var mode by rememberSaveable { mutableStateOf(ScanMode.BARCODE) }
-    var shot by remember { mutableStateOf<Shot?>(null) }
+    val mode = if (photoMode) ScanMode.PHOTO else ScanMode.BARCODE
     var capturing by remember { mutableStateOf(false) }
-    var captureFailed by remember { mutableStateOf(false) }
+    var captureFailed by remember(mode) { mutableStateOf(false) }
     var cameraFailed by remember { mutableStateOf(false) }
     var hits by remember { mutableIntStateOf(0) }
     val capture = remember { mutableStateOf<ImageCapture?>(null) }
@@ -169,7 +174,10 @@ fun ScanTab(
     val view = LocalView.current
     // 解析のスレッドと非同期の戻りからは、いつも今の値を読む
     val current by rememberUpdatedState(enabled)
+    val shooting by rememberUpdatedState(photoMode)
+    val failed by rememberUpdatedState { captureFailed = true }
     val scanned by rememberUpdatedState(onScanned)
+    val taken by rememberUpdatedState(onShot)
 
     fun onRead(d: Decoded) {
         if (!current || !dedup.accept(d.text, SystemClock.elapsedRealtime())) return
@@ -202,9 +210,9 @@ fun ScanTab(
                     val thumb = jpeg?.let { runCatching { previewBitmap(it) }.getOrNull() }
                     main.post {
                         capturing = false
-                        // 撮っている間に「バーコード」へ替えていたら捨てる(映像を覆わない)
-                        if (mode != ScanMode.PHOTO) return@post
-                        if (jpeg != null && thumb != null) shot = Shot(jpeg, thumb) else captureFailed = true
+                        // 撮っている間に「バーコード」へ替えていたら捨てる
+                        if (!shooting) return@post
+                        if (jpeg != null && thumb != null) taken(Shot(jpeg, thumb)) else failed()
                     }
                 }
             }
@@ -212,55 +220,55 @@ fun ScanTab(
             override fun onError(exception: ImageCaptureException) {
                 AppLog.w("写真を撮れない: ${exception.imageCaptureError}")
                 capturing = false
-                captureFailed = true
+                failed()
             }
         })
     }
 
-    val switch: @Composable () -> Unit = {
-        ModeSwitch(mode) {
-            mode = it
-            shot = null
-            captureFailed = false
-        }
-    }
     val camera: @Composable (Modifier) -> Unit = { m ->
         CameraFrame(
-            mode, owner, shot?.thumb?.takeIf { mode == ScanMode.PHOTO }, cameraFailed, hits, { current }, main,
+            mode, live, owner, shot?.thumb?.takeIf { mode == ScanMode.PHOTO }, cameraFailed, hits, { current }, main,
             onRead = ::onRead, onCapture = { capture.value = it }, onFailed = { cameraFailed = it }, modifier = m,
         )
     }
     // 写真は 1 枚ずつ(PhotoUiState が 1 枚の形)。送っている間は次を送らない
     val sending = photo?.state == ScanState.SENDING
-    val controls: @Composable () -> Unit = {
+    val controls: @Composable (Keys) -> Unit = { keys ->
         Controls(
-            mode, enabled, photo, shot != null, capturing, captureFailed, sending,
+            keys, mode, enabled, photo, shot != null, ready = capture.value != null, capturing, captureFailed, sending,
             onTake = ::take,
-            onRetake = { shot = null },
-            onSend = {
-                val s = shot
-                if (s != null && current && !sending) {
-                    onPhoto(s.jpeg)
-                    shot = null
-                }
-            },
+            onRetake = { onShot(null) },
+            onSend = onSend,
         )
     }
 
     BoxWithConstraints(modifier) {
-        if (maxWidth < maxHeight) {
-            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                switch()
+        val tall = maxWidth < maxHeight
+        val narrow = maxWidth < NARROW
+        if (photoMode) {
+            // 写真は、写る範囲(4:3)のままの形で大きく見せる(枠の形が違うと、端が切れて見える)。バーコードの履歴は出さない
+            if (tall) {
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { camera(Modifier.aspectRatio(3f / 4f)) }
+                    controls(if (narrow) Keys.BELOW else Keys.BESIDE)
+                }
+            } else {
+                Row(Modifier.fillMaxSize(), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) { camera(Modifier.aspectRatio(4f / 3f)) }
+                    Box(Modifier.width(SIDE)) { controls(Keys.STACKED) }
+                }
+            }
+        } else if (tall) {
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 camera(Modifier.fillMaxWidth().weight(1.4f))
-                controls()
+                controls(Keys.BESIDE)
                 HistoryPanel(history, Modifier.fillMaxWidth().weight(1f))
             }
         } else {
-            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                Column(Modifier.weight(1.6f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    switch()
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1.8f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     camera(Modifier.fillMaxWidth().weight(1f))
-                    controls()
+                    controls(Keys.BESIDE)
                 }
                 HistoryPanel(history, Modifier.weight(1f).fillMaxHeight())
             }
@@ -280,6 +288,7 @@ private fun hasCamera(context: Context) =
 @Composable
 private fun CameraFrame(
     mode: ScanMode,
+    live: Boolean,
     owner: LifecycleOwner,
     thumb: Bitmap?,
     failed: Boolean,
@@ -302,7 +311,8 @@ private fun CameraFrame(
     }
     val read by rememberUpdatedState(onRead)
     val canRead by rememberUpdatedState(readEnabled)
-    DisposableEffect(mode, owner) {
+    DisposableEffect(mode, live, owner) {
+        if (!live) return@DisposableEffect onDispose {}
         var disposed = false
         var provider: ProcessCameraProvider? = null
         val useCases = mutableListOf<UseCase>()
@@ -370,7 +380,7 @@ private fun CameraFrame(
                 Modifier.fillMaxSize().background(Palette.Bg),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
             ) {
-                GlyphBadge(Glyphs.Scan, Palette.Warning)
+                GlyphBadge(if (mode == ScanMode.PHOTO) Glyphs.Camera else Glyphs.Scan, Palette.Warning)
                 Text(stringResource(R.string.scan_camera_failed), style = MaterialTheme.typography.bodyLarge, color = Palette.Warning)
             }
         }
@@ -437,44 +447,17 @@ private fun DrawScope.corners(r: Rect, color: Color, length: Float, stroke: Floa
     }
 }
 
-// ---- 上の切り替えと下の操作 ----
+// ---- 下の操作 ----
 
-/** 「バーコード」「写真」の切り替え(暗い升の中に 2 つ。選んだ方を青緑に)。 */
-@Composable
-private fun ModeSwitch(mode: ScanMode, onChange: (ScanMode) -> Unit) {
-    val shape = MaterialTheme.shapes.medium
-    Row(
-        Modifier.height(56.dp).background(Palette.Bg, shape).border(1.dp, Palette.Border, shape).padding(4.dp).selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        ScanMode.entries.forEach { m ->
-            val on = m == mode
-            val bg by animateColorAsState(if (on) Palette.Accent.copy(alpha = 0.18f) else Color.Transparent, tween(160), label = "mode")
-            val ink = if (on) Palette.Accent else Palette.TextMuted
-            Row(
-                Modifier.fillMaxHeight().widthIn(min = 140.dp).clip(RoundedCornerShape(8.dp)).background(bg)
-                    .selectable(selected = on, role = Role.Tab, onClick = { onChange(m) }).padding(horizontal = 20.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
-            ) {
-                val glyph = if (m == ScanMode.BARCODE) Glyphs.Scan else Glyphs.icon("camera")
-                glyph?.let { Icon(it, contentDescription = null, tint = ink, modifier = Modifier.size(22.dp)) }
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    stringResource(if (m == ScanMode.BARCODE) R.string.scan_mode_barcode else R.string.scan_mode_photo),
-                    style = MaterialTheme.typography.labelLarge, color = ink,
-                )
-            }
-        }
-    }
-}
-
-/** カメラの下の行。バーコード: 案内の文。写真: 写真の状態と「撮る」、撮った後は「撮り直す」「送る」。 */
+/** カメラの下の行。バーコード: 案内の文。写真: 写真の状態と「撮る」(カメラが開くまで押せない)、撮った後は「撮り直す」「送る」。 */
 @Composable
 private fun Controls(
+    keys: Keys,
     mode: ScanMode,
     enabled: Boolean,
     photo: PhotoUiState?,
     hasShot: Boolean,
+    ready: Boolean,
     capturing: Boolean,
     captureFailed: Boolean,
     sending: Boolean,
@@ -482,35 +465,47 @@ private fun Controls(
     onRetake: () -> Unit,
     onSend: () -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (mode == ScanMode.BARCODE) {
+    if (mode == ScanMode.BARCODE) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
             StatusLine(
                 if (enabled) Palette.Accent else Palette.TextMuted,
                 stringResource(if (enabled) R.string.scan_hint else R.string.scan_hint_stopped), lit = enabled, ink = Palette.TextMuted,
             )
-            return@Row
         }
-        Box(Modifier.weight(1f)) {
-            when {
-                capturing -> StatusLine(Palette.Connecting, stringResource(R.string.scan_capturing))
-                captureFailed -> StatusLine(Palette.Warning, stringResource(R.string.scan_capture_failed))
-                !enabled -> StatusLine(Palette.TextMuted, stringResource(R.string.result_stopped), lit = false)
-                photo != null -> PhotoStatus(photo)
-                else -> Text(stringResource(R.string.scan_photo_hint), style = MaterialTheme.typography.bodyLarge, color = Palette.TextMuted)
-            }
+        return
+    }
+    val status: @Composable () -> Unit = {
+        when {
+            capturing -> StatusLine(Palette.Connecting, stringResource(R.string.scan_capturing))
+            captureFailed -> StatusLine(Palette.Warning, stringResource(R.string.scan_capture_failed))
+            !enabled -> StatusLine(Palette.TextMuted, stringResource(R.string.result_stopped), lit = false)
+            photo != null -> PhotoStatus(photo)
+            else -> Text(
+                stringResource(if (hasShot) R.string.scan_photo_confirm else R.string.scan_photo_hint),
+                style = MaterialTheme.typography.bodyLarge, color = Palette.TextMuted,
+            )
         }
-        Spacer(Modifier.width(16.dp))
-        // 押せない間は薄くし、押しても何もしない(鍵の部品に enabled が無いので、呼ぶ側で止める)
-        val dim = Modifier.alpha(if (enabled && !capturing) 1f else 0.4f)
+    }
+    val buttons: @Composable (Modifier) -> Unit = { m ->
         if (hasShot) {
-            SecondaryButton(stringResource(R.string.scan_retake), icon = Glyphs.Retry, onClick = onRetake)
-            Spacer(Modifier.width(12.dp))
-            val canSend = enabled && !sending
-            PrimaryButton(stringResource(R.string.scan_send), modifier = Modifier.alpha(if (canSend) 1f else 0.4f), icon = Glyphs.Arrow) {
-                if (canSend) onSend()
-            }
+            SecondaryButton(stringResource(R.string.scan_retake), modifier = m, icon = Glyphs.Retry, enabled = !sending, onClick = onRetake)
+            PrimaryButton(stringResource(R.string.scan_send), modifier = m, icon = Glyphs.Arrow, enabled = enabled && !sending, onClick = onSend)
         } else {
-            PrimaryButton(stringResource(R.string.scan_take), modifier = dim, icon = Glyphs.icon("camera")) { if (enabled) onTake() }
+            PrimaryButton(stringResource(R.string.scan_take), modifier = m, icon = Glyphs.icon("camera"), enabled = enabled && ready && !capturing, onClick = onTake)
+        }
+    }
+    when (keys) {
+        Keys.BESIDE -> Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { status() }
+            buttons(Modifier)
+        }
+        Keys.BELOW -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.heightIn(min = 56.dp), contentAlignment = Alignment.CenterStart) { status() }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { buttons(Modifier.weight(1f)) }
+        }
+        Keys.STACKED -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            status()
+            buttons(Modifier.fillMaxWidth())
         }
     }
 }
@@ -520,7 +515,7 @@ private fun StatusLine(color: Color, text: String, lit: Boolean = true, ink: Col
     Row(verticalAlignment = Alignment.CenterVertically) {
         Lamp(color, lit = lit, diameter = 12.dp)
         Spacer(Modifier.width(12.dp))
-        Text(text, style = MaterialTheme.typography.bodyLarge, color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(text, style = MaterialTheme.typography.bodyLarge, color = ink, maxLines = 3, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -549,7 +544,8 @@ private fun PhotoStatus(photo: PhotoUiState) {
 private fun photoReason(reason: String?): Int = when (reason) {
     "too_large" -> R.string.scan_photo_too_large
     "not_jpeg", "hash_mismatch", "write_failed" -> R.string.scan_photo_write_failed
-    "panic", "disabled" -> R.string.result_stopped
+    "panic" -> R.string.result_stopped
+    "disabled" -> R.string.result_disabled
     else -> R.string.scan_photo_send_failed
 }
 
@@ -622,7 +618,8 @@ private fun historyText(item: ScanHistoryItem): Int = when (item.state) {
         "too_long" -> R.string.scan_state_too_long
         "blocked_app" -> R.string.result_blocked_app
         "busy" -> R.string.result_busy // ボタンの文字やマルチを打っている途中
-        "panic", "disabled" -> R.string.result_stopped
+        "panic" -> R.string.result_stopped
+        "disabled" -> R.string.result_disabled
         else -> R.string.scan_state_failed
     }
 }
