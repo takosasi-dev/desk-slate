@@ -14,8 +14,8 @@ android {
         applicationId = "io.github.takosasidev.deskslate"
         minSdk = 24
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.4.0"
     }
 
     // 配るのは release。debug は確かめ用(debuggable の間、端末は最適化をあきらめるので、古い端末では画面の動きが目に見えて重い)。

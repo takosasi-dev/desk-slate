@@ -122,7 +122,7 @@ internal static class PanelEdit
     /// <summary>「スクリプト」で動かす方が安全なファイル(中身が変わると動かなくなる)。</summary>
     public static bool IsScript(string path) => Path.GetExtension(path).ToLowerInvariant() is ".ps1" or ".bat" or ".cmd";
 
-    /// <summary>決めた物の名前(ラベルの案): ファイル・スクリプト・音は拡張子を取った名前、フォルダは名前、アドレスはサイトの名前、閉じるアプリは「○○を閉じる」。ほかは空。</summary>
+    /// <summary>決めた物の名前(ラベルの案): ファイル・スクリプト・音は拡張子を取った名前、フォルダは名前、アドレスはサイトの名前、閉じるアプリは「○○を閉じる」、OBS は場面か入力の名前。ほかは空。</summary>
     public static string NameOf(ButtonAction action) => PanelEditor.TrimLabel(action switch
     {
         OpenAction { Kind: "url" } o => Uri.TryCreate(o.Target, UriKind.Absolute, out var uri) ? uri.Host : o.Target,
@@ -130,7 +130,9 @@ internal static class PanelEdit
         OpenAction o => Path.GetFileNameWithoutExtension(o.Target),
         ScriptAction s => Path.GetFileNameWithoutExtension(s.Path),
         SoundAction s => Path.GetFileNameWithoutExtension(s.Path),
+        ObsAction { Name: { } name } => name,
         CloseAction { Exe.Length: > 0 } c => Strings.Format("Close_Label", PanelEditor.TrimLabel(Path.GetFileNameWithoutExtension(c.Exe), PanelLimits.MaxLabel - Strings.Format("Close_Label", "").Length)), // 長い時は、名前の方を切る
+        KeyDialAction d => KeyDialFields.NameOf(d),
         _ => "",
     });
 }

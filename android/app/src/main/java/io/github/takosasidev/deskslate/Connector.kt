@@ -225,6 +225,9 @@ class Connector private constructor(context: Context) {
     /** パネルの音量のつまみの間引き(key はボタンの ID)。PC の値は 1 秒ごとに届くので、離してからもそれより長く手元の値を見せる。 */
     private val dials = FaderBoard(DIAL_GRACE_MS)
     private val dialTick = Runnable { onDialTick() }
+    /** パネルのキーのつまみの間引き。 */
+    private val turns = TurnSender()
+    private val turnTick = Runnable { onTurnTick() }
     private val ringTick = Runnable { ui = ui.copy(ringing = Ringing.tick(ui.ringing, SystemClock.uptimeMillis())) }
     /** 押したままのパッドのボタン(1 = 左、2 = 右)。 */
     private val padHeld = HashSet<Int>()
@@ -536,7 +539,7 @@ class Connector private constructor(context: Context) {
     }
 
     private fun refreshDials(now: Long) {
-        ui = ui.copy(dials = dials.held(now)).dialTouch(dials.touched)
+        ui = ui.copy(dials = dials.held(now)).dialTouch(dials.touched || turns.active != null)
         main.removeCallbacks(dialTick)
         dials.nextDue()?.let { main.postAtTime(dialTick, it) }
     }
@@ -545,6 +548,49 @@ class Connector private constructor(context: Context) {
     private fun onDialRefused() {
         dials.clear()
         refreshDials(SystemClock.uptimeMillis())
+    }
+
+    /** キーのつまみに触れてなぞり始めた。離すまで、ページは勝手に切り替えない(音量のつまみと同じ)。 */
+    fun turnBegin(buttonId: String) {
+        if (dialGate(buttonId) == null) return
+        turns.begin(buttonId)
+        refreshDials(SystemClock.uptimeMillis())
+    }
+
+    /** キーのつまみを [steps] 段回した(上が正。間引いて送る)。 */
+    fun turnMove(buttonId: String, steps: Int) {
+        sendTurn(buttonId, turns.move(buttonId, steps, SystemClock.uptimeMillis()))
+    }
+
+    /** キーのつまみから指を離した: 残りの段を送る。 */
+    fun turnEnd(buttonId: String) {
+        if (turns.active != buttonId) return
+        val now = SystemClock.uptimeMillis()
+        sendTurn(buttonId, turns.end(buttonId, now))
+        refreshDials(now)
+    }
+
+    private fun onTurnTick() {
+        turns.active?.let { sendTurn(it, turns.flush(SystemClock.uptimeMillis())) }
+    }
+
+    /** 送る関所はボタンと同じ。送るたびに、つまみの引っかかりとして短く震える。 */
+    private fun sendTurn(buttonId: String, steps: Int?) {
+        if (steps != null) dialGate(buttonId)?.let {
+            if (ui.vibrate) buzz(TURN_BUZZ_MS)
+            sendLater(it, DsType.DIAL_TURN, DialTurn(buttonId, steps).toJson())
+        }
+        main.removeCallbacks(turnTick)
+        turns.flushAt()?.let { main.postAtTime(turnTick, it) }
+    }
+
+    /** Reject(forType 0x5E): 送れなかった。押した時と同じように、その鍵に理由を重ねる。 */
+    private fun onTurnRefused(reason: String) {
+        val id = turns.refuse() ?: return
+        presses.refused(id, reason, SystemClock.uptimeMillis())
+        ui = ui.copy(overlays = presses.overlays)
+        schedule()
+        if (reason == REASON_BLOCKED) showBlocked()
     }
 
     /** TimerDone: 上の帯に出して震える。暗くしていた画面も戻す(alertAt)。 */
@@ -940,6 +986,8 @@ class Connector private constructor(context: Context) {
         main.removeCallbacks(mixerTick)
         dials.clear()
         main.removeCallbacks(dialTick)
+        turns.clear()
+        main.removeCallbacks(turnTick)
         padHeld.clear()
         main.removeCallbacks(padKeepAlive)
         photoSending = 0
@@ -1174,6 +1222,7 @@ class Connector private constructor(context: Context) {
                         when (r.forType) {
                             DsType.MEDIA_COMMAND -> onMain(my) { onMediaRefused(r.reason) }
                             DsType.DIAL_SET -> onMain(my) { onDialRefused() }
+                            DsType.DIAL_TURN -> onMain(my) { onTurnRefused(r.reason) }
                             DsType.MIXER_PRESET, DsType.MIXER_UNDO, DsType.MIXER_PRESET_SAVE, DsType.MIXER_OUTPUT ->
                                 onMain(my) { onPresetRefused(MixerPresets.refusalOf(r.forType, r.reason)) }
                             DsType.TEXT_SEND, DsType.CLIPBOARD_GET -> onMain(my) { onTextRejected(r.forType, r.reason) }
@@ -1432,6 +1481,7 @@ class Connector private constructor(context: Context) {
         private const val PAD_KEEP_ALIVE_MS = 400L
         private const val BUZZ_MS = 20L
         private const val RING_BUZZ_MS = 400L
+        private const val TURN_BUZZ_MS = 8L
         /** PC がボタンの値を送る 1 秒ごとより長く。 */
         private const val DIAL_GRACE_MS = 2_000L
         private const val SILENCE_MS = 5_000

@@ -1,5 +1,5 @@
 // 動作の一覧の中身(パネルの編集): 並び・塊・名前・1 行の説明・よみ・記号・置いた時の名前と色と記号・最初の形。画面は持たない。
-// 動作の型は 14 種類(Kind)だが、一覧では目的で分けて 35 行にする(「開く」はアプリ・ファイル・フォルダ・Web、音量は上げる・下げる…)。
+// 動作の型は 16 種類(Kind)だが、一覧では目的で分けて 44 行にする(「開く」はアプリ・ファイル・フォルダ・Web、音量は上げる・下げる…)。
 // 文言は Act_(名前。ボタンのラベルにもなるので 20 文字まで)・ActLine_(説明)・ActYomi_(よみ)・ActGroup_(塊)に鍵を付けた物。
 using DeskSlate.Core;
 
@@ -49,6 +49,7 @@ internal static class ActionCatalog
         new("open", "close", "close", Glyphs.Close, "gray", "close", _ => new CloseAction()),
         new("input", "keys", "keys", Glyphs.Keyboard, "orange", "keyboard", _ => new KeysAction()),
         new("input", "hold", "keys", Glyphs.Down, "orange", "keyboard", _ => new KeysAction { Hold = true }),
+        new("input", "keyDial", "keyDial", "\uE7AD", "orange", "keyboard", _ => new KeyDialAction()),
         new("input", "text", "text", Glyphs.Text, "orange", "text", _ => new TextAction()),
         Audio("mute", Glyphs.Mute, "red", "mute", new AudioAction()),
         Audio("volUp", Glyphs.PanelIcons["volumeUp"], "teal", "volumeUp", new AudioAction { Command = "up" }),
@@ -64,6 +65,14 @@ internal static class ActionCatalog
         Media("playPause", "play"),
         Media("next", "next"),
         Media("prev", "prev"),
+        Obs("obsStream", Glyphs.PanelIcons["web"], "red", "web", "stream"),
+        Obs("obsRecord", Glyphs.Record, "red", "record", "record"),
+        Obs("obsRecordPause", "\uE769", "orange", "pause", "recordPause"),
+        Obs("obsScene", Glyphs.Layers, "blue", "layers", "scene"),
+        Obs("obsMute", Glyphs.Mute, "red", "mute", "mute"),
+        Obs("obsReplay", "\uE72C", "teal", "refresh", "replay"),
+        Obs("obsReplaySave", Glyphs.Save, "teal", "save", "replaySave"),
+        Obs("obsVirtualCam", Glyphs.Camera, "purple", "camera", "virtualCam"),
         new("screen", "page", "page", Glyphs.Page, "purple", "pages", page => new PageAction { PageId = page }),
         new("screen", "folder", "page", Glyphs.PanelIcons["folder"], "yellow", "folder", page => new PageAction { PageId = page }), // 行き先のページは PanelEditor が一緒に作る
         new("screen", "tab", "app", Glyphs.Device, "purple", "home", _ => new AppAction { Tab = "panel" }),
@@ -100,6 +109,7 @@ internal static class ActionCatalog
             OpenAction { Kind: "folder" } => "openFolder",
             OpenAction => "openUrl",
             KeysAction k => k.Hold ? "hold" : "keys",
+            KeyDialAction => "keyDial",
             TextAction => "text",
             AudioAction { Command: "preset" } => "preset",
             AudioAction { Command: "output" } => "output",
@@ -118,6 +128,7 @@ internal static class ActionCatalog
             SoundAction s => s.Command == "stopAll" ? "soundStop" : "sound",
             TimerAction t => t.Kind is "stopwatch" or "counter" ? t.Kind : "timer",
             CloseAction => "close",
+            ObsAction { Command.Length: > 0 } o => "obs" + char.ToUpperInvariant(o.Command[0]) + o.Command[1..],
             ToggleAction => "toggle",
             MultiAction m => m.Random ? "random" : "multi",
             _ => null,
@@ -138,12 +149,13 @@ internal static class ActionCatalog
         return items.Where(i => words.All(i.Has));
     }
 
-    /// <summary>この種類の動作を、PC の「安全」の画面で切っているか。</summary>
+    /// <summary>この種類の動作を、PC の「安全」の画面(OBS は「設定」)で切っているか。</summary>
     public static bool IsOff(string kind, Settings s) => kind switch
     {
-        "keys" or "text" => !s.AllowKeyActions,
+        "keys" or "keyDial" or "text" => !s.AllowKeyActions,
         "script" => !s.AllowScriptActions,
         "power" => !s.AllowPowerActions,
+        "obs" => !s.Obs.Enabled,
         _ => false,
     };
 
@@ -166,6 +178,8 @@ internal static class ActionCatalog
         new("open", key, "open", icon is null ? Glyphs.Open : Glyphs.PanelIcons[icon], color, icon, _ => new OpenAction { Kind = kind, FocusIfRunning = kind == "app" });
 
     private static ActionItem Audio(string key, string glyph, string color, string icon, AudioAction action) => new("audio", key, "audio", glyph, color, icon, _ => action);
+
+    private static ActionItem Obs(string key, string glyph, string color, string icon, string command) => new("obs", key, "obs", glyph, color, icon, _ => new ObsAction { Command = command });
 
     private static ActionItem Media(string command, string icon) => new("media", command, "media", Glyphs.PanelIcons[icon], "green", icon, _ => new MediaAction { Command = command });
 }

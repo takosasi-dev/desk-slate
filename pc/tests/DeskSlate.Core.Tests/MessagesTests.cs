@@ -24,7 +24,7 @@ public class MessagesTests
     {
         string[] table = ["disabled", "panic", "blocked_app", "unknown_button", "not_found", "not_approved", "busy", "timeout", "exit_code", "launch_failed",
             "not_typable", "too_long", "not_jpeg", "too_large", "hash_mismatch", "write_failed", "unknown_key"];
-        string[] later = ["full", "empty", "long_press"]; // 後から足した物
+        string[] later = ["full", "empty", "long_press", "obs_offline"]; // 後から足した物
         var fields = typeof(Reasons).GetFields().Select(f => (f.Name, Value: (string)f.GetRawConstantValue()!)).ToList();
 
         Assert.Equal([.. table, .. later], fields.Select(f => f.Value));

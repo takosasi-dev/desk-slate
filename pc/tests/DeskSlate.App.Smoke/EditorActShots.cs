@@ -33,7 +33,7 @@ internal static partial class Program
                         A(0, 0, "sound", new SoundAction { Path = clap, Volume = 80 }), A(0, 1, "soundStop"), A(0, 2, "timer", new TimerAction { Seconds = 330, Sound = Bell }), A(0, 3, "stopwatch"), A(0, 4, "counter"),
                         A(1, 0, "volDial"), A(1, 1, "volSet", new AudioAction { Target = "discord.exe", Command = "set", Level = 35 }),
                         A(1, 2, "output", new AudioAction { Command = "output", Device = new DeviceRef { Id = Speakers, Name = "Speakers" }, Device2 = lost }), A(1, 3, "micHold"), A(1, 4, "close", new CloseAction { Exe = "obs64.exe" }),
-                        A(2, 0, "random", new MultiAction { Random = true, Steps = [.. steps, new MultiStep { Action = new TextAction { Text = "gg" } }] }), A(2, 1, "folder"),
+                        A(2, 0, "random", new MultiAction { Random = true, Steps = [.. steps, new MultiStep { Action = new TextAction { Text = "gg" } }] }), A(2, 1, "folder"), A(2, 3, "keyDial", KeyDialFields.Sets[0].Action, KeyDialFields.NameOf(KeyDialFields.Sets[0].Action)) with { Icon = "search" },
                         A(2, 2, "sound", new SoundAction { Path = Bell, Mode = "loop", Volume = 30, Output = lost, Output2 = new DeviceRef { Id = Headphones, Name = "Headphones" } }, "ベル") with { LongAction = new SoundAction { Command = "stopAll" } },
                     ],
                 },
@@ -93,6 +93,7 @@ internal static partial class Program
         four("act-stopwatch", ed => Of(ed, "stopwatch"), false);
         four("act-counter", ed => Of(ed, "counter"), true);
         four("act-dial", ed => Of(ed, "volDial"), true);
+        four("act-keydial", ed => On(ed, KeyDialFields.NameOf(KeyDialFields.Sets[0].Action)), true);
         four("act-set", ed => Of(ed, "volSet"), true);
         four("act-output", ed => Of(ed, "output"), true);
         four("act-hold", ed => Of(ed, "micHold"), false);

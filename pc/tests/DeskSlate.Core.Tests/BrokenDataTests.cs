@@ -28,6 +28,7 @@ public sealed class BrokenDataTests : IDisposable
         (MessageType.ButtonHold, [("buttonId", "\"h1\""), ("pressId", "4"), ("down", "true")]),
         (MessageType.ButtonHold, [("buttonId", "\"h1\""), ("pressId", "4"), ("down", "false")]),
         (MessageType.DialSet, [("buttonId", "\"d1\""), ("volume", "40")]),
+        (MessageType.DialTurn, [("buttonId", "\"t1\""), ("steps", "2")]),
         (MessageType.MixerSet, [("key", "\"chrome.exe\""), ("volume", "40"), ("muted", "false")]),
         (MessageType.MixerSet, [("key", "\"master\""), ("volume", "70")]),
         (MessageType.MixerPreset, [("id", "\"p1\"")]),
@@ -78,7 +79,9 @@ public sealed class BrokenDataTests : IDisposable
         var panel = Of(
             Button("b1", new OpenAction { Kind = "app", Target = Target }, "開く") with { LongAction = new MediaAction { Command = "playPause" } },
             Button("k1", Keys("F5"), "キー"),
-            Button("h1", Keys("F13") with { Hold = true }, "押す間"));
+            Button("h1", Keys("F13") with { Hold = true }, "押す間"),
+            Button("d1", new AudioAction { Target = "chrome.exe", Command = "dial" }, "音量"),
+            Button("t1", KeyDialRulesTests.Zoom, "拡大"));
         var settings = new Settings
         {
             Panel = panel, AllowKeyActions = true, AllowRemoteEnter = true, AllowClipboardRead = true, PhotoDir = Path.Combine(_dir, "photos"), MixerPollMs = 200,

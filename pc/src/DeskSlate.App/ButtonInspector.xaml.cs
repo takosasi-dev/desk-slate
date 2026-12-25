@@ -119,6 +119,7 @@ public partial class ButtonInspector : UserControl
         FieldKit.ShowError(LabelError, looks is null or "live_source" or "exe_icon" ? null : PanelEditor.ErrorText(looks));
         FieldKit.ShowError(IconError, looks == "exe_icon" ? PanelEditor.ErrorText(looks) : PictureNote(d.Icon, sideB: false));
         Live.Show(d.Id, d.Live, s, looks == "live_source" ? PanelEditor.ErrorText(looks) : null, own: d.Action is TimerAction or AudioAction { Dial: true });
+        FieldKit.Show(Live, d.Action is not KeyDialAction || looks == "live_source"); // キーのつまみの面には、値を出す所が無い
 
         Root.Show((d.Id, 0), d.Action, s);
         FieldKit.Show(ToggleFields, d.Action is ToggleAction);

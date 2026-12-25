@@ -15,5 +15,7 @@
     <!-- P2P地震情報の実物の報(ShindoAtlas のテストから写した。AC-25) -->
     <None Update="Fixtures\**\*.json" CopyToOutputDirectory="PreserveNewest" />
     <Using Include="Xunit" />
+    <!-- 偽の OBS は serve と同じ物(メモリの中だけ) -->
+    <Compile Include="..\..\src\DeskSlate.Probe\FakeObs.cs" Link="FakeObs.cs" />
   </ItemGroup>
 </Project>

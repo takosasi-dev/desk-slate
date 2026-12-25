@@ -368,7 +368,7 @@ internal static partial class Program
         ed.PickCell(1, 0);
         Reads("空のマス", ed.SideBody);
         ed.SelectButton("a");
-        foreach (var key in new[] { "openApp", "openFile", "keys", "text", "volUp", "page", "script", "sound", "soundStop", "timer", "counter", "volDial", "volSet", "output", "micHold", "close", "random", "folder" })
+        foreach (var key in new[] { "openApp", "openFile", "keys", "text", "volUp", "page", "script", "sound", "soundStop", "timer", "counter", "volDial", "keyDial", "volSet", "output", "micHold", "close", "random", "folder" })
         {
             ed.ChangeAction(ActionCatalog.Get(key), inner: false);
             Reads($"ボタン({key})", ed.SideBody);

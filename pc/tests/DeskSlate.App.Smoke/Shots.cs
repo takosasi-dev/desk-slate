@@ -25,7 +25,7 @@ internal static partial class Program
         var app = new App();
         app.InitializeComponent();
         Pump();
-        foreach (var lang in only is "panel" or "acts" ? [] : new[] { "ja", "en" })
+        foreach (var lang in only is "panel" or "acts" or "weather" ? [] : new[] { "ja", "en" })
         {
             Strings.UseLanguage(lang);
             if (only is null or "mixer")
@@ -37,9 +37,14 @@ internal static partial class Program
             {
                 StatusShots(lang, outDir);
             }
+
+            if (only is null or "obs")
+            {
+                ObsShots(lang, outDir);
+            }
         }
 
-        if (only is "mixer" or "status") // status = 状態の画面と、窓の収まり
+        if (only is "mixer" or "status" or "obs") // status = 状態の画面と、窓の収まり
         {
             Strings.UseLanguage("ja");
             return;
@@ -50,6 +55,12 @@ internal static partial class Program
         var host = NewHost(fakes);
         try
         {
+            if (only == "weather")
+            {
+                WeatherShots(host, fakes, outDir);
+                return;
+            }
+
             WaitFor(() => host.AdbMissing); // 帯(adb が見つからない)が出た形を写す
             foreach (var lang in new[] { "ja", "en" })
             {

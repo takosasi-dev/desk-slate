@@ -6,6 +6,7 @@ package io.github.takosasidev.deskslate
 import io.github.takosasidev.deskslate.link.Hex
 import io.github.takosasidev.deskslate.link.Messages
 import io.github.takosasidev.deskslate.link.sha256
+import org.json.JSONArray
 import org.json.JSONObject
 import java.nio.ByteBuffer
 import java.util.Locale
@@ -33,6 +34,8 @@ object DsType {
     const val TIMER_DONE = 0x5C
     /** 端末 → PC。音量のつまみのボタンを動かした。断られたら Reject(forType 0x5D)。 */
     const val DIAL_SET = 0x5D
+    /** 端末 → PC。キーのつまみのボタンをなぞった段の数。断られたら Reject(forType 0x5E)。 */
+    const val DIAL_TURN = 0x5E
     const val MIXER_STATE = 0x60
     const val MIXER_SET = 0x61
     /** 端末 → PC。保存したミキサーのプリセットを選ぶ。断られたら Reject(forType 0x62)。 */
@@ -226,7 +229,36 @@ data class DashLayout(val pages: List<DashPageDef>) {
 }
 
 /** 1 つのタイルの値。[state] は届いた文字のまま(知らない値も残す)。[since] は PC の時計の ISO 8601。 */
-data class DashTileValue(val state: String, val value: Double?, val text: String?, val since: String?)
+data class DashTileValue(val state: String, val value: Double?, val text: String?, val since: String?, val weather: DashWeather? = null)
+
+/** 3 時間おきの予報の 1 つ。[at] は、その場所の時刻「HH:mm」。[pop] は降水確率(%)。 */
+data class WeatherHour(val at: String, val sky: String, val temp: Int, val pop: Int?)
+
+/** 明日からの 1 日。[date] は、その場所の日付「yyyy-MM-dd」。 */
+data class WeatherDay(val date: String, val sky: String, val hi: Int, val lo: Int, val pop: Int?)
+
+/** 天気のタイルの中身(気温は [DashTileValue.value])。[now] は空のようすの名前(絵を選ぶ。知らない名前は絵なし)、[day] は今が昼か。 */
+data class DashWeather(
+    val now: String, val day: Boolean, val hi: Int? = null, val lo: Int? = null, val pop: Int? = null, val place: String? = null,
+    val hours: List<WeatherHour> = emptyList(), val days: List<WeatherDay> = emptyList(),
+) {
+    companion object {
+        /** 甘く読む(毎秒届く物なので): 今の空が無ければ全体を無い物に、項目の欠けた時間と日は飛ばす。 */
+        fun of(o: JSONObject?): DashWeather? {
+            val now = o?.opt("now") as? String ?: return null
+            fun JSONObject.int(name: String) = (opt(name) as? Number)?.toInt()
+            fun <T : Any> list(name: String, read: (JSONObject) -> T?): List<T> =
+                (o.opt(name) as? JSONArray)?.let { a -> (0 until minOf(a.length(), MAX)).mapNotNull { i -> (a.opt(i) as? JSONObject)?.let(read) } }.orEmpty()
+            return DashWeather(
+                now, o.opt("day") != false, o.int("hi"), o.int("lo"), o.int("pop"), (o.opt("place") as? String)?.ifBlank { null },
+                list("hours") { h -> WeatherHour(h.opt("at") as? String ?: return@list null, h.opt("sky") as? String ?: "", h.int("temp") ?: return@list null, h.int("pop")) },
+                list("days") { d -> WeatherDay(d.opt("date") as? String ?: return@list null, d.opt("sky") as? String ?: "", d.int("hi") ?: return@list null, d.int("lo") ?: return@list null, d.int("pop")) },
+            )
+        }
+
+        private const val MAX = 8
+    }
+}
 
 /** PC から 1 秒ごとに届く全量(0x71)。 */
 data class DashData(val at: String?, val tiles: Map<String, DashTileValue>) {
@@ -245,6 +277,7 @@ data class DashData(val at: String?, val tiles: Map<String, DashTileValue>) {
                     (t.opt("value") as? Number)?.toDouble()?.takeIf { !it.isNaN() && !it.isInfinite() },
                     t.opt("text") as? String,
                     t.opt("since") as? String,
+                    DashWeather.of(t.opt("weather") as? JSONObject),
                 )
             }
             DashData(o.opt("at") as? String, tiles)
@@ -354,11 +387,12 @@ data class PadResult(val ok: Boolean, val reason: String?) {
  * [hold] は押している間だけキーを押すボタン(ButtonHold で送る)。[onLabel]・[onColor]・[onIcon] は状態(ButtonLive の states)が真の間の見た目
  * (無ければ普段のまま)。[art] はボタンの絵(ButtonArt)の印で、16 進の小文字 16 桁(形の違う物は null)。[long] は長く押した時に動く物があるボタン。
  * [onArt] は状態が真の間の絵の印。[dial] は音量のつまみ(上下になぞると DialSet、軽く押すと ButtonPress = 消音)。
+ * [turn] はキーのつまみ(上下になぞると DialTurn、軽く押すと ButtonPress。どのキーかは届かない)。
  */
 data class PanelButton(
     val id: String, val row: Int, val col: Int, val label: String, val color: String, val icon: String?, val hold: Boolean = false,
     val onLabel: String? = null, val onColor: String? = null, val onIcon: String? = null, val art: String? = null, val long: Boolean = false,
-    val onArt: String? = null, val dial: Boolean = false,
+    val onArt: String? = null, val dial: Boolean = false, val turn: Boolean = false,
 )
 
 /** [folder] はフォルダのページ: ページの並びには出さず、ボタン(ShowPage の force)で開いた時だけ出す。 */
@@ -379,7 +413,7 @@ data class PanelLayout(val pages: List<PanelPage>) {
 
         /**
          * 必須の項目(ページの id・name・rows・cols・buttons、ボタンの id・row・col・label・color)が無ければ ProtocolException。知らない項目は無視。
-         * hold・long・dial とページの folder は真の時だけ真(無い・null・真偽でない値は偽。PC は偽なら書かない)。onLabel・onColor・onIcon・art・onArt は無くてよい
+         * hold・long・dial・turn とページの folder は真の時だけ真(無い・null・真偽でない値は偽。PC は偽なら書かない)。onLabel・onColor・onIcon・art・onArt は無くてよい
          * (文字でない値は無いものとする。古い PC は書かない)。
          */
         fun parse(p: ByteArray): PanelLayout = Messages.json(p) { o ->
@@ -395,7 +429,7 @@ data class PanelLayout(val pages: List<PanelPage>) {
                         PanelButton(
                             b.getString("id"), b.getInt("row"), b.getInt("col"), b.getString("label"), b.getString("color"), b.optText("icon"), b.opt("hold") == true,
                             b.opt("onLabel") as? String, b.opt("onColor") as? String, b.opt("onIcon") as? String,
-                            artMark(b.opt("art")), b.opt("long") == true, artMark(b.opt("onArt")), b.opt("dial") == true,
+                            artMark(b.opt("art")), b.opt("long") == true, artMark(b.opt("onArt")), b.opt("dial") == true, b.opt("turn") == true,
                         )
                     }.filter { it.row in 0 until rows && it.col in 0 until cols }
                     PanelPage(pg.getString("id"), pg.getString("name"), rows, cols, buttons, pg.opt("folder") == true)
@@ -479,6 +513,11 @@ data class TimerDone(val buttonId: String) {
 /** 端末が送る音量のつまみ(0x5D、0〜100)。どのアプリの音かは PC の設定が決める。結果は返らず、断られた時だけ Reject が来る。 */
 data class DialSet(val buttonId: String, val volume: Int) {
     fun toJson(): ByteArray = jsonOf("buttonId" to buttonId, "volume" to volume.coerceIn(0, 100))
+}
+
+/** 端末が送るキーのつまみ(0x5E)。[steps] は前の知らせから回した段の数(上が正)。どのキーかは PC の設定が決める。断られた時だけ Reject が来る。 */
+data class DialTurn(val buttonId: String, val steps: Int) {
+    fun toJson(): ByteArray = jsonOf("buttonId" to buttonId, "steps" to steps)
 }
 
 // ---- 再生中の曲(0x58〜0x5A) ----

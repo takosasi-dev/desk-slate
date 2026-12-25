@@ -59,7 +59,7 @@ private const val NOTE = 15f
 
 /** タイルの入れ物: 記号と見出しと(warn・bad なら)札。warn・bad は枠を太く色つきに。読み上げは 1 つのまとまり。押すと [onOpen](その説明は [label])。 */
 @Composable
-private fun TileFrame(kind: String, title: String, state: DashState?, chip: Boolean, modifier: Modifier, onOpen: (() -> Unit)?, label: Int = R.string.dash_detail, content: @Composable ColumnScope.() -> Unit) {
+internal fun TileFrame(kind: String, title: String, state: DashState?, chip: Boolean, modifier: Modifier, onOpen: (() -> Unit)?, label: Int = R.string.dash_detail, content: @Composable ColumnScope.() -> Unit) {
     val accent = stateColor(state)
     val shape = MaterialTheme.shapes.large
     val glow = remember { Animatable(0f) }
@@ -115,7 +115,7 @@ fun StateChip(color: Color, state: DashState?) {
 
 /** 下の文(1〜[lines] 行)。 */
 @Composable
-private fun NoteText(text: String, lines: Int = 1, color: Color = Palette.TextMuted, mono: Boolean = false, size: Float = NOTE) {
+internal fun NoteText(text: String, lines: Int = 1, color: Color = Palette.TextMuted, mono: Boolean = false, size: Float = NOTE) {
     Text(
         text, fontSize = dpSp(size), lineHeight = dpSp(size * 1.35f), fontFamily = if (mono) FontFamily.Monospace else null,
         color = color, maxLines = lines, overflow = TextOverflow.Ellipsis,
@@ -124,7 +124,7 @@ private fun NoteText(text: String, lines: Int = 1, color: Color = Palette.TextMu
 
 /** 値の代わりの文(確認中・取れない理由)を、空いた所の真ん中に。 */
 @Composable
-private fun ColumnScope.Instead(text: String, w: Float) {
+internal fun ColumnScope.Instead(text: String, w: Float) {
     Spacer(Modifier.weight(1f))
     NoteText(text, lines = 3, size = TileFit.instead(w, text))
     Spacer(Modifier.weight(1f))
@@ -195,7 +195,7 @@ fun ValueTile(t: DashTileDef, v: DashTileValue?, trend: Trend?, w: Float, h: Flo
 
 /** 大きな等幅の字(1 行。はみ出しても折り返さない)。 */
 @Composable
-private fun BigText(text: String, size: Float, accent: Color?, modifier: Modifier = Modifier) {
+internal fun BigText(text: String, size: Float, accent: Color?, modifier: Modifier = Modifier) {
     Text(
         text, modifier, fontSize = dpSp(size), lineHeight = dpSp(size * TileFit.LINE), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold,
         color = accent ?: Palette.Text, maxLines = 1, softWrap = false,

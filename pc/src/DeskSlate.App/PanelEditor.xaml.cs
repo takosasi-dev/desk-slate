@@ -25,6 +25,7 @@ public partial class PanelEditor : UserControl
     private int _part, _longPart; // 普段の動作と、長く押した時の動作の、直している所(トグルは A が 0・B が 1、マルチは段の番号)
     private PanelButtonDef? _draft; // 選んだボタンの下書き
     private Settings? _renderedSettings;
+    private string _renderedObs = "";
     private string? _renderedKey;
 
     public PanelEditor()
@@ -119,15 +120,17 @@ public partial class PanelEditor : UserControl
         }
 
         var s = host.Settings;
-        if (!force && ReferenceEquals(s, _renderedSettings))
+        var obs = host.Obs.Status; // 設定の外の物はこれだけ: OBS がつながった・切れた・場面や入力が変わったら、名前の欄を描き直す
+        var obsKey = $"{obs.Link}\n{string.Join('\n', obs.Scenes)}\n\n{string.Join('\n', obs.Inputs)}";
+        if (!force && ReferenceEquals(s, _renderedSettings) && obsKey == _renderedObs)
         {
             return;
         }
 
         // 中身で比べる(保存のたびに一覧の実体が替わるので、参照では毎回違う)。
         // プリセットは選びに出す所(ID・名前・デバイス名)だけ比べる(今のプリセットは音量を変えるたびに中身が書き換わる)
-        _renderedSettings = s;
-        var key = JsonSerializer.Serialize(new { s.Panel, s.AllowKeyActions, s.AllowScriptActions, s.AllowPowerActions, s.Monitors, Presets = s.MixerPresets.Select(p => new { p.Id, p.Name, p.DeviceName }) }, SettingsStore.Options);
+        (_renderedSettings, _renderedObs) = (s, obsKey);
+        var key = JsonSerializer.Serialize(new { s.Panel, s.AllowKeyActions, s.AllowScriptActions, s.AllowPowerActions, Obs = (string[])[$"{s.Obs.Enabled}", obsKey], s.Monitors, Presets = s.MixerPresets.Select(p => new { p.Id, p.Name, p.DeviceName }) }, SettingsStore.Options);
         if (!force && key == _renderedKey)
         {
             return;

@@ -20,7 +20,8 @@ public sealed class SettingsBackupTests : IDisposable
     [
         "SchemaVersion", "Port", "UsbEnabled", "LanEnabled", "AutoLaunchAndroidApp", "AdbPath", "Features",
         "AllowKeyActions", "AllowScriptActions", "AllowPowerActions", "AllowRemoteEnter", "AllowClipboardRead", "NowPlayingEnabled",
-        "Panic", "PanicHotkey", "BlockedApps", "ScriptTimeoutSec", "MixerPollMs", "MixerAutoPreset", "SensorHostEnabled", "QuakeEnabled", "QuakeBannerSec", "PhotoDir", "StartWithWindows", "Language",
+        "Panic", "PanicHotkey", "BlockedApps", "ScriptTimeoutSec", "MixerPollMs", "MixerAutoPreset", "SensorHostEnabled", "QuakeEnabled", "QuakeBannerSec", "Weather", "PhotoDir", "StartWithWindows", "Language",
+        "Obs", // つなぐ先とパスワードも、許可と同じく今のまま
         "Counters", // 数えている途中の数。並びを戻しても、今の数から続ける
     ];
 
@@ -263,6 +264,8 @@ public sealed class SettingsBackupTests : IDisposable
         double d => d + 0.5,
         string s => s + mark,
         Features f => f with { Panel = !f.Panel },
+        ObsSettings o => o with { Password = o.Password + mark },
+        WeatherSettings w => w with { Name = w.Name + mark },
         Panel => new Panel { Pages = [new PanelPageDef { Id = mark, Name = mark, Buttons = [Button(mark, new MediaAction())] }], PageRules = [new PageRule { Exe = mark, PageId = mark }] },
         Dashboard => new Dashboard { Pages = [new DashPageDef { Id = mark, Name = mark, Tiles = [new DashTileDef { Id = mark }] }] },
         IReadOnlyDictionary<string, int> => new Dictionary<string, int> { [mark] = 1 },

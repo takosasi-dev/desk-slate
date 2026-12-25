@@ -10,6 +10,9 @@ public interface IActionRunner
 
     /// <summary>InputGate を通った押下だけが来る。</summary>
     Task<ButtonResultMsg> RunAsync(ButtonPressMsg press, CancellationToken ct);
+
+    /// <summary>キーのつまみを steps 段回す(+ が上)。その場で送り終え、待たない・後から送らない。断った理由か null。</summary>
+    string? Turn(string buttonId, int steps);
 }
 
 public interface IAudioSessions
@@ -39,6 +42,8 @@ public sealed class NoRunners : IActionRunner, IAudioSessions, IKeySender
 
     public Task<ButtonResultMsg> RunAsync(ButtonPressMsg press, CancellationToken ct) =>
         Task.FromResult(new ButtonResultMsg(press.PressId, false, Reasons.UnknownButton));
+
+    public string? Turn(string buttonId, int steps) => Reasons.UnknownButton;
 
     public void Apply(MixerSetMsg set)
     {

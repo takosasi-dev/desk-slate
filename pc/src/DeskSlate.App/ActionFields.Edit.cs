@@ -82,6 +82,9 @@ public partial class ActionFields
             case CloseAction c when box == CloseExeBox && PanelEditor.NormalizeExe(text) != c.Exe:
                 SetCloseExe(text);
                 break;
+            case ObsAction o when box == ObsNameBox && box.Text != (o.Name ?? ""): // 端に空白のある名前(一覧から選んだ物)を、触っただけで詰めない
+                SetObsName(text);
+                break;
             case { } same when _message is not null && (box == _refused || box == TimerMinBox || box == TimerSecBox): // 分と秒は、ここへ来たら 2 つとも元の値
                 Edit(same); // 断った字を、元の値に打ち直した: 赤い文を消す
                 break;
@@ -535,19 +538,19 @@ public partial class ActionFields
     {
         CaptureButton.IsChecked = false;
         CaptureText.Text = Strings.Get("Keys_Capture");
+        KeyDial.Disarm();
     }
 
     /// <summary>待っている間に押されたキーを 1 ステップにする(Esc・Tab・Enter・Space も登録するキーとして受ける)。</summary>
     private void OnCaptureKey(object sender, KeyEventArgs e)
     {
-        if (!Capturing)
+        if (CaptureButton.IsChecked != true)
         {
             return;
         }
 
         e.Handled = true;
-        var key = e.Key == Key.System ? e.SystemKey : e.Key == Key.ImeProcessed ? e.ImeProcessedKey : e.Key;
-        var (step, code) = PanelEditor.StepOf(key, Keyboard.Modifiers);
+        var (step, code) = PanelEditor.StepOf(e);
         if (step is null && code is null)
         {
             return; // 修飾キーだけ: 主キーを待つ

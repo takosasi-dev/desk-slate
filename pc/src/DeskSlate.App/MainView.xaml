@@ -666,6 +666,9 @@
                             </StackPanel>
                         </GroupBox>
 
+                        <!-- OBS の操作 -->
+                        <local:ObsCard x:Name="ObsPart" />
+
                         <GroupBox Header="{local:Str Set_GroupGeneral}" Tag="{x:Static local:Glyphs.Settings}">
                             <StackPanel>
                                 <local:ClickCheckBox x:Name="StartupCheck" Content="{local:Str Set_StartWithWindows}" Click="OnStartup" />

@@ -195,6 +195,7 @@ internal static partial class Program
                 CheckBroken(p);
                 CheckUsbAfterResume(p);
                 CheckSoundsWired(p);
+                CheckObs(p);
                 CheckEditor(p);
                 CheckStatus(p);
             },
@@ -246,6 +247,7 @@ internal static partial class Program
             CheckExt(host, view, fakes);
             CheckDashboard(host, view, fakes);
             CheckDashEditor(host, view, fakes);
+            CheckWeather(host, view, fakes);
             CheckMonitors(host, view);
             CheckMonitorNotices(host);
             CheckActions(host, view, fakes, Path.GetDirectoryName(paths.Settings)!);

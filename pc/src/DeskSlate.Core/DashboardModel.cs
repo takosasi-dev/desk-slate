@@ -10,9 +10,9 @@ public static class DashLimits
     public const int MaxTiles = 24;
     public const int MaxMonitors = 20;
 
-    /// <summary>§9.8 のタイルの種類と、再生中の曲(media。2026-11-29)と、外部タイル(ext。追補1)。</summary>
+    /// <summary>§9.8 のタイルの種類と、再生中の曲(media。2026-11-29)と、外部タイル(ext。追補1)と、天気(weather。2026-12-25)。</summary>
     public static readonly IReadOnlyList<string> Kinds =
-        ["clock", "cpu", "memory", "disk", "net", "battery", "gpu", "cpuTemp", "gpuTemp", "fan", "monitor", "quakeList", "quakeBanner", "media", "ext"];
+        ["clock", "cpu", "memory", "disk", "net", "battery", "gpu", "cpuTemp", "gpuTemp", "fan", "monitor", "quakeList", "quakeBanner", "media", "ext", "weather"];
 
     public static readonly IReadOnlyList<string> MonitorTypes = ["tcp", "http", "ping", "file"];
 }

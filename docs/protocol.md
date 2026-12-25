@@ -82,7 +82,7 @@ PC 側の実装は `pc\src\DeskSlate.Core`(`FrameCodec.cs` `LinkMessages.cs` `Me
 |---|---|---|---|
 | 0x41 | Reject | PC → 端末 | `{ forType, reason }`。`forType` は断ったメッセージの type の番号(10 進の数) |
 | 0x50 | Features | PC → 端末 | `{ panel, mixer, dashboard, scan, pad, panic, typeText?, typeEnter?, clipRead? }`(すべて真偽)。後ろの 3 つは真の時だけ書く(下の「端末で打つ」) |
-| 0x51 | PanelLayout | PC → 端末 | `{ pages: [ { id, name, rows, cols, folder?, buttons: [ { id, row, col, label, color, icon?, hold?, onLabel?, onColor?, onIcon?, art?, long?, dial? } ] } ] }`。`hold` は押している間だけ効くボタン(キーと、マイクを切る)、`long` は長く押した時の動作のあるボタン、`dial` は音量のつまみ、`folder` はフォルダのページで、どれも真の時だけ書く。`on*` は状態が真の間の見た目、`art` はボタンの絵の印(下の「パネル」) |
+| 0x51 | PanelLayout | PC → 端末 | `{ pages: [ { id, name, rows, cols, folder?, buttons: [ { id, row, col, label, color, icon?, hold?, onLabel?, onColor?, onIcon?, art?, long?, dial?, turn? } ] } ] }`。`hold` は押している間だけ効くボタン(キーと、マイクを切る)、`long` は長く押した時の動作のあるボタン、`dial` は音量のつまみ、`turn` はキーのつまみ、`folder` はフォルダのページで、どれも真の時だけ書く。`on*` は状態が真の間の見た目、`art` はボタンの絵の印(下の「パネル」) |
 | 0x52 | ButtonPress | 端末 → PC | `{ buttonId, pressId, long? }`。`long` は長く押した時で、真の時だけ書く(下の「パネル」) |
 | 0x53 | ButtonResult | PC → 端末 | `{ pressId, ok, reason?, detail? }` |
 | 0x54 | ShowPage | PC → 端末 | `{ pageId, force? }`。`force` が真なら「ページへ移る」のボタンからの物 |
@@ -95,6 +95,7 @@ PC 側の実装は `pc\src\DeskSlate.Core`(`FrameCodec.cs` `LinkMessages.cs` `Me
 | 0x5B | ButtonArt | PC → 端末 | バイナリ(下の 6)。ボタンの絵(exe のアイコンか、PC で選んだ画像) |
 | 0x5C | TimerDone | PC → 端末 | `{ buttonId }`。そのタイマーの時間になった(下の「タイマー・つまみ・フォルダ」) |
 | 0x5D | DialSet | 端末 → PC | `{ buttonId, volume }`。つまみをなぞって決めた音量(0〜100 の整数。差ではなく値そのもの) |
+| 0x5E | DialTurn | 端末 → PC | `{ buttonId, steps }`。キーのつまみを、前に送ってから何段回したか(上が正の整数。0 は送らない) |
 | 0x60 | MixerState | PC → 端末 | `{ master: { volume, muted }, rows: [ { key, name, volume, muted, active, art? } ], noDevice, device?, presets?: [ { id, name, device } ], currentPreset?, canUndo?, canSave?, outputs?: [ { id, name } ], output?, mic?: { muted } }` |
 | 0x61 | MixerSet | 端末 → PC | `{ key, volume?, muted? }` |
 | 0x62 | MixerPreset | 端末 → PC | `{ id }`。音量プリセットを当てる |
@@ -104,7 +105,7 @@ PC 側の実装は `pc\src\DeskSlate.Core`(`FrameCodec.cs` `LinkMessages.cs` `Me
 | 0x66 | MixerOutput | 端末 → PC | `{ id }`。既定の再生デバイスを選ぶ |
 | 0x67 | MixerWatch | 端末 → PC | `{ on }`(真偽)。端末がミキサーを出している |
 | 0x70 | DashLayout | PC → 端末 | `{ pages: [ { id, name, tiles: [ { id, kind, title, unit?, size? } ] } ] }` |
-| 0x71 | DashData | PC → 端末 | `{ at, tiles: { "<タイルの ID>": { state, value?, text?, since? } } }` |
+| 0x71 | DashData | PC → 端末 | `{ at, tiles: { "<タイルの ID>": { state, value?, text?, since?, weather? } } }`。`weather` は天気のタイルだけ(下の「天気」) |
 | 0x72 | DashAlert | PC → 端末 | `{ tileId, kind, text }` |
 | 0x80 | ScanText | 端末 → PC | `{ scanId, format, text }` |
 | 0x81 | ScanResult | PC → 端末 | `{ scanId, ok, reason? }` |
@@ -142,7 +143,7 @@ PC 側の実装は `pc\src\DeskSlate.Core`(`FrameCodec.cs` `LinkMessages.cs` `Me
 | `format` | ZXing の `BarcodeFormat` の名前(`EAN_13` `EAN_8` `UPC_A` `UPC_E` `CODE_128` `CODE_39` `ITF` `QR_CODE`) |
 | `state`(DashData) | `ok` `warn` `bad` `unknown` `unavailable` |
 | `kind`(DashAlert) | `monitor`(監視の状態が変わった)・`quake`(緊急地震速報(警報)を受けた) |
-| `kind`(DashLayout のタイル) | `clock` `cpu` `memory` `disk` `net` `battery` `gpu` `cpuTemp` `gpuTemp` `fan` `monitor` `quakeList` `quakeBanner` `media` `ext` |
+| `kind`(DashLayout のタイル) | `clock` `cpu` `memory` `disk` `net` `battery` `gpu` `cpuTemp` `gpuTemp` `fan` `monitor` `quakeList` `quakeBanner` `media` `ext` `weather` |
 
 PC が受ける JSON は、必須の項目が無い物と、null を入れた物を読まずに捨てる。既にあるメッセージに足した項目(`typeText` `typeEnter` `clipRead` `on*` `art` `states` `levels` `folder` `dial`)は、どれも無くてよい項目で、偽・無しの時は書かない(古い端末と同じ形のまま)。
 
@@ -184,6 +185,7 @@ PC が受ける JSON は、必須の項目が無い物と、null を入れた物
 | `full` | 音量プリセットが 8 個あって、もう保存できない(`MixerPresetSave`) |
 | `empty` | 保存する音量プリセットの名前が空(`MixerPresetSave`) |
 | `long_press` | 長く押した時だけ動くボタンを短く押した(PC は何も実行していない) |
+| `obs_offline` | OBS を操作するボタンを押したが、PC が OBS につながっていない(何も実行していない。後でつながっても、やり直さない) |
 
 ## 6. バイナリのメッセージ
 
@@ -292,6 +294,7 @@ PC が受ける JSON は、必須の項目が無い物と、null を入れた物
 - 時間になると PC は `TimerDone` を送り、1 分の間 `states` を点滅させる。端末は、どのタブにいても帯で知らせる。どこかでそのボタンが押される(`ButtonPress`)か 1 分たつと終わる。鳴っている間につなぎ直したら、`TimerDone` をもう一度送る。同じ `buttonId` の 2 つ目は、同じ知らせとして扱う。
 - タイマー・ストップウォッチ・カウンターの `long` は真で、`ButtonPress(long=true)` は初めに戻す。
 - つまみ(`dial` が真)は、押すと消音の切り替え(`ButtonPress`)、なぞると `DialSet`。続けて送る時は、`MixerSet` と同じ間隔に間引き、最後の値は必ず送る。PC は、断る時だけ `Reject(forType = 0x5D)` を返す(同じ理由では 1 秒に 1 回まで)。うまくいった時は返さず、値は次の `ButtonLive` で届く。`states` の真は消音中、`levels` の −1 は動かせない(アプリが音を出していない・デバイスが無い)。
+- キーのつまみ(`turn` が真)は、なぞると `DialTurn`、軽く押すと `ButtonPress`(PC で決めた 1 打鍵。決めていなければ、何もせずに成功を返す)。端末は指が動いている間だけ、間引いて段の数を送る(指を離した後の余りの動きは送らない)。PC は届いたその場で段の数だけ打鍵を送り、後から送ったり、くり返したりはしない。1 つのメッセージで 6 打鍵、1 秒に約 30 打鍵を超えた分は捨てる。断る時は `Reject(forType = 0x5E)`(同じ理由では 1 秒に 1 回まで)。断られた端末は、その指が離れるまで続きを送らない。
 - フォルダ(`folder` が真)のページは、端末のページの並びに出さない。「ページへ移る」のボタンと同じ `ShowPage(force=true)` で開き、端末の「戻る」で元のページへ戻る(戻る時は何も送らない)。
 
 #### 状態で点くボタン
@@ -380,6 +383,7 @@ PC が受ける JSON は、必須の項目が無い物と、null を入れた物
 - `DashData` の `text`(値に添える文と、出せない理由)は、PC の表示の言葉(日本語か英語)で載せる。地震情報の行と緊急地震速報(警報)の帯は、いつも日本語(地名が日本語で届く。端末は行の形を読み分けて並べる)。
 - タイルは升目に置く。`size` が無ければ、`quakeList` と `media` は `wide`、ほかは `small`。`quakeBanner` は升目に置かず、帯で出す。列の数の決め方と置き方(空いている所へ順に置き、余った空きは左の物を右へ、上の物を下へ伸ばす)は `docs/test-vectors/dash-packing.json` の例のとおりで、PC の画面の下見も同じ決め方をする。
 - 外部タイル(自作のツールが PC のフォルダに置いたファイルから作るタイル)は `kind` が `ext`、ID は `ext:<ファイルの名前>:<タイルの id>`。`value` と `text` は両方載ることがあり、その時は `value` と `unit` を大きく、`text` を小さく出す。ファイルが無い・古い・形が合わない間も並びに残し、`unavailable` と理由の文を載せる。状態が `bad` に変わっても `DashAlert` は送らない。ファイルの形は [ext-tiles.md](ext-tiles.md)。
+- 天気のタイルは `kind` が `weather`。`value` が今の気温(摂氏)、`unit` が `°C`、`text` が空のようす(PC の表示の言葉)。ほかは `weather` に入れる: `{ now, day, hi?, lo?, pop?, place?, hours?: [ { at, sky, temp, pop? } ], days?: [ { date, sky, hi, lo, pop? } ] }`。`now` と `sky` は `clear` `partly` `cloudy` `fog` `drizzle` `rain` `snow` `showers` `thunder` のどれか(端末は名前で絵を選び、知らない名前なら絵を出さない)。`day` は今が日の出から日の入りの間か。`pop` は降水確率(0〜100)。`at` はその場所の `HH:mm`、`date` は `yyyy-MM-dd`。端末は、データの出どころ(Open-Meteo)をタイルに添える。
 
 ### 読み取り
 

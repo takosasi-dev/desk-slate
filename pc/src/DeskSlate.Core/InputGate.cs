@@ -34,6 +34,9 @@ public enum Operation
 
     // 動いているアプリを閉じる(2026-12-24)。窓に頼むだけで、入力の注入ではない
     ButtonClose,
+
+    // この PC の中の OBS(2026-12-25)。入力の注入ではない
+    ButtonObs,
 }
 
 public enum GateVerdict
@@ -96,14 +99,14 @@ public static class InputGate
     {
         Operation.ButtonOpen or Operation.ButtonKeys or Operation.ButtonMedia or Operation.ButtonScript or Operation.ButtonText or Operation.ButtonToggle
             or Operation.ButtonMulti or Operation.ButtonPage or Operation.ButtonAudio or Operation.ButtonApp or Operation.ButtonPower
-            or Operation.ButtonSound or Operation.ButtonTimer or Operation.ButtonClose => f.Panel,
+            or Operation.ButtonSound or Operation.ButtonTimer or Operation.ButtonClose or Operation.ButtonObs => f.Panel,
         Operation.MixerSet => f.Mixer,
         Operation.ScanType or Operation.ScanClipboard or Operation.Photo => f.Scan,
         Operation.Pad or Operation.RemoteType or Operation.RemoteClipboardSet or Operation.RemoteClipboardGet => f.Pad,
         _ => false,
     };
 
-    // キー・文字・マウスを注入する操作だけが、入力を送らないアプリの対象(FR-3)。音量とマイク・電源・クリップボード・音・タイマー・アプリを閉じるのは注入ではない
+    // キー・文字・マウスを注入する操作だけが、入力を送らないアプリの対象(FR-3)。音量とマイク・電源・クリップボード・音・タイマー・アプリを閉じる・OBS は注入ではない
     private static bool InjectsInput(Operation op) =>
         op is Operation.ButtonKeys or Operation.ButtonMedia or Operation.ButtonText or Operation.ScanType or Operation.Pad or Operation.RemoteType;
 

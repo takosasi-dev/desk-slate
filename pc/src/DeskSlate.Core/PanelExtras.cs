@@ -146,6 +146,27 @@ public sealed record AppAction : ButtonAction
 }
 
 /// <summary>
+/// キーのつまみ(2026-12-25): 端末でボタンを上下になぞると、なぞった分だけ Up か Down を 1 打鍵ずつ送る(DialTurn 0x5E)。軽く押すと Press(無ければ何もしない)。
+/// キーの連打を禁じた決まり(INV-17)を、指が動いている間に届いた分だけ緩めた物。PC の側で数を決めてくり返す経路は無く、上限は PanelRunner.Turn。
+/// </summary>
+public sealed record KeyDialAction : ButtonAction
+{
+    public KeyStep Up { get; init; } = new();
+    public KeyStep Down { get; init; } = new();
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public KeyStep? Press { get; init; }
+
+    [JsonIgnore]
+    public override Operation Op => Operation.ButtonKeys;
+
+    [JsonIgnore]
+    public override bool OwnTouch => true;
+
+    public override ButtonAction Normalize() => this with { Up = (Up ?? new()).Normalize(), Down = (Down ?? new()).Normalize(), Press = string.IsNullOrEmpty(Press?.Key) ? null : Press.Normalize() };
+}
+
+/// <summary>
 /// 動いているアプリを閉じる(2026-12-24): その exe 名の窓すべてに「閉じる」を頼む(× を押すのと同じ)。強制終了はしない(保存を聞くアプリは、そこで止まる)。
 /// </summary>
 public sealed record CloseAction : ButtonAction
@@ -227,6 +248,7 @@ public interface IMicrophone
 /// <param name="Sounds">音を鳴らす動作。DeskServices.Sounds と同じ物を渡す(非常停止と端末が切れた時に止めるのは DeskHub)。</param>
 /// <param name="Timers">タイマーとストップウォッチ。DeskServices.Timers と同じ物を渡す。</param>
 /// <param name="Count">カウンターに足す(null は 0 に戻す)。DeskHub.CountAsync を渡す。</param>
+/// <param name="Obs">OBS の操作。DeskServices.Obs と同じ物を渡す。無ければ obs_offline。</param>
 public sealed record PanelExtras(
     IPowerControl? Power = null,
     IMicrophone? Mic = null,
@@ -238,4 +260,5 @@ public sealed record PanelExtras(
     Func<string, bool?>? LiveState = null,
     SoundBoard? Sounds = null,
     ButtonTimers? Timers = null,
-    Func<string, int?, Task>? Count = null);
+    Func<string, int?, Task>? Count = null,
+    IObsControl? Obs = null);

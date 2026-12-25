@@ -141,7 +141,7 @@ public sealed class ServeCommandTests
             var input = Channel.CreateUnbounded<string>();
             var output = new LineWriter();
             var run = ServeCommand.RunAsync(new ServeCommand.Options(0, Pair: true, Foreground: "notepad.exe", SamplePanel: true), new LineReader(input.Reader), output, CancellationToken.None);
-            Assert.Equal("SAMPLE panel pages=7 buttons=42", await output.WaitAsync("SAMPLE "));
+            Assert.Equal("SAMPLE panel pages=9 buttons=56", await output.WaitAsync("SAMPLE "));
             var port = int.Parse((await output.WaitAsync("LISTEN 127.0.0.1:"))["LISTEN 127.0.0.1:".Length..], System.Globalization.CultureInfo.InvariantCulture);
             await output.WaitAsync("PAIRING OPEN");
 
@@ -168,10 +168,10 @@ public sealed class ServeCommandTests
                 await output.WaitAsync("SENT Features");
                 // アプリのアイコン付きボタンの絵は、並びより先に 1 回([印 8 バイト][PNG])
                 Assert.StartsWith("SENT ButtonArt bytes=", await output.WaitAsync("SENT ButtonArt"), StringComparison.Ordinal);
-                Assert.Equal("SENT PanelLayout pages=7 buttons=42", await output.WaitAsync("SENT PanelLayout"));
+                Assert.Equal("SENT PanelLayout pages=9 buttons=56", await output.WaitAsync("SENT PanelLayout"));
                 var art = (await HubOverLinkTests.NextAsync(d, MessageType.ButtonArt)).Payload.ToArray();
                 var layout = MessageJson.Deserialize<PanelLayoutMsg>((await HubOverLinkTests.NextAsync(d, MessageType.PanelLayout)).Payload.Span);
-                Assert.Equal(["sample-p1", "sample-p2", "sample-p3", "sample-p4", "sample-p5", "sample-f1", "sample-f2"], layout.Pages.Select(p => p.Id));
+                Assert.Equal(["sample-p1", "sample-p2", "sample-p3", "sample-p4", "sample-p5", "sample-p6", "sample-p7", "sample-f1", "sample-f2"], layout.Pages.Select(p => p.Id));
                 var notepad = layout.Pages[3].Buttons.Single(b => b.Id == "s-notepad");
                 Assert.Equal(Convert.ToHexStringLower(art[..8]), notepad.Art);
                 Assert.Equal([0x89, 0x50, 0x4E, 0x47], art[8..12]); // PNG
@@ -182,7 +182,7 @@ public sealed class ServeCommandTests
                 Assert.Equal(["s-count", "s-dial", "s-dial-app", "s-dial-gone", "s-mic", "s-mute", "s-noodle", "s-page", "s-song", "s-tab", "s-tea", "s-volume", "s-watch"], live.Values.Keys.Order(StringComparer.Ordinal));
                 Assert.Equal("ON", live.Values["s-mic"]);
                 Assert.Equal("Sample Song", live.Values["s-song"]);
-                Assert.Equal(["s-notepad", "s-song"], live.States!.Where(x => x.Value).Select(x => x.Key).Order(StringComparer.Ordinal)); // ほかは消えている
+                Assert.Equal(["s-notepad", "s-obs-game", "s-song"], live.States!.Where(x => x.Value).Select(x => x.Key).Order(StringComparer.Ordinal)); // ほかは消えている
                 // 再生中の曲(偽): 絵を先に、変わった時だけ
                 await output.WaitAsync("SENT NowPlayingArt bytes=");
                 await output.WaitAsync("SENT NowPlaying playing=true art=true");
@@ -231,7 +231,7 @@ public sealed class ServeCommandTests
 
                 await Press("gone");
                 await output.WaitAsync("SENT ButtonResult ok=false reason=unknown_button");
-                await output.WaitAsync("SENT PanelLayout pages=7 buttons=42");
+                await output.WaitAsync("SENT PanelLayout pages=9 buttons=56");
 
                 // 2026-11-26 の 7 種(3 ページ目)。前面は不明のまま
                 await Press("s-text"); // 文字を打つは入力を送らないアプリ(不明)で断る
@@ -270,7 +270,7 @@ public sealed class ServeCommandTests
 
                 await Press("s-toggle"); // A を実行して On にし、B の見た目で並びを送り直す
                 await output.WaitAsync("RUN media");
-                await output.WaitAsync("SENT PanelLayout pages=7 buttons=42");
+                await output.WaitAsync("SENT PanelLayout pages=9 buttons=56");
                 var toggled = MessageJson.Deserialize<PanelLayoutMsg>((await HubOverLinkTests.NextAsync(d, MessageType.PanelLayout)).Payload.Span);
                 Assert.Equal("red", toggled.Pages[2].Buttons.Single(b => b.Id == "s-toggle").Color);
                 await output.WaitAsync("SENT ButtonResult ok=true");
@@ -433,6 +433,21 @@ public sealed class ServeCommandTests
                 await d.SendAsync(MessageType.DialSet, MessageJson.Serialize(new DialSetMsg("s-dial-gone", 30)));
                 Assert.Equal(new RejectMsg((int)MessageType.DialSet, Reasons.NotFound), await Next<RejectMsg>(MessageType.Reject));
 
+                // キーのつまみ: なぞった数だけキーを送り(上と下で別のキー)、押すと決めたキー。軽く押す時のキーが無ければ、何も送らずに成功
+                Assert.True(layout.Pages.Single(p => p.Id == "sample-p6").Buttons.All(b => b.Turn == true && b.Dial is null));
+                await d.SendAsync(MessageType.DialTurn, MessageJson.Serialize(new DialTurnMsg("s-zoom", 2)));
+                Assert.Equal(new RejectMsg((int)MessageType.DialTurn, Reasons.Disabled), await Next<RejectMsg>(MessageType.Reject)); // 既定では、キーを送らない
+                await input.Writer.WriteAsync("k");
+                await output.WaitAsync("ALLOW keys on");
+                await d.SendAsync(MessageType.DialTurn, MessageJson.Serialize(new DialTurnMsg("s-zoom", 2)));
+                await output.WaitAsync("RUN keys inputs=4");
+                await output.WaitAsync("RUN keys inputs=4");
+                await d.SendAsync(MessageType.DialTurn, MessageJson.Serialize(new DialTurnMsg("s-jog", -1)));
+                await output.WaitAsync("RUN keys inputs=2");
+                Assert.Null(await Press("s-undo"));
+                await d.SendAsync(MessageType.DialTurn, MessageJson.Serialize(new DialTurnMsg("s-dial", 1)));
+                Assert.Equal(new RejectMsg((int)MessageType.DialTurn, Reasons.UnknownButton), await Next<RejectMsg>(MessageType.Reject));
+
                 // タイマー: 走ると残りの割合が付き、終わると音が鳴って知らせが来る。もう一度押すと初めに戻る
                 Assert.Null(await Press("s-tea"));
                 await Live(m => m.Levels?.GetValueOrDefault("s-tea", -9) is > 0 and <= 100);
@@ -453,6 +468,31 @@ public sealed class ServeCommandTests
                 await Live(m => m.States?.GetValueOrDefault("s-loop") == true);
                 Assert.Null(await Press("s-stop"));
                 await output.WaitAsync("RUN sound stop");
+
+                // OBS(偽): 時間と点灯・場面・消音・無い名前。閉じるとすぐ断り、値は「—」、点いていた物は消える。開き直してもためた命令は走らない
+                Assert.Equal(11, layout.Pages.Single(p => p.Id == "sample-p7").Buttons.Count);
+                Assert.Contains(output.All, l => l.EndsWith("obs connected", StringComparison.Ordinal));
+                Assert.Null(await Press("s-obs-stream"));
+                await output.WaitAsync("RUN obs StartStream ok");
+                await Live(m => m.States?.GetValueOrDefault("s-obs-stream") == true);
+                await Live(m => m.Values.GetValueOrDefault("s-obs-stream") is { } t && t.StartsWith("0:0", StringComparison.Ordinal) && t != "0:00");
+                Assert.Null(await Press("s-obs-talk"));
+                await output.WaitAsync("RUN obs SetCurrentProgramScene ok");
+                await Live(m => m.States?.GetValueOrDefault("s-obs-talk") == true);
+                Assert.Null(await Press("s-obs-mic"));
+                await output.WaitAsync("RUN obs SetInputMute ok");
+                Assert.Equal(Reasons.NotFound, await Press("s-obs-no-scene"));
+                Assert.Equal(Reasons.NotFound, await Press("s-obs-no-input"));
+                Assert.Equal(Reasons.LaunchFailed, await Press("s-obs-save")); // リプレイが止まっている間は OBS が断る
+
+                await input.Writer.WriteAsync("u");
+                await output.WaitAsync("OBS off");
+                await Live(m => m.Values.GetValueOrDefault("s-obs-stream") == "—");
+                Assert.Equal(Reasons.ObsOffline, await Press("s-obs-record"));
+                await input.Writer.WriteAsync("u");
+                await output.WaitAsync("OBS on");
+                await Live(m => m.States?.GetValueOrDefault("s-obs-talk") == true);
+                Assert.DoesNotContain(output.All, l => l.Contains("RUN obs StartRecord", StringComparison.Ordinal));
 
                 // フォルダへ移る・ランダム・出力先・決めた音量・アプリを閉じる
                 Assert.Null(await Press("s-folder"));
@@ -488,7 +528,7 @@ public sealed class ServeCommandTests
             Assert.Contains("RUN mic muted=false", tail);
 
             // INV-11: ラベル・ファイルの場所・閉じるアプリの名前を出さない
-            Assert.DoesNotContain(output.All, l => l.Contains("sample.wav", StringComparison.Ordinal) || l.Contains("お茶", StringComparison.Ordinal) || l.Contains("効果音", StringComparison.Ordinal));
+            Assert.DoesNotContain(output.All, l => l.Contains("sample.wav", StringComparison.Ordinal) || l.Contains("お茶", StringComparison.Ordinal) || l.Contains("効果音", StringComparison.Ordinal) || l.Contains("Talk", StringComparison.Ordinal));
         }
         finally
         {
@@ -791,6 +831,71 @@ public sealed class ServeCommandTests
         }
     }
 
+    /// <summary>作り物の天気: 3 つの大きさのページと、取れた値・取れない理由が端末へ届く。設定には書かない。</summary>
+    [Theory]
+    [InlineData("ok")]
+    [InlineData("fail")]
+    public async Task serve_の天気(string mode)
+    {
+        using var dir = new TempDir();
+        var before = Environment.GetEnvironmentVariable(DataPaths.OverrideVariable);
+        Environment.SetEnvironmentVariable(DataPaths.OverrideVariable, dir.Path);
+        try
+        {
+            var input = Channel.CreateUnbounded<string>();
+            var output = new LineWriter();
+            var run = ServeCommand.RunAsync(new ServeCommand.Options(0, Pair: true, Foreground: null, SampleDashboard: true, Weather: mode), new LineReader(input.Reader), output, CancellationToken.None);
+            Assert.Equal("SAMPLE dashboard pages=2 tiles=13 monitors=2", await output.WaitAsync("SAMPLE "));
+            var port = int.Parse((await output.WaitAsync("LISTEN 127.0.0.1:"))["LISTEN 127.0.0.1:".Length..], System.Globalization.CultureInfo.InvariantCulture);
+            await output.WaitAsync(mode == "ok" ? "RUN weather ok" : "RUN weather timeout");
+
+            const string deviceId = "6f1c2d4e-0000-4000-8000-00000000000e";
+            byte[] token;
+            await using (var d = await FakeDevice.ConnectAsync(port))
+            {
+                var clientNonce = RandomNumberGenerator.GetBytes(16);
+                await d.SendJsonAsync(MessageType.PairRequest, new PairRequestMsg(1, deviceId, "偽の端末", Convert.ToBase64String(clientNonce)));
+                var challenge = await d.ReadJsonAsync<PairChallengeMsg>(MessageType.PairChallenge);
+                await output.WaitAsync("PAIRING CODE ");
+                await input.Writer.WriteAsync(PairingCode.Compute(d.CertDer, deviceId, clientNonce, Convert.FromBase64String(challenge.ServerNonce)));
+                token = Convert.FromBase64String((await d.ReadJsonAsync<PairAcceptMsg>(MessageType.PairAccept)).Token);
+                await output.WaitAsync("PAIRING ok");
+            }
+
+            await using (var d = await FakeDevice.ConnectAsync(port))
+            {
+                await d.SendJsonAsync(MessageType.Hello, FakeDevice.Hello(deviceId, token));
+                Assert.True((await d.ReadJsonAsync<HelloAckMsg>(MessageType.HelloAck)).Ok);
+                var layout = MessageJson.Deserialize<DashLayoutMsg>((await HubOverLinkTests.NextAsync(d, MessageType.DashLayout)).Payload.Span);
+                Assert.Equal([("d-weather-small", "small"), ("d-weather-wide", "wide"), ("d-weather-large", "large")], layout.Pages[1].Tiles.Select(t => (t.Id, t.Size!)));
+                // つないだ直後の 1 枚目は、天気が届く前の値のことがある(次の 1 秒で追いつく)
+                DashTileData tile;
+                do
+                {
+                    tile = MessageJson.Deserialize<DashDataMsg>((await HubOverLinkTests.NextAsync(d, MessageType.DashData)).Payload.Span).Tiles["d-weather-large"];
+                }
+                while (tile.Text == "まだ取れていません");
+                if (mode == "ok")
+                {
+                    Assert.True(tile is { State: "ok", Value: not null, Text: "晴れ時々くもり", Weather: { Now: "partly", Hi: 22, Lo: 12, Pop: 40, Place: "見本の町", Hours.Count: 4, Days.Count: 3 } }, tile.ToString());
+                }
+                else
+                {
+                    Assert.Equal(new DashTileData("unavailable", Text: "天気を取れていません"), tile);
+                }
+
+                await input.Writer.WriteAsync("q");
+                Assert.Equal(0, await run.WaitAsync(TimeSpan.FromSeconds(10)));
+            }
+
+            Assert.Equal(new WeatherSettings(), new SettingsStore(Path.Combine(dir.Path, "settings.json"), SystemClock.Instance).Load().Settings.Weather); // オンも場所も、設定に書かない(App が本物につながないように)
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(DataPaths.OverrideVariable, before);
+        }
+    }
+
     [Fact]
     public async Task 無い地震のファイルは_ERROR_で_2()
     {
@@ -821,6 +926,9 @@ public sealed class ServeCommandTests
         Assert.Null(ServeCommand.Parse(["--sample-dashboard"])!.Ext); // 既定では本物の口も読まない
         Assert.Equal(new ServeCommand.Options(47816, false, null, Ext: "x"), ServeCommand.Parse(["--ext", "x"]));
         Assert.Equal(new ServeCommand.Options(47816, false, null, Name: "PC"), ServeCommand.Parse(["--name", "PC"]));
+        Assert.Equal(new ServeCommand.Options(47816, false, null, Weather: "fail"), ServeCommand.Parse(["--weather", "fail"]));
+        Assert.Null(ServeCommand.Parse(["--weather"]));
+        Assert.Null(ServeCommand.Parse(["--weather", "real"]));
     }
 
     [Fact]

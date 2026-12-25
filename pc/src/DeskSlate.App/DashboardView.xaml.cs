@@ -81,6 +81,8 @@ public partial class DashboardView : UserControl
         _ask = ask;
         _openMonitors = openMonitors;
         ExtPage.Attach(host);
+        WeatherBox.Attach(host, ask);
+        WeatherBox.Changed += () => Refresh();
         Refresh(force: true);
     }
 
@@ -111,6 +113,7 @@ public partial class DashboardView : UserControl
         else
         {
             ShowValues();
+            WeatherBox.Refresh();
         }
     }
 
@@ -161,7 +164,7 @@ public partial class DashboardView : UserControl
 
         var sensor = SensorStateOf(host);
         var quake = QuakeStateOf(host);
-        var key = string.Join('|', Ref(s.Dashboard), Ref(s.Monitors), s.Features.Dashboard, s.Features.Ext, s.NowPlayingEnabled, _pageId, _tileId, s.SensorHostEnabled, s.QuakeEnabled,
+        var key = string.Join('|', Ref(s.Dashboard), Ref(s.Monitors), s.Features.Dashboard, s.Features.Ext, s.NowPlayingEnabled, _pageId, _tileId, s.SensorHostEnabled, s.QuakeEnabled, WeatherOff(s),
             sensor, quake, _sensorBusy, _sensorMessage, Strings.Culture.Name);
         if (force || key != _drawn)
         {
@@ -475,6 +478,18 @@ public partial class DashboardView : UserControl
 
     // ===== タイルを足す・並べる・外す =====
 
+    /// <summary>天気をまだ出せない理由(Dash_Off_ の続き)。出せるなら null。</summary>
+    private static string? WeatherOff(Settings s) => !s.Weather.Enabled ? "weather" : s.Weather.Lat is null ? "weatherPlace" : null;
+
+    /// <summary>天気の札を見える所へ出して、次に触る所にフォーカスを移す。</summary>
+    private void GoWeather()
+    {
+        WeatherBox.BringIntoView();
+        (_host?.Settings.Weather.Enabled == true ? WeatherBox.SearchBox : (UIElement)WeatherBox.WeatherCheck).Focus();
+    }
+
+    private void OnWeatherCredit(object sender, RoutedEventArgs e) => _host?.OpenWeatherSite();
+
     /// <summary>種類の一覧: 記号・名前・何が出るか。元になる物がまだ使えない種類は、代わりにその事を書く(足すことはできる)。</summary>
     private void ShowPalette(Settings s)
     {
@@ -485,6 +500,7 @@ public partial class DashboardView : UserControl
             "media" when !s.NowPlayingEnabled => "media",
             "ext" when !s.Features.Ext => "ext",
             "monitor" when s.Monitors.Count == 0 => "monitor",
+            "weather" => WeatherOff(s),
             _ => null,
         };
         var rows = DashLimits.Kinds.Select(k => new DashKindRow(k, Strings.Get(Off(k) is { } off ? "Dash_Off_" + off : "KindLine_" + k), Off(k) is not null)).ToList();
@@ -524,7 +540,8 @@ public partial class DashboardView : UserControl
         {
             Id = Guid.NewGuid().ToString(),
             Kind = kind,
-            Unit = kind switch { "cpu" or "gpu" or "memory" or "battery" or "disk" => "%", "cpuTemp" or "gpuTemp" => "\u2103", "fan" => "rpm", _ => null },
+            Unit = kind switch { "cpu" or "gpu" or "memory" or "battery" or "disk" => "%", "cpuTemp" or "gpuTemp" => "\u2103", "fan" => "rpm", "weather" => "°C", _ => null },
+            Size = kind == "weather" ? "wide" : null,
             Drive = kind == "disk" ? "C:" : null,
             Fan = kind == "fan" ? "fan:1" : null,
             WarnAt = kind is "cpuTemp" or "gpuTemp" ? DefaultWarnAt : null,
@@ -564,6 +581,10 @@ public partial class DashboardView : UserControl
         Save(d => ReplacePage(d, page.Id, p => p with { Tiles = [.. p.Tiles, tile] }));
         FocusTile();
         Motion.Appear(EditForm);
+        if (kind == "weather" && WeatherOff(host.Settings) is { } off)
+        {
+            ShowPageMessage(Strings.Get("Dash_Off_" + off), (Strings.Get("Dash_GoWeather"), GoWeather)); // 足したが、まだ何も出ない。オンにする道を出す
+        }
     }
 
     /// <summary>見出しを空にした時の題。外部タイルは空のまま(ファイルの題を出す)。</summary>

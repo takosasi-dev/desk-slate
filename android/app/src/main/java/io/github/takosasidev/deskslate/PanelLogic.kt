@@ -139,6 +139,11 @@ class PressTracker {
         return true
     }
 
+    /** 押下でない操作(キーのつまみを回した)が断られた: 理由だけを重ねる。 */
+    fun refused(buttonId: String, reason: String, now: Long) {
+        overlays = overlays + (buttonId to Overlay(false, reason, null, now + FAIL_SHOW_MS))
+    }
+
     /** 時が進んだ: 返らないまま [ACK_MS] 過ぎた押下に「応答なし」を重ね、出し終えた重ねを消す。変わったら真。 */
     fun tick(now: Long): Boolean {
         var changed = false
@@ -227,6 +232,77 @@ class HoldTracker {
     }
 }
 
+/**
+ * キーのつまみの送り: 指が回した段をためて、[INTERVAL_MS] に 1 回まで送る。指が動いた分だけで、止めている間は何も送らない(時計でのくり返しは無い)。
+ * 行って戻った分は打ち消し合い、一度に送るのは [MAX] 段まで(PC も 1 秒の数を抑え、超えた分は捨てる)。断られたら、そのなぞりの残りは送らない。一度に回せるのは 1 つ。
+ */
+class TurnSender {
+    /** 触れているつまみ(ボタンの ID)。 */
+    var active: String? = null
+        private set
+    /** 最後に触れたつまみ(断りは、離した後に届く事もある)。 */
+    var last: String? = null
+        private set
+    private var refused = false
+    private var pending = 0
+    private var sentAt: Long? = null
+
+    /** 指が触れてなぞり始めた(別のつまみを回している間は何もしない)。 */
+    fun begin(id: String) {
+        if (active != null) return
+        active = id
+        last = id
+        refused = false
+        pending = 0
+    }
+
+    /** 回した: 今送る段を返す(間引きの間なら null で、[flushAt] に送る)。 */
+    fun move(id: String, steps: Int, now: Long): Int? {
+        if (id != active || refused) return null
+        pending += steps
+        return flush(now)
+    }
+
+    /** 間引いた分を送る時刻(無ければ null)。 */
+    fun flushAt(): Long? = if (pending != 0) (sentAt ?: 0L) + INTERVAL_MS else null
+
+    fun flush(now: Long): Int? = if (pending == 0 || sentAt.let { it != null && now - it < INTERVAL_MS }) null else take(now)
+
+    /** 指を離した: 残りの段を返す(無ければ null。何度呼んでもよい)。 */
+    fun end(id: String, now: Long): Int? {
+        if (id != active) return null
+        active = null
+        return if (pending == 0) null else take(now)
+    }
+
+    /** 断られた: 残りを捨てる。[last] を返す(その鍵に理由を出す)。 */
+    fun refuse(): String? {
+        refused = true
+        pending = 0
+        return last
+    }
+
+    /** セッションが変わった。 */
+    fun clear() {
+        active = null
+        last = null
+        pending = 0
+    }
+
+    private fun take(now: Long): Int {
+        val n = pending.coerceIn(-MAX, MAX)
+        pending = 0
+        sentAt = now
+        return n
+    }
+
+    companion object {
+        const val INTERVAL_MS = 50L
+        /** PC が 1 つの DialTurn で受ける段の上限と同じ。 */
+        const val MAX = 6
+    }
+}
+
 /** 重ねる文(画面設計書 §4.2 の表。違うのは disabled だけ: 非常停止と見分けられるように分けた。launch_failed と知らない理由は表に無いので仮決めの文)。 */
 fun overlayText(o: Overlay): UiText = when {
     o.ok -> UiText(R.string.result_ok)
@@ -241,6 +317,7 @@ fun overlayText(o: Overlay): UiText = when {
         "disabled" -> UiText(R.string.result_disabled) // PC の「安全」でその種類の動作がオフ
         "unknown_button" -> UiText(R.string.result_unknown_button)
         "launch_failed" -> UiText(R.string.result_launch_failed)
+        "obs_offline" -> UiText(R.string.result_obs_offline)
         LONG_PRESS -> UiText(R.string.result_long_press)
         PressTracker.NO_RESPONSE -> UiText(R.string.result_no_response)
         else -> UiText(R.string.result_failed)

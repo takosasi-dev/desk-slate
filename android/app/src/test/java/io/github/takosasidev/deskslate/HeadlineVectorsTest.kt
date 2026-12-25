@@ -100,6 +100,31 @@ class HeadlineVectorsTest {
     }
 
     @Test
+    fun keyDial() {
+        val l = PanelLayout.parse(frame("panel_layout_turn", DsType.PANEL_LAYOUT))
+        val keys = l.pages.flatMap { it.buttons }
+        assertEquals(PanelButton("b-turn", 0, 0, "拡大", "blue", "search", turn = true), keys[0])
+        assertFalse(keys[1].turn)
+        assertArrayEquals(frame("dial_turn", DsType.DIAL_TURN), DialTurn("b-turn", -3).toJson())
+        assertEquals(RejectMsg(DsType.DIAL_TURN, "blocked_app"), RejectMsg.parse(frame("reject_dial_turn_blocked", DsType.REJECT)))
+    }
+
+    @Test
+    fun weatherAndObs() {
+        val v = DashData.parse(frame("dash_data_weather", DsType.DASH_DATA)).tiles.getValue("t-sky")
+        assertEquals(7.6, v.value!!, 0.0)
+        assertEquals(
+            DashWeather(
+                "rain", true, 11, 4, 40, "見本の町",
+                listOf(WeatherHour("15:00", "rain", 8, 60), WeatherHour("18:00", "cloudy", 6, null)), listOf(WeatherDay("2026-12-26", "clear", 12, 1, 0)),
+            ),
+            v.weather,
+        )
+        assertEquals("obs_offline", ButtonResult.parse(frame("button_result_obs_offline", DsType.BUTTON_RESULT)).reason)
+        assertEquals(R.string.result_obs_offline, overlayText(Overlay(false, "obs_offline", null, 0)).id)
+    }
+
+    @Test
     fun timerDone() {
         assertEquals(TimerDone("b-timer"), TimerDone.parse(frame("timer_done", DsType.TIMER_DONE)))
     }

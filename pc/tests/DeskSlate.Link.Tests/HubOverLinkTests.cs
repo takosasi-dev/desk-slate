@@ -22,6 +22,12 @@ public sealed class HubOverLinkTests
             return Task.FromResult(new ButtonResultMsg(press.PressId, true));
         }
 
+        public string? Turn(string buttonId, int steps)
+        {
+            Interlocked.Increment(ref Calls);
+            return null;
+        }
+
         public void Apply(MixerSetMsg set) => Interlocked.Increment(ref Calls);
 
         public void Send(IReadOnlyList<InputEvent> inputs) => Interlocked.Increment(ref Calls);

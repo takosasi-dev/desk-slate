@@ -3,6 +3,7 @@
 using System.IO;
 using System.Reflection;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -367,6 +368,61 @@ internal static partial class Program
         Commit(f.TimerStepBox, "100");
         ActReopen(ed);
         Check(T().Step == 100 && f.TimerStepBox.Text == "100" && ActFits(f.TimerStepBox) && !Shown(f.TimerError), "100 まで。開き直しても同じ");
+    }
+
+    // ===== キーのつまみ =====
+
+    /// <summary>上・下・軽く押す時のキー: 押して登録・消す・よく使う組。上と下がそろうまでは書きかけで、登録できないキーは断って前のまま。</summary>
+    private static void CheckKeyDialFields(AppHost host, MainView view, PanelEditor ed)
+    {
+        var (f, k) = (ed.Inspector.Root, ed.Inspector.Root.KeyDial);
+        PanelButtonDef B() => Saved(host, ed.SelectedId)!;
+        KeyDialAction D() => (KeyDialAction)B().Action;
+        void Record(ToggleButton slot, Key key)
+        {
+            Check(HandGoes(view, () => slot.IsChecked = true) == slot && ed.Capturing && slot.Content is TextBlock { Text: var hint } && hint == Strings.Get("Keys_Armed"), $"{slot.Name}: 押すと、キーを待つ");
+            HandType(slot, key);
+            Check(!ed.Capturing, $"{slot.Name}: 1 つ押すと、待つのをやめる");
+        }
+
+        string[] Caps(ToggleButton slot) => slot.Content is Viewbox { Child: ItemsControl c } ? [.. c.ItemsSource.Cast<string>()] : [];
+        Button Chip(string key) => k.SetChips.Children.OfType<Button>().Single(b => (string)b.Tag == key);
+
+        Check(ActNew(view, ed, "keyDial") == k.UpButton && Shown(k) && !Shown(f.KeysFields) && Shown(k.Error) && k.Error.Text == PanelEditor.ErrorText("dial_empty") && Shown(ed.DraftNote) && B().Action is not KeyDialAction && !Shown(k.ClearPress) && !Shown(ed.Inspector.Live),
+            "キーのつまみ: 置いた時は「上」の登録へ。そろうまでは書きかけで、値の表示の欄は無い");
+        Record(k.UpButton, Key.Right);
+        Check(B().Action is not KeyDialAction && Shown(k.Error) && HandGoes(view, () => Click(ed.DraftFix)) == k.DownButton, "上だけでは書きかけのままで、「直す所へ」は下の登録へ");
+        Record(k.DownButton, Key.Left);
+        Check(D() is { Up.Key: "Right", Down.Key: "Left", Press: null } && !Shown(k.Error) && !Shown(ed.DraftNote) && Caps(k.UpButton) is ["Right"] && Caps(k.DownButton) is ["Left"] && !Shown(k.ClearPress), "上と下がそろうと保存する。軽く押す時のキーは無くてもよい");
+        Record(k.PressButton, Key.Space);
+        Check(D().Press?.Key == "Space" && Shown(k.ClearPress), "軽く押す時のキーを足せる");
+
+        var before = HandState(host);
+        Record(k.UpButton, Key.OemComma);
+        Check(HandState(host) == before && Shown(k.Error) && k.Error.Text == PanelEditor.ErrorText("unknown_key") && Caps(k.UpButton) is ["Right"], "登録できないキーは断って、前のキーのまま");
+        k.UpButton.IsChecked = true;
+        HandType(k.UpButton, Key.LeftCtrl);
+        Check(ed.Capturing, "修飾キーだけでは、まだ待つ");
+        k.DownButton.IsChecked = true;
+        Check(k.UpButton.IsChecked == false && k.DownButton.IsChecked == true, "待つのは 1 か所だけ");
+        ed.SelectNothing();
+        Check(!ed.Capturing, "ほかを見ると、待つのをやめる");
+        ed.PickCell(0, 0);
+        ed.UpdateLayout();
+
+        Check(HandGoes(view, () => Click(k.ClearPress)) == k.PressButton && D().Press is null && !Shown(k.ClearPress), "消すと、軽く押しても何もしない(フォーカスは、その登録の所に残る)");
+        Click(Chip("zoom"));
+        Check(D() is { Up: { Key: "NumAdd", Mods: ["ctrl"] }, Down.Key: "NumSubtract", Press.Key: "0" } && B() is { Icon: "search" } && B().Label == Strings.Get("KeyDial_set_zoom"), $"よく使う組: 3 つのキーと、名前・記号が入る: {B().Label} {B().Icon}");
+        Click(Chip("tabs"));
+        Check(D().Press is null && B() is { Icon: "pages" } && B().Label == Strings.Get("KeyDial_set_tabs"), "別の組にすると、組から付いた名前と記号も替わる");
+        ed.Undo();
+        Check(D().Press?.Key == "0" && B().Icon == "search", "元に戻す 1 回で、前の組");
+        ed.Apply(d => d with { Label = "ズーム", Icon = "star" });
+        Click(Chip("side"));
+        Check(D().Up.Key == "Right" && B() is { Label: "ズーム", Icon: "star" }, "手で付けた名前と記号は、組を選んでも変えない");
+        Check(KeyDialFields.Sets.All(s => PanelRules.CheckKeyDial(s.Action) is null && PanelLimits.Icons.Contains(s.Icon) && KeyDialFields.NameOf(s.Action).Length is > 0 and <= PanelLimits.MaxLabel), "どの組も、そのまま登録できる");
+        ActReopen(ed);
+        Check(Caps(k.UpButton) is ["Right"] && !Shown(ed.DraftNote) && AutomationProperties.GetName(k.UpButton) == $"{Strings.Get("KeyDial_up")}: Right", "開き直しても同じ。読み上げの名前に、どこの何のキーかが入る");
     }
 
     // ===== 音量・出力先・マイク =====

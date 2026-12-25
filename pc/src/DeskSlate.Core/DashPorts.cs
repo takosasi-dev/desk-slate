@@ -1,5 +1,5 @@
-// Phase 6〜7 のダッシュボードが OS とネットを呼ぶ口(仕様書 §9.10 の IMetricsSource・IProbeNet・ISensorClient・IQuakeSocket)。本物は DeskSlate.Platform。
-// HTTP と WebSocket のクライアントを使ってよいのは Platform の Monitors と Quake のフォルダだけ(INV-8・AC-38)。
+// Phase 6〜7 のダッシュボードが OS とネットを呼ぶ口(仕様書 §9.10 の IMetricsSource・IProbeNet・ISensorClient・IQuakeSocket)と、天気の口。本物は DeskSlate.Platform。
+// HTTP と WebSocket のクライアントを使ってよいのは Platform の Monitors と Quake と Weather のフォルダだけ(INV-8・AC-38)。
 namespace DeskSlate.Core;
 
 /// <summary>1 回分の基本の値(D-4・§8.1)。取れない値は null(タイルは「—」)。</summary>
@@ -56,6 +56,19 @@ public interface IQuakeSocket
 
     /// <summary>GET {rest}/history?codes=551&amp;codes=556&amp;limit=n の JSON の配列の文字。</summary>
     Task<string> HistoryAsync(Uri rest, int limit, CancellationToken ct);
+}
+
+/// <summary>天気サービスの返事: 本文(JSON の文字)か、失敗の理由の符号(timeout・dns・refused・tls・too_large・"status 400"・error)のどちらか。</summary>
+public sealed record WeatherReply(string? Body, string? Reason = null);
+
+/// <summary>天気サービスの口(2026-12-25)。頼まれた時に 1 回だけ取りに行く。いつ行くか・行ってよいかは WeatherFeed が決める。</summary>
+public interface IWeatherSource
+{
+    /// <summary>この場所の予報。</summary>
+    Task<WeatherReply> ForecastAsync(double lat, double lon, CancellationToken ct);
+
+    /// <summary>地名から場所を探す。language は ja か en。</summary>
+    Task<WeatherReply> SearchAsync(string name, string language, CancellationToken ct);
 }
 
 public static class QuakeEndpoints

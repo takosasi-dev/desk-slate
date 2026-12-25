@@ -48,7 +48,7 @@
         <StackPanel x:Name="Body">
             <DockPanel x:Name="KindOffNote" Margin="0,8,0,0" Visibility="Collapsed">
                 <TextBlock DockPanel.Dock="Left" Style="{StaticResource Icon}" FontSize="12" Text="{x:Static local:Glyphs.Shield}" Foreground="{DynamicResource WarningBrush}" Margin="0,2,8,0" VerticalAlignment="Top" />
-                <TextBlock Text="{local:Str Kind_Off}" Style="{StaticResource NoteText}" Foreground="{DynamicResource WarningBrush}" />
+                <TextBlock x:Name="KindOffText" Style="{StaticResource NoteText}" Foreground="{DynamicResource WarningBrush}" />
             </DockPanel>
 
             <!-- 開く: 種類・対象(参照)・引数(アプリだけ) -->
@@ -116,6 +116,9 @@
                 <TextBlock x:Name="HoldNote" Text="{local:Str Keys_HoldNote}" Style="{StaticResource NoteText}" Margin="0,8,0,0" />
                 <TextBlock x:Name="KeysError" Style="{StaticResource ErrorText}" Margin="0,6,0,0" Visibility="Collapsed" />
             </StackPanel>
+
+            <!-- キーのつまみ -->
+            <local:KeyDialFields x:Name="KeyDial" Margin="0,12,0,0" />
 
             <!-- メディア -->
             <StackPanel x:Name="MediaFields" Margin="0,12,0,0">
@@ -291,6 +294,18 @@
                 <TextBox x:Name="CloseExeBox" FontFamily="{DynamicResource MonoFont}" FontSize="12" AutomationProperties.Name="{local:Str Field_CloseExe}" LostFocus="OnFieldCommit" KeyDown="OnFieldEnter" />
                 <TextBlock x:Name="CloseError" Style="{StaticResource ErrorText}" Margin="0,6,0,0" Visibility="Collapsed" />
                 <TextBlock Text="{local:Str Close_Note}" Style="{StaticResource NoteText}" Margin="0,6,0,0" />
+            </StackPanel>
+
+            <!-- OBS の操作: 場面か入力の名前(一覧から選ぶか、打つ)。ほかは決める物が無く、説明だけ(ActionFields.Obs.cs) -->
+            <StackPanel x:Name="ObsFields" Margin="0,12,0,0">
+                <StackPanel x:Name="ObsNamePanel" Margin="0,0,0,8">
+                    <TextBlock x:Name="ObsNameCaption" Style="{StaticResource FieldCaption}" />
+                    <ComboBox x:Name="ObsNamePick" MaxDropDownHeight="320" Margin="0,0,0,6" SelectionChanged="OnObsNamePicked" />
+                    <TextBox x:Name="ObsNameBox" LostFocus="OnFieldCommit" KeyDown="OnFieldEnter" />
+                    <TextBlock x:Name="ObsNameNote" Style="{StaticResource NoteText}" Margin="0,6,0,0" Visibility="Collapsed" />
+                    <TextBlock x:Name="ObsError" Style="{StaticResource ErrorText}" Margin="0,6,0,0" Visibility="Collapsed" />
+                </StackPanel>
+                <TextBlock x:Name="ObsNote" Style="{StaticResource NoteText}" />
             </StackPanel>
 
             <!-- DeskSlate の操作: 端末のタブを開く・非常停止を入れる(解く動作は無い) -->

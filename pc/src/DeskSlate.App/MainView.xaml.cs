@@ -88,6 +88,7 @@ public partial class MainView : UserControl
         MonitorPage.Attach(host, Ask);
         ScanPadPage.Attach(host);
         SafetyPage.Attach(host, Ask);
+        ObsPart.Attach(host);
         VersionText.Text = AppHost.Version;
         LoadPort();
         Refresh();
@@ -180,6 +181,7 @@ public partial class MainView : UserControl
         MixerPage.Refresh();
         ScanPadPage.Refresh();
         SafetyPage.Refresh();
+        ObsPart.Refresh();
         RefreshDashboard();
     }
 
@@ -261,6 +263,7 @@ public partial class MainView : UserControl
         else if (NavList.SelectedIndex == SettingsSection)
         {
             LoadPort();
+            ObsPart.Load();
             _ = LoadBackupsAsync();
             _ = LoadAddressAsync();
         }

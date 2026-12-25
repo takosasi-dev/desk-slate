@@ -77,7 +77,7 @@ public class SessionMachineTests
     [InlineData(SessionState.Pairing, new[] { MessageType.Bye })]
     [InlineData(SessionState.Streaming, new[]
     {
-        MessageType.ButtonPress, MessageType.ButtonHold, MessageType.DialSet, MessageType.MixerSet, MessageType.MixerPreset, MessageType.MixerUndo, MessageType.MixerPresetSave, MessageType.MixerOutput, MessageType.MixerWatch, MessageType.ScanText, MessageType.PhotoBegin, MessageType.PhotoChunk, MessageType.PhotoEnd,
+        MessageType.ButtonPress, MessageType.ButtonHold, MessageType.DialSet, MessageType.DialTurn, MessageType.MixerSet, MessageType.MixerPreset, MessageType.MixerUndo, MessageType.MixerPresetSave, MessageType.MixerOutput, MessageType.MixerWatch, MessageType.ScanText, MessageType.PhotoBegin, MessageType.PhotoChunk, MessageType.PhotoEnd,
         MessageType.PadInput, MessageType.MediaCommand, MessageType.TextSend, MessageType.ClipboardGet, MessageType.Pong, MessageType.Bye,
     })]
     [InlineData(SessionState.Closed, new MessageType[0])]
@@ -92,11 +92,11 @@ public class SessionMachineTests
         }
 
         Assert.Equal(state, m.State);
-        // 接続の 10 個 + DeskSlate の 38 個(仕様書 §9.3、2026-11-26 に PC から端末へ送る ButtonLive・ShowTab、2026-11-27 に端末から送る ButtonHold、
+        // 接続の 10 個 + DeskSlate の 39 個(仕様書 §9.3、2026-11-26 に PC から端末へ送る ButtonLive・ShowTab、2026-11-27 に端末から送る ButtonHold、
         // 2026-11-29 に PC から端末へ送る NowPlaying・NowPlayingArt・ButtonArt・TextResult・ClipboardText と端末から送る MediaCommand・TextSend・ClipboardGet、
         // 2026-12-05 に端末から送る MixerPreset、2026-12-07 に MixerUndo・MixerPresetSave、
-        // 2026-12-22 に PC から端末へ送る MixerLevels と端末から送る MixerOutput・MixerWatch、2026-12-24 に PC から端末へ送る TimerDone と端末から送る DialSet を足した)
-        Assert.Equal(48, All.Length);
+        // 2026-12-22 に PC から端末へ送る MixerLevels と端末から送る MixerOutput・MixerWatch、2026-12-24 に PC から端末へ送る TimerDone と端末から送る DialSet、2026-12-25 に端末から送る DialTurn を足した)
+        Assert.Equal(49, All.Length);
         foreach (var t in All)
         {
             Assert.True(accepted.Contains(t) == m.Accepts(t), $"{state} で {t}");

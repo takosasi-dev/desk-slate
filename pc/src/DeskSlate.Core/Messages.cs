@@ -44,6 +44,9 @@ public enum MessageType : byte
 
     // 音量のつまみを回した(2026-12-24)。端末 → PC。断った時は Reject(forType 0x5D)
     DialSet = 0x5D,
+
+    // キーのつまみを回した(2026-12-25)。端末 → PC。断った時は Reject(forType 0x5E)
+    DialTurn = 0x5E,
     MixerState = 0x60,
     MixerSet = 0x61,
 
@@ -99,6 +102,9 @@ public static class Reasons
 
     /// <summary>長く押した時だけ動くボタンを短く押した(何も実行していない)。</summary>
     public const string LongPress = "long_press";
+
+    /// <summary>OBS につながっていない(2026-12-25)。後でつながっても、やり直しはしない。</summary>
+    public const string ObsOffline = "obs_offline";
 }
 
 public sealed record RejectMsg(int ForType, string Reason);
@@ -118,8 +124,9 @@ public sealed record FeaturesMsg(bool Panel, bool Mixer, bool Dashboard, bool Sc
 /// <param name="Long">長く押した時に動く物があるボタン(別の動作か、長く押した時だけ動くボタン)。真の時だけ書く。端末は、このボタンだけ長く押した時に long の付いた ButtonPress を送る。</param>
 /// <param name="OnArt">状態が真の間の絵の印。無ければ、OnIcon があればその記号、無ければ Art のまま。</param>
 /// <param name="Dial">音量のつまみ(2026-12-24)。上下になぞると DialSet、押すだけなら ButtonPress(消音の切り替え)。今の音量は ButtonLive の levels、消音中は states。真の時だけ書く(古い端末は、押すだけのボタンとして出す)。</param>
+/// <param name="Turn">キーのつまみ(2026-12-25)。上下になぞると DialTurn、押すだけなら ButtonPress。真の時だけ書く(古い端末は、押すだけのボタンとして出す)。</param>
 public sealed record PanelButton(string Id, int Row, int Col, string Label, string Color, string? Icon = null, bool? Hold = null,
-    string? OnLabel = null, string? OnColor = null, string? OnIcon = null, string? Art = null, bool? Long = null, string? OnArt = null, bool? Dial = null);
+    string? OnLabel = null, string? OnColor = null, string? OnIcon = null, string? Art = null, bool? Long = null, string? OnArt = null, bool? Dial = null, bool? Turn = null);
 
 /// <param name="Folder">フォルダのページ(2026-12-24)。端末は普段の並びに出さず、ShowPage(force)で開いた時だけ出す。真の時だけ書く(古い端末は、ほかのページと同じに並べる)。</param>
 public sealed record PanelPage(string Id, string Name, int Rows, int Cols, IReadOnlyList<PanelButton> Buttons, bool? Folder = null);
@@ -145,6 +152,10 @@ public sealed record ButtonLiveMsg(IReadOnlyDictionary<string, string> Values, I
 /// <summary>音量のつまみを回した(0x5D、端末 → PC、2026-12-24)。どの音量かは PC の設定から引く(D-12)。結果のメッセージは無く、断った・動かせなかった時だけ Reject。</summary>
 /// <param name="Volume">入れる音量 0〜100(範囲の外は端まで)。</param>
 public sealed record DialSetMsg(string ButtonId, int Volume);
+
+/// <summary>キーのつまみを回した(0x5E、端末 → PC、2026-12-25)。どのキーかは PC の設定から引く(D-12)。結果のメッセージは無く、断った時だけ Reject。</summary>
+/// <param name="Steps">前に送ってから回した段の数。上が正。</param>
+public sealed record DialTurnMsg(string ButtonId, int Steps);
 
 /// <summary>タイマーの時間になった(0x5C、PC → 端末、2026-12-24)。端末は、そのボタンのラベルを出して震える。知らないボタンなら何もしない。</summary>
 public sealed record TimerDoneMsg(string ButtonId);
@@ -226,7 +237,22 @@ public sealed record DashPage(string Id, string Name, IReadOnlyList<DashTile> Ti
 
 public sealed record DashLayoutMsg(IReadOnlyList<DashPage> Pages);
 
-public sealed record DashTileData(string State, double? Value = null, string? Text = null, string? Since = null);
+/// <param name="Weather">天気のタイル(kind = weather)の中身(2026-12-25)。ほかのタイルと、まだ取れていない間は書かない。</param>
+public sealed record DashTileData(string State, double? Value = null, string? Text = null, string? Since = null, DashWeather? Weather = null);
+
+/// <summary>天気。今の気温は DashTileData.Value(摂氏)、空の名前の文は Text。空の名前は WeatherSky.Names のどれか(端末は名前で絵を選ぶ。知らない名前は絵なし)。</summary>
+/// <param name="Day">今が日の出から日の入りの間か(晴れの絵を太陽と月で分ける)。</param>
+/// <param name="Hi">今日の最高気温。</param>
+/// <param name="Pop">今日の降水確率(0〜100)。</param>
+/// <param name="Place">利用者が付けた場所の名前(空なら書かない)。</param>
+public sealed record DashWeather(string Now, bool Day, int? Hi = null, int? Lo = null, int? Pop = null, string? Place = null,
+    IReadOnlyList<DashWeatherHour>? Hours = null, IReadOnlyList<DashWeatherDay>? Days = null);
+
+/// <param name="At">その場所の時刻「HH:mm」。</param>
+public sealed record DashWeatherHour(string At, string Sky, int Temp, int? Pop = null);
+
+/// <param name="Date">その場所の日付「yyyy-MM-dd」(曜日の文字は端末が自分の言語で付ける)。</param>
+public sealed record DashWeatherDay(string Date, string Sky, int Hi, int Lo, int? Pop = null);
 
 public sealed record DashDataMsg(string At, IReadOnlyDictionary<string, DashTileData> Tiles);
 

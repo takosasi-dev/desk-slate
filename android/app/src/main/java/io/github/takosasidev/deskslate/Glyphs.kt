@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathBuilder
+import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
@@ -72,6 +73,7 @@ object Glyphs {
 
     val Plus by lazy { glyph("plus") { moveTo(12f, 5f); lineTo(12f, 19f); moveTo(5f, 12f); lineTo(19f, 12f) } }
     val Back by lazy { glyph("back") { moveTo(15f, 5f); lineTo(8f, 12f); lineTo(15f, 19f) } }
+    val Rise by lazy { glyph("rise") { moveTo(5f, 16f); lineTo(12f, 9f); lineTo(19f, 16f) } }
     val Down by lazy { glyph("down") { moveTo(5f, 9f); lineTo(12f, 16f); lineTo(19f, 9f) } }
     /** 長く押すと別の動作をする印: 横に並んだ点。 */
     val Dots by lazy { glyph("dots") { for (x in listOf(5f, 12f, 19f)) { moveTo(x - 0.6f, 12f); lineTo(x + 0.6f, 12f) } } }
@@ -142,7 +144,15 @@ object Glyphs {
         DashKind.QUAKE_LIST, DashKind.QUAKE_BANNER -> Quake
         DashKind.MEDIA -> Music
         DashKind.EXT -> Piece
+        DashKind.WEATHER -> Weather
         else -> null
+    }
+
+    /** 天気: 雲の後ろの太陽。 */
+    private val Weather by lazy {
+        ImageVector.Builder("weather", 24.dp, 24.dp, 24f, 24f).addPath(
+            addPathNodes(WeatherLook.SUN + WeatherLook.FRONT), stroke = SolidColor(Color.Black), strokeLineWidth = 1.8f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
+        ).build()
     }
 
     private val Clock by lazy { glyph("clock") { circle(12f, 12f, 9f); moveTo(12f, 7f); lineTo(12f, 12f); lineTo(15.5f, 14f) } }

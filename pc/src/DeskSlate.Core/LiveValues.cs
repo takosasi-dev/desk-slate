@@ -4,6 +4,7 @@
 // ほかに、Live が無くても点く・値を出すボタン: 音量プリセットを当てるボタンは、そのプリセットが今のプリセットの間だけ点く(2026-12-07)。
 // タイマー・ストップウォッチ・カウンターはいつも自分の値を出し(Live より先)、走っている間は点く。減っていくタイマーは、残りの割合も数(Levels)で送る。音は鳴っている間だけ点いて残りを出す。出力先を切り替えるボタンは、行き来する 2 つ目(1 つだけならそこ)の間だけ点く(どれも 2026-12-24)。
 // 音量のつまみはいつも今の音量を出し(Live より先)、数(Levels)も送り、消音の間だけ点く。
+// OBS のボタン(2026-12-25)は、その物が動いている・選ばれている間だけ点き、配信と録画は経った時間を出す。つながっていない間は点けず、時間は「—」。
 // 仮決め: 文字は言語によらず clock「HH:mm」、cpu・memory「12%」、監視「OK」「NG」、消音「MUTE」「ON」、media は曲の題、output は出力先の名前。running: は値を出さない(状態だけ)。
 using System.Globalization;
 
@@ -79,7 +80,7 @@ public static class LiveValues
         return snap;
     }
 
-    /// <summary>ボタン自身が持つ値と状態: タイマーと、音量のつまみと、鳴っている音。</summary>
+    /// <summary>ボタン自身が持つ値と状態: タイマーと、音量のつまみと、鳴っている音と、OBS。</summary>
     private static void Own(PanelButtonDef b, LiveSnapshot snap, Settings s, DeskServices x)
     {
         void Within(TimeSpan? next) => snap.Next = next is { } n && !(snap.Next < n) ? n : snap.Next;
@@ -118,6 +119,20 @@ public static class LiveValues
                 var (text, next) = ButtonTimers.Left(left.Value);
                 snap.Values[b.Id] = text;
                 Within(next);
+            }
+        }
+        else if (b.Action is ObsAction o)
+        {
+            var look = x.Obs?.Look(o) ?? ObsLook.Offline(o);
+            if (!LiveSources.HasState(b.Live))
+            {
+                snap.States[b.Id] = look.Lit;
+            }
+
+            if (b.Live is null && look.Text is { } text)
+            {
+                snap.Values[b.Id] = text;
+                Within(look.Next);
             }
         }
     }

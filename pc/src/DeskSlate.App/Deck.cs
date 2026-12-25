@@ -88,6 +88,8 @@ internal static class Glyphs
     public const string Timer = "\uE916";
     public const string Close = "\uE711"; // アプリを閉じる(×)
 
+    public const string Record = "\uE7C8"; // OBS の操作
+
     /// <summary>動作の一覧と、ミキサー・操作の記録の行の頭に使う字形(ボタンに出る絵は SymbolOf)。</summary>
     public static readonly IReadOnlyDictionary<string, string> PanelIcons = new Dictionary<string, string>
     {
@@ -118,7 +120,7 @@ internal static class Glyphs
     public static string KindOf(ButtonAction action) => action switch
     {
         OpenAction => Open,
-        KeysAction => Keyboard,
+        KeysAction or KeyDialAction => Keyboard,
         ScriptAction => Script,
         TextAction => Text,
         ToggleAction => Toggle,
@@ -131,6 +133,7 @@ internal static class Glyphs
         SoundAction => Sound,
         TimerAction => Timer,
         CloseAction => Close,
+        ObsAction => Record,
         _ => Warning, // 読めない動作
     };
 

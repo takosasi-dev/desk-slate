@@ -1,4 +1,4 @@
-// ソースと参照の決まり(DeskSlate の仕様書の番号): HTTP と WebSocket のクライアントは Monitors と Quake のフォルダの外に無い(AC-38・INV-8)、
+// ソースと参照の決まり(DeskSlate の仕様書の番号): HTTP と WebSocket のクライアントは Monitors・Quake・Obs のフォルダの外に無い(AC-38・INV-8)、
 // DeskSlate.Link が DeskSlate.Platform を参照しない(AC-40 の後半・INV-14)、音を開く部品と鳴らす部品を使うのは SoundPlayer.cs だけ(INV-8)。TabSpan の同じ名前のテストを DeskSlate の決まりに合わせて書き直した。
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
@@ -19,10 +19,10 @@ public sealed partial class SourceRulesTests
         file.Contains($"{Path.DirectorySeparatorChar}{folder}{Path.DirectorySeparatorChar}", StringComparison.Ordinal);
 
     [Fact]
-    public void AC38_HTTP_と_WebSocket_のクライアントは_Monitors_と_Quake_の外に無い()
+    public void AC38_HTTP_と_WebSocket_のクライアントは_Monitors_と_Quake_と_Obs_と_Weather_の外に無い()
     {
         var files = Directory.EnumerateFiles(SrcDir(), "*.cs", SearchOption.AllDirectories)
-            .Where(f => !Under(f, "obj") && !Under(f, "bin") && !Under(f, "Monitors") && !Under(f, "Quake"))
+            .Where(f => !Under(f, "obj") && !Under(f, "bin") && !Under(f, "Monitors") && !Under(f, "Quake") && !Under(f, "Obs") && !Under(f, "Weather"))
             .ToList();
         Assert.NotEmpty(files);
         Assert.DoesNotContain(files, f => NetClients().IsMatch(File.ReadAllText(f)));

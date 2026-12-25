@@ -16,6 +16,33 @@ public sealed record Features
     public bool Ext { get; init; } = true;
 }
 
+/// <summary>天気の設定。場所は約 1 km の粗さ(小数 2 桁)でだけ持つ(家の場所を細かく外へ出さない)。Name は表示だけに使い、外へ送らない。</summary>
+public sealed record WeatherSettings
+{
+    public const int MaxName = 100;
+
+    public bool Enabled { get; init; }
+    public string Name { get; init; } = "";
+    public double? Lat { get; init; }
+    public double? Lon { get; init; }
+
+    /// <summary>範囲の外・片方だけの場所は、両方を無しにする。</summary>
+    public WeatherSettings Normalize()
+    {
+        var name = (Name ?? "").Trim();
+        var placed = Lat is >= -90 and <= 90 && Lon is >= -180 and <= 180;
+        return this with
+        {
+            Name = name.Length > MaxName ? name[..MaxName] : name,
+            Lat = placed ? Round(Lat!.Value) : null,
+            Lon = placed ? Round(Lon!.Value) : null,
+        };
+    }
+
+    /// <summary>小数 2 桁。足す 0 は「-0」を 0 にそろえるため。</summary>
+    public static double Round(double degrees) => Math.Round(degrees, 2, MidpointRounding.AwayFromZero) + 0.0;
+}
+
 public sealed record Settings
 {
 
@@ -65,6 +92,12 @@ public sealed record Settings
     public bool SensorHostEnabled { get; init; }
     public bool QuakeEnabled { get; init; }
     public int QuakeBannerSec { get; init; } = 180;
+
+    /// <summary>この PC の中の OBS とつなぐ(2026-12-25。ObsClient)。</summary>
+    public ObsSettings Obs { get; init; } = new();
+
+    /// <summary>天気のタイル(2026-12-25。既定はオフで、場所は入れない)。</summary>
+    public WeatherSettings Weather { get; init; } = new();
     public string ScanMode { get; init; } = "type";
     public string ScanSuffix { get; init; } = "enter";
     public int ScanKeyIntervalMs { get; init; } = 2;
@@ -86,10 +119,12 @@ public sealed record Settings
             ScriptTimeoutSec = ScriptTimeoutSec is >= 5 and <= 600 ? ScriptTimeoutSec : d.ScriptTimeoutSec,
             MixerPollMs = MixerPollMs is >= 200 and <= 2000 ? MixerPollMs : d.MixerPollMs,
             QuakeBannerSec = QuakeBannerSec is >= 30 and <= 600 ? QuakeBannerSec : d.QuakeBannerSec,
+            Weather = (Weather ?? d.Weather).Normalize(),
             ScanMode = ScanMode is "type" or "clipboard" ? ScanMode : d.ScanMode,
             ScanSuffix = ScanSuffix is "enter" or "tab" or "none" ? ScanSuffix : d.ScanSuffix,
             ScanKeyIntervalMs = ScanKeyIntervalMs is >= 0 and <= 50 ? ScanKeyIntervalMs : d.ScanKeyIntervalMs,
             PadSpeed = PadSpeed is >= 0.5 and <= 3.0 ? PadSpeed : d.PadSpeed,
+            Obs = (Obs ?? d.Obs).Normalize(),
             AdbPath = AdbPath ?? d.AdbPath,
             Features = Features ?? d.Features,
             PanicHotkey = PanicHotkey ?? d.PanicHotkey,

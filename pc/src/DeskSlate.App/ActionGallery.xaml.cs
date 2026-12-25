@@ -83,7 +83,7 @@ public partial class ActionGallery : UserControl
         }
 
         var text = FilterBox.Text.Trim();
-        var key = $"{text}\n{s.AllowKeyActions}{s.AllowScriptActions}{s.AllowPowerActions}";
+        var key = $"{text}\n{s.AllowKeyActions}{s.AllowScriptActions}{s.AllowPowerActions}{s.Obs.Enabled}";
         if (key == _shown)
         {
             return;

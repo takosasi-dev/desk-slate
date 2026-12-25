@@ -74,6 +74,7 @@ public partial class DashboardView
         Board.SelectedItem = _order.Find(c => c.Id == _tileId);
         TileCount.Text = $"{page?.Tiles.Count ?? 0} / {DashLimits.MaxTiles}";
         NoTiles.Visibility = Show(_order.Count == 0);
+        WeatherCredit.Visibility = Show(_order.Exists(c => c.Kind == "weather"));
         BoardHint.Visibility = Show(_order.Count > 0);
     }
 

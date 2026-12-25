@@ -1,5 +1,5 @@
 {
-  "note": "InputGate の判定の表(仕様書 FR-3・FR-4、AC-4)。操作の種類 22 × 状態 4 の全部。どの状態も、認証済み・全機能オン・キーとスクリプトと電源の動作オン・allowClipboardRead オン・blockedApps は [game.exe]。2026-12-24 に音を鳴らす(buttonSound)・タイマー・カウンター(buttonTimer)・アプリを閉じる(buttonClose)を足した(どれも入力の注入ではないので、入力を送らないアプリの対象外)。2026-11-29 に端末で打った文の 3 種を足した(どれも機能「パッド」。remoteType はキーと同じく入力を送らないアプリの対象、クリップボードの 2 つは対象外)。2026-11-26 に 7 種を足した: buttonApp は非常停止の間も ok(panic のボタンは止める側。openTab は実行器が panic で断る)、トグルとマルチは中の動作を実行器がその種類で見直す。",
+  "note": "InputGate の判定の表(仕様書 FR-3・FR-4、AC-4)。操作の種類 23 × 状態 4 の全部。どの状態も、認証済み・全機能オン・キーとスクリプトと電源の動作オン・allowClipboardRead オン・blockedApps は [game.exe]。2026-12-25 に OBS の操作(buttonObs)を、2026-12-24 に音を鳴らす(buttonSound)・タイマー・カウンター(buttonTimer)・アプリを閉じる(buttonClose)を足した(どれも入力の注入ではないので、入力を送らないアプリの対象外)。2026-11-29 に端末で打った文の 3 種を足した(どれも機能「パッド」。remoteType はキーと同じく入力を送らないアプリの対象、クリップボードの 2 つは対象外)。2026-11-26 に 7 種を足した: buttonApp は非常停止の間も ok(panic のボタンは止める側。openTab は実行器が panic で断る)、トグルとマルチは中の動作を実行器がその種類で見直す。",
   "states": {
     "normal": { "panic": false, "foregroundExe": "notepad.exe" },
     "panic": { "panic": true, "foregroundExe": "notepad.exe" },
@@ -98,17 +98,21 @@
     { "op": "buttonSound", "state": "normal", "expect": "ok" },
     { "op": "buttonTimer", "state": "normal", "expect": "ok" },
     { "op": "buttonClose", "state": "normal", "expect": "ok" },
+    { "op": "buttonObs", "state": "normal", "expect": "ok" },
 
     { "op": "buttonSound", "state": "panic", "expect": "panic" },
     { "op": "buttonTimer", "state": "panic", "expect": "panic" },
     { "op": "buttonClose", "state": "panic", "expect": "panic" },
+    { "op": "buttonObs", "state": "panic", "expect": "panic" },
 
     { "op": "buttonSound", "state": "blockedApp", "expect": "ok" },
     { "op": "buttonTimer", "state": "blockedApp", "expect": "ok" },
     { "op": "buttonClose", "state": "blockedApp", "expect": "ok" },
+    { "op": "buttonObs", "state": "blockedApp", "expect": "ok" },
 
     { "op": "buttonSound", "state": "unknownForeground", "expect": "ok" },
     { "op": "buttonTimer", "state": "unknownForeground", "expect": "ok" },
-    { "op": "buttonClose", "state": "unknownForeground", "expect": "ok" }
+    { "op": "buttonClose", "state": "unknownForeground", "expect": "ok" },
+    { "op": "buttonObs", "state": "unknownForeground", "expect": "ok" }
   ]
 }

@@ -62,6 +62,7 @@ public class VectorTests
             MessageType.ShowTab => MessageJson.Serialize(MessageJson.Deserialize<ShowTabMsg>(payload)),
             MessageType.TimerDone => MessageJson.Serialize(MessageJson.Deserialize<TimerDoneMsg>(payload)),
             MessageType.DialSet => MessageJson.Serialize(MessageJson.Deserialize<DialSetMsg>(payload)),
+            MessageType.DialTurn => MessageJson.Serialize(MessageJson.Deserialize<DialTurnMsg>(payload)),
             MessageType.MixerState => MessageJson.Serialize(MessageJson.Deserialize<MixerStateMsg>(payload)),
             MessageType.MixerSet => MessageJson.Serialize(MessageJson.Deserialize<MixerSetMsg>(payload)),
             MessageType.MixerPreset => MessageJson.Serialize(MessageJson.Deserialize<MixerPresetMsg>(payload)),
@@ -69,6 +70,7 @@ public class VectorTests
             MessageType.MixerPresetSave => MessageJson.Serialize(MessageJson.Deserialize<MixerPresetSaveMsg>(payload)),
             MessageType.MixerOutput => MessageJson.Serialize(MessageJson.Deserialize<MixerOutputMsg>(payload)),
             MessageType.MixerWatch => MessageJson.Serialize(MessageJson.Deserialize<MixerWatchMsg>(payload)),
+            MessageType.DashData => MessageJson.Serialize(MessageJson.Deserialize<DashDataMsg>(payload)),
             MessageType.DashLayout => MessageJson.Serialize(MessageJson.Deserialize<DashLayoutMsg>(payload)),
             MessageType.ScanText => MessageJson.Serialize(MessageJson.Deserialize<ScanTextMsg>(payload)),
             MessageType.ScanResult => MessageJson.Serialize(MessageJson.Deserialize<ScanResultMsg>(payload)),
@@ -113,6 +115,14 @@ public class VectorTests
         Assert.Null(MessageJson.Deserialize<ButtonLiveMsg>(Hex(all["button_live"], "payloadHex")).States);
         Assert.Equal(new Dictionary<string, int> { ["b-dial"] = 45, ["b-gone"] = -1 }, MessageJson.Deserialize<ButtonLiveMsg>(P("button_live_levels")).Levels);
         Assert.Equal(new DialSetMsg("b-dial", 45), MessageJson.Deserialize<DialSetMsg>(P("dial_set")));
+        Assert.Equal(new DialTurnMsg("b-turn", -3), MessageJson.Deserialize<DialTurnMsg>(P("dial_turn")));
+        Assert.Equal([true, null], MessageJson.Deserialize<PanelLayoutMsg>(P("panel_layout_turn")).Pages[0].Buttons.Select(b => b.Turn));
+        var w = MessageJson.Deserialize<DashDataMsg>(P("dash_data_weather")).Tiles["t-sky"];
+        Assert.Equal(("ok", 7.6, "rain", 11, 40), (w.State, w.Value, w.Weather!.Now, w.Weather.Hi, w.Weather.Pop));
+        Assert.Equal([new DashWeatherHour("15:00", "rain", 8, 60), new DashWeatherHour("18:00", "cloudy", 6)], w.Weather.Hours);
+        Assert.Equal([new DashWeatherDay("2026-12-26", "clear", 12, 1, 0)], w.Weather.Days);
+        Assert.Equal(new RejectMsg(0x5E, Reasons.BlockedApp), MessageJson.Deserialize<RejectMsg>(P("reject_dial_turn_blocked")));
+        Assert.Equal(new ButtonResultMsg(12, false, Reasons.ObsOffline), MessageJson.Deserialize<ButtonResultMsg>(P("button_result_obs_offline")));
         Assert.Equal(new TimerDoneMsg("b-timer"), MessageJson.Deserialize<TimerDoneMsg>(P("timer_done")));
         var pages = MessageJson.Deserialize<PanelLayoutMsg>(P("panel_layout_folder_dial")).Pages;
         Assert.Equal((null, true, true), (pages[0].Folder, pages[1].Folder, pages[0].Buttons[0].Dial));

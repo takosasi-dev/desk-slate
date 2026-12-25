@@ -1,7 +1,7 @@
 // serve: 窓を出さない受け口。App と同じ部品(Link の LinkServer と Core の DeskHub)で 127.0.0.1 だけで待ち、送った Features と受けた枠の type・扱いを 1 行ずつ出す。
 // 標準入力: --pair の 6 桁 / p(非常停止) / f <機能> / k・s・o(キー・スクリプト・電源の動作) / t・c(端末で打つ文の Enter・クリップボードを読む) / w <exe>(前面のアプリ) / b <exe>(入力を送らないアプリ) /
-// e(見本のスクリプトを書き換える) / a(偽の音の切り替え) / n(偽の曲の再生と停止) / m <clipboard|type> / r(復帰) / q。
-// 実行器・音・クリップボード・値・監視・センサー・地震・再生中の曲・アイコン・窓を前へ出す口は偽の口(ServeFakes・ServeDashboard)で、注入も実行もせず、ネットにも出ない。写真だけ本物で DESKSLATE_DATA_DIR\photos に保存。adb は使わない。出す行に中身の文字を出さない(INV-11)。
+// e(見本のスクリプトを書き換える) / a(偽の音の切り替え) / n(偽の曲の再生と停止) / u(偽の OBS を開く・閉じる) / m <clipboard|type> / r(復帰) / q。
+// 実行器・音・クリップボード・値・監視・センサー・地震・天気・再生中の曲・アイコン・窓を前へ出す口・OBS は偽の口(ServeFakes・ServeDashboard)で、注入も実行もせず、ネットにも出ない。写真だけ本物で DESKSLATE_DATA_DIR\photos に保存。adb は使わない。出す行に中身の文字を出さない(INV-11)。
 // 外部タイル(追補1)は --ext で渡したフォルダだけを読む(既定は読まない。App が使う本物の口は見ない)。検査の結果は「LOG 外部タイル <名前>: ok」のように出る。
 using System.Globalization;
 using System.Net.Sockets;
@@ -13,9 +13,9 @@ namespace DeskSlate.Probe;
 
 internal static class ServeCommand
 {
-    internal const string Usage = "serve [--port <0-65535>] [--pair] [--foreground <exe名>] [--sample-panel] [--sample-dashboard] [--sensors] [--quake-file <ファイル>] [--apps <1-17>] [--ext <フォルダ>] [--wave] [--name <PC の名前>]";
+    internal const string Usage = "serve [--port <0-65535>] [--pair] [--foreground <exe名>] [--sample-panel] [--sample-dashboard] [--sensors] [--quake-file <ファイル>] [--apps <1-17>] [--ext <フォルダ>] [--wave] [--name <PC の名前>] [--weather <ok|fail>]";
 
-    internal sealed record Options(int Port, bool Pair, string? Foreground, bool SamplePanel = false, bool SampleDashboard = false, bool Sensors = false, string? QuakeFile = null, int Apps = 2, string? Ext = null, bool Wave = false, string? Name = null);
+    internal sealed record Options(int Port, bool Pair, string? Foreground, bool SamplePanel = false, bool SampleDashboard = false, bool Sensors = false, string? QuakeFile = null, int Apps = 2, string? Ext = null, bool Wave = false, string? Name = null, string? Weather = null);
 
     internal static int Run(string[] args)
     {
@@ -48,6 +48,7 @@ internal static class ServeCommand
         string? ext = null;
         var wave = false;
         string? name = null;
+        string? weather = null;
         for (var i = 0; i < args.Length; i++)
         {
             switch (args[i])
@@ -85,12 +86,15 @@ internal static class ServeCommand
                 case "--name" when i + 1 < args.Length:
                     name = args[++i];
                     break;
+                case "--weather" when i + 1 < args.Length && args[i + 1] is "ok" or "fail":
+                    weather = args[++i];
+                    break;
                 default:
                     return null;
             }
         }
 
-        return new Options(port, pair, foreground, sample, sampleDashboard, sensors, quakeFile, apps, ext, wave, name);
+        return new Options(port, pair, foreground, sample, sampleDashboard, sensors, quakeFile, apps, ext, wave, name, weather);
     }
 
     /// <summary>q か ct の取り消しまで待ち受ける。標準入力が終わっても(EOF)止まらない。</summary>
@@ -135,7 +139,7 @@ internal static class ServeCommand
         var photoDir = Path.Combine(paths.DataDir, "photos");
         using var photo = new PhotoReceiver(() => hub.Settings with { PhotoDir = photoDir }, clipboard, clock, log.Write, name => Out($"PHOTO saved {name}"));
 
-        // Phase 6〜7: 値・監視・センサー・地震は偽。センサーと地震のオンは引数だけで決め、設定には書かない(App が本物につながないように)
+        // Phase 6〜7: 値・監視・センサー・地震・天気は偽。センサーと地震と天気のオンは引数だけで決め、設定には書かない(App が本物につながないように)
         if (o.QuakeFile is { } qf && !File.Exists(qf))
         {
             Out("ERROR quake file not found");
@@ -146,14 +150,17 @@ internal static class ServeCommand
         using var extWatcher = o.Ext is { } extDir ? new ExtTileWatcher(extDir, ext, () => hub.Settings.Features.Ext, clock, log.Write) : null;
         extWatcher?.Scan(); // 見本のページに、もう置いてある物を並べるため
         var nowPlaying = new ServeNowPlaying(clock, Out, ServeImages.ReadOrNull(Path.Combine(paths.DataDir, "sample-art", "cover.jpg")));
-        using var dashboard = new DashboardService(() => hub.Settings with { SensorHostEnabled = o.Sensors, QuakeEnabled = o.QuakeFile is not null },
-            new ServeMetrics(o.Wave), new ServeProbes(Out), new ServeSensors(o.Sensors, o.Wave), new ServeQuake(o.QuakeFile), clock, log.Write, quakeSandbox: true) { NowPlaying = nowPlaying, Ext = extWatcher is null ? null : ext, English = () => hub.Settings.Language == "en" };
+        using var dashboard = new DashboardService(() => hub.Settings with { SensorHostEnabled = o.Sensors, QuakeEnabled = o.QuakeFile is not null, Weather = o.Weather is null ? new() : ServeWeather.Place },
+            new ServeMetrics(o.Wave), new ServeProbes(Out), new ServeSensors(o.Sensors, o.Wave), new ServeQuake(o.QuakeFile), clock, log.Write, quakeSandbox: true, weather: new ServeWeather(o.Weather == "ok", clock, Out)) { NowPlaying = nowPlaying, Ext = extWatcher is null ? null : ext, English = () => hub.Settings.Language == "en" };
         dashboard.Alert += a => Out($"ALERT {a.Kind}"); // 文は監視の名前を含むので出さない
         var mic = new ServeMic(Out);
         var icons = new ServeIcons(Path.Combine(paths.DataDir, "sample-art"));
         var mixer = new MixerService(audio, () => hub.Settings, log.Write) { Save = hub.UpdateAsync, Mic = mic, Icons = icons };
         var sounds = new SoundBoard(new ServeSounds(Out), audio);
         var timers = new ButtonTimers(clock);
+        // OBS も偽(メモリの中だけ)。使うかどうかは設定に書かず、ここだけでオンにする(App が本物につながないように)
+        var fakeObs = new FakeObs(Out);
+        var obs = new ObsClient(fakeObs, () => new ObsSettings { Enabled = true }, _ => null, clock, log.Write);
         hub.Attach(new DeskServices(
             mixer,
             new PadTranslator(hub.Keys, () => hub.Settings, clock),
@@ -168,8 +175,9 @@ internal static class ServeCommand
             () => ["code.exe", "notepad.exe"], // 動いている exe(偽)
             new PictureStore(paths.Icons).Read,
             sounds,
-            timers));
-        runner.Extras = new PanelExtras(new ServePower(Out), mic, mixer, hub.ShowPageAsync, hub.ShowTabAsync, () => hub.SetPanicAsync(true), new ServeFocus(Out), hub.LiveStateOf, sounds, timers, hub.CountAsync);
+            timers,
+            obs));
+        runner.Extras = new PanelExtras(new ServePower(Out), mic, mixer, hub.ShowPageAsync, hub.ShowTabAsync, () => hub.SetPanicAsync(true), new ServeFocus(Out), hub.LiveStateOf, sounds, timers, hub.CountAsync, obs);
 
         var samplePath = Path.Combine(paths.DataDir, SamplePanel.ScriptName);
         if (o.SamplePanel)
@@ -191,7 +199,7 @@ internal static class ServeCommand
         {
             if (hub.Settings.Dashboard.Pages.Count == 0 && hub.Settings.Monitors.Count == 0)
             {
-                var (sampleDash, sampleMonitors) = SampleDashboard.Create(ext.Choices);
+                var (sampleDash, sampleMonitors) = SampleDashboard.Create(ext.Choices, o.Weather is not null);
                 await hub.UpdateAsync(s => s with { Dashboard = sampleDash, Monitors = sampleMonitors }).ConfigureAwait(false);
                 Out($"SAMPLE dashboard pages={sampleDash.Pages.Count.ToString(CultureInfo.InvariantCulture)} tiles={sampleDash.Pages.Sum(p => p.Tiles.Count).ToString(CultureInfo.InvariantCulture)} monitors={sampleMonitors.Count.ToString(CultureInfo.InvariantCulture)}");
             }
@@ -252,6 +260,7 @@ internal static class ServeCommand
         var dashRun = dashboard.RunAsync(stop.Token);
         var extRun = extWatcher?.RunAsync(stop.Token) ?? Task.CompletedTask;
         var timerRun = Loops.KeepAsync("タイマー", timers.RunAsync, log.Write, stop.Token);
+        var obsRun = Loops.KeepAsync("OBS のつなぎ", obs.RunAsync, log.Write, stop.Token);
         TaskCompletionSource<string>? pendingCode = null;
         IDisposable? pairing = null;
         if (o.Pair)
@@ -371,6 +380,16 @@ internal static class ServeCommand
                 {
                     Out($"AUDIO browser.exe active={(audio.ToggleActive() ? "true" : "false")}"); // 次の見回りで MixerState が送られる
                 }
+                else if (line == "u")
+                {
+                    fakeObs.Online = !fakeObs.Online;
+                    if (!fakeObs.Online)
+                    {
+                        fakeObs.Drop();
+                    }
+
+                    Out($"OBS {OnOff(fakeObs.Online)}"); // 開いた後は、次のつなぎ直し(5 秒おき)でつながる
+                }
                 else if (line == "r")
                 {
                     dashboard.OnResume();
@@ -384,7 +403,7 @@ internal static class ServeCommand
                 }
                 else if (line.Length > 0)
                 {
-                    Out($"ERROR unknown command (p / f <{string.Join("|", DeskHub.FeatureNames)}> / k / s / o / t / c / w <exe|-> / b <exe> / e / a / n / m <clipboard|type> / r / q)");
+                    Out($"ERROR unknown command (p / f <{string.Join("|", DeskHub.FeatureNames)}> / k / s / o / t / c / w <exe|-> / b <exe> / e / a / n / u / m <clipboard|type> / r / q)");
                 }
             }
         }, stop.Token);
@@ -404,6 +423,7 @@ internal static class ServeCommand
         await dashRun.ConfigureAwait(false);
         await extRun.ConfigureAwait(false);
         await timerRun.ConfigureAwait(false);
+        await obsRun.ConfigureAwait(false);
         sounds.StopAll();
         Out("BYE");
         return 0;

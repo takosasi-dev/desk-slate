@@ -51,6 +51,7 @@ fun TileSheet(ui: UiState, t: DashTileDef) {
         when (t.kind) {
             DashKind.MONITOR -> MonitorDetail(v, ui.dashData?.at)
             DashKind.QUAKE_LIST -> QuakeDetail(v)
+            DashKind.WEATHER -> WeatherDetail(v)
             else -> {
                 ValueDetail(t, v)
                 ui.trends[t.id]?.let { ChartDetail(t.kind, DashFormat.face(t, v).unit, it, stateColor(DashState.of(v?.state)) ?: Palette.Accent) }

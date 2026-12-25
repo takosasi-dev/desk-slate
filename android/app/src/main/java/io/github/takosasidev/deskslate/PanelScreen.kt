@@ -120,6 +120,7 @@ internal fun RowScope.PanelTools(layout: PanelLayout, pageId: String?, trail: Li
 internal class KeyActions(
     val press: (String) -> Unit, val long: (String) -> Unit, val holdDown: (String) -> Unit, val holdUp: (String) -> Unit,
     val dialMove: (String, Int) -> Unit, val dialEnd: (String) -> Unit,
+    val turnBegin: (String) -> Unit, val turnMove: (String, Int) -> Unit, val turnEnd: (String) -> Unit,
 )
 
 /** 出しているのは列か([folder] が null)、どのフォルダか。[depth] は開いた深さ(深い方が手前)。 */
@@ -153,6 +154,7 @@ internal fun PanelPages(ui: UiState, connector: Connector, modifier: Modifier) {
                         connector.press(it, long = true)
                     },
                     holdDown = connector::holdDown, holdUp = connector::holdUp, dialMove = connector::dialMove, dialEnd = connector::dialRelease,
+                    turnBegin = connector::turnBegin, turnMove = connector::turnMove, turnEnd = connector::turnEnd,
                 )
             }
             val deck = LocalDeck.current
@@ -283,6 +285,17 @@ private fun PanelButtonCell(
     val ink = if (look.lit) Palette.Text else color
     val glyph = if (look.art != null) null else Glyphs.icon(look.icon)
     val cell = modifier.shaken(overlay)
+    if (b.turn) {
+        Box(cell) {
+            TurnKey(
+                look.label.ifBlank { stringResource(R.string.panel_button_at, b.row + 1, b.col + 1) }, look.label, color, glyph, art, fit, enabled,
+                Modifier.fillMaxSize(), onPress = { on.press(b.id) }, onBegin = { on.turnBegin(b.id) }, onTurn = { on.turnMove(b.id, it) }, onEnd = { on.turnEnd(b.id) },
+            )
+            if (waiting) SlowLamp()
+            ResultLayer(overlay, fit)
+        }
+        return
+    }
     if (b.dial) {
         // つまみの「点いている」は消音の印
         Box(cell) {
@@ -380,7 +393,7 @@ private fun Marked(mark: ImageVector, size: Dp, ink: Color, face: @Composable ()
  * 記号の下に字が入らない低い升では、記号の右に字を置く。[turn] は記号に掛ける動き。
  */
 @Composable
-private fun KeyFace(label: String, value: String?, glyph: ImageVector?, art: ImageBitmap?, fit: KeyFit, ink: Color, turn: Modifier) {
+internal fun KeyFace(label: String, value: String?, glyph: ImageVector?, art: ImageBitmap?, fit: KeyFit, ink: Color, turn: Modifier) {
     val mark = art != null || glyph != null
     val icon: @Composable (Dp) -> Unit = { side ->
         if (art != null) Image(art, contentDescription = null, modifier = turn.size(side))

@@ -76,6 +76,7 @@ class TouchTest {
     private val actions = KeyActions(
         press = { calls += "press $it" }, long = { calls += "long $it" }, holdDown = { calls += "down $it" }, holdUp = { calls += "up $it" },
         dialMove = { id, v -> calls += "move $id $v" }, dialEnd = { calls += "end $it" },
+        turnBegin = { calls += "begin $it" }, turnMove = { id, n -> calls += "turn $id $n" }, turnEnd = { calls += "end $it" },
     )
 
     /** 押した・なぞった記録から、離す知らせを除いた物(離す知らせは、触っていなくても何度来てもよい。送る側が 1 回にする)。 */
@@ -168,6 +169,89 @@ class TouchTest {
         assertEquals(emptyList<String>(), touched)
     }
 
+    // ---- キーのつまみ ----
+
+    private fun showTurn(enabled: Boolean = true, fit: KeyFit = KeyFit.of(204f, 149f)): SemanticsNodeInteraction {
+        compose.setContent {
+            DeskSlateTheme {
+                androidx.compose.foundation.layout.Box(Modifier.size(420.dp, 310.dp)) {
+                    ButtonGrid(
+                        PanelPage("p", "P", 2, 2, listOf(PanelButton("zoom", 0, 0, "拡大・縮小", "orange", "search", turn = true))), fit,
+                        emptyMap(), emptySet(), emptyMap(), emptySet(), emptyMap(), emptyMap(), emptyMap(), holding = null, enabled = enabled, on = actions,
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        calls.clear()
+        return compose.onNode(hasContentDescription("拡大・縮小"))
+    }
+
+    private val turned get() = calls.filter { it.startsWith("turn") }.sumOf { it.substringAfterLast(' ').toInt() }
+
+    @Test
+    fun キーのつまみは_なぞった長さの分だけ段を送り_押した事にならない() {
+        val key = showTurn()
+        key.performTouchInput {
+            down(center)
+            repeat(12) { moveBy(Offset(0f, -10.dp.toPx())) }
+        }
+        compose.waitForIdle()
+        // 12dp で 1 段。指が動き出すまでの遊び(18dp ほど)の分だけ、120dp の 10 段より少ない
+        assertTrue("$calls", turned in 8..9 && calls.first() == "begin zoom" && calls.none { it.startsWith("press") || it.startsWith("end") })
+        // 止めたままでは何も送らない
+        val before = calls.toList()
+        compose.mainClock.advanceTimeBy(3_000)
+        assertEquals(before, calls)
+        // 下へ戻すと負の段。離した後に滑って回り続けない
+        val top = turned
+        key.performTouchInput { repeat(12) { moveBy(Offset(0f, 10.dp.toPx())) } }
+        assertTrue("$calls", turned - top in -10..-9)
+        key.performTouchInput { up() }
+        compose.waitForIdle()
+        val end = calls.toList()
+        assertEquals("end zoom", end.last())
+        compose.mainClock.advanceTimeBy(3_000)
+        assertEquals(end, calls)
+    }
+
+    @Test
+    fun キーのつまみは_低い升でも回せて_軽く押すと押した事になる() {
+        val key = showTurn(fit = KeyFit.of(120f, 60f))
+        key.performTouchInput {
+            down(center)
+            repeat(6) { moveBy(Offset(0f, 10.dp.toPx())) }
+            up()
+        }
+        assertTrue("$calls", turned in -4..-3)
+        calls.clear()
+        key.performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("press zoom"), touched)
+    }
+
+    @Test
+    fun 非常停止の間のキーのつまみは何も送らない() {
+        showTurn(enabled = false).performTouchInput {
+            click()
+            down(center)
+            repeat(8) { moveBy(Offset(0f, -10.dp.toPx())) }
+            up()
+        }
+        compose.waitForIdle()
+        assertEquals(emptyList<String>(), touched)
+    }
+
+    /** 読み上げでは、なぞる代わりに「1 段回す」を選べる。 */
+    @Test
+    fun キーのつまみは読み上げでも回せる() {
+        val key = showTurn()
+        val steps = key.fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        assertEquals(listOf("1 段上へ回す", "1 段下へ回す"), steps.map { it.label })
+        compose.runOnUiThread { steps.forEach { it.action() } }
+        assertEquals(listOf("begin zoom", "turn zoom 1", "end zoom", "begin zoom", "turn zoom -1", "end zoom"), calls)
+    }
+
     /** 変えた状態を画面に知らせてから、時計を進める(知らせないと、次の 1 回は前の画面のまま進む)。 */
     private fun step(ms: Long) {
         compose.runOnUiThread { Snapshot.sendApplyNotifications() }
@@ -182,6 +266,7 @@ class TouchTest {
     private fun showKey(button: PanelButton): SemanticsNodeInteraction {
         val on = KeyActions(
             actions.press, actions.long, dialMove = actions.dialMove, dialEnd = actions.dialEnd,
+            turnBegin = actions.turnBegin, turnMove = actions.turnMove, turnEnd = actions.turnEnd,
             holdDown = {
                 calls += "down $it"
                 held = it

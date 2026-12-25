@@ -51,7 +51,7 @@ internal static partial class Program
         Turn("next");
         ed.Apply(d => d with { LongAction = new MediaAction { Command = "prev" } });
         var kept = HandState(host);
-        foreach (var (key, code) in new[] { ("timer", "long_timer"), ("counter", "long_timer"), ("volDial", "long_dial"), ("micHold", "long_hold") })
+        foreach (var (key, code) in new[] { ("timer", "long_timer"), ("counter", "long_timer"), ("volDial", "long_dial"), ("keyDial", "long_dial"), ("micHold", "long_hold") })
         {
             Turn(key);
             Check(HandState(host) == kept && Shown(ed.DraftNote) && Shown(ed.Inspector.LongError) && ed.Inspector.LongError.Text == PanelEditor.ErrorText(code), $"長い方があるまま {key} に替えると、保存せずに文: {ed.Inspector.LongError.Text}");
@@ -70,6 +70,7 @@ internal static partial class Program
         Check(Look(new AudioAction { Command = "output" }, live: "output").Value == Strings.Get("Live_SampleOutput"), "出力先の名前の見本");
         Check(Look(new AudioAction { Target = "mic", Command = "hold" }).Hold && Look(new KeysAction { Hold = true }).Hold && !Look(new AudioAction { Target = "mic" }).Hold, "押している間だけの印は、マイクにも付く");
         Check(Look(new TimerAction()).Long && !Look(new AudioAction { Command = "dial" }).Long, "長く押すと動く印: タイマー(初めに戻す)だけ。つまみには無い");
+        Check(Look(new KeyDialAction(), lit: true, live: "cpu") is { Turn: true, Dial: false, Value: null, Lit: false, Long: false, Hold: false }, "キーのつまみ: 値も灯も、長く押すと動く印も無い");
         ButtonAction[] glow = [new TimerAction(), new TimerAction { Kind = "stopwatch" }, new SoundAction(), new AudioAction { Command = "dial" }, new AudioAction { Command = "output" }, new AudioAction { Command = "preset" }, new MultiAction { Steps = [new MultiStep { Action = new SoundAction() }] }];
         ButtonAction[] dark = [new TimerAction { Kind = "counter" }, new SoundAction { Command = "stopAll" }, new AudioAction { Command = "set" }, new CloseAction(), new MultiAction { Steps = [new MultiStep()] }];
         Check(glow.All(a => Look(a, lit: true).Lit && !Look(a).Lit) && dark.All(a => !Look(a, lit: true).Lit) && !Look(new TimerAction { Kind = "counter" }, lit: true, live: "media").Lit && Look(new CloseAction(), lit: true, live: "running:x.exe").Lit, "点くのは、端末で点く物だけ");
@@ -78,13 +79,14 @@ internal static partial class Program
         ed.CreateAt(0, 0, ActionCatalog.Get("counter"));
         Check(HandCell(ed, 0, 0) is { Look.Value: "0" } cell && cell.Name.Contains(Strings.Format("Long_Mark", Strings.Get("Long_Reset")), StringComparison.Ordinal), $"下絵の読み上げに、長く押すと初めに戻る事が入る: {HandCell(ed, 0, 0).Name}");
 
-        // 段の札に出る短い文
+        // 段の札に出る短い文(キーのつまみは段に入らないが、読み込んだ物には在りうる)
         string Short(ButtonAction a) => PanelEditor.Summary(a, host.Settings.Panel, []);
         var (one, two) = (new DeviceRef { Id = "1", Name = "机" }, new DeviceRef { Id = "2", Name = "耳" });
         Check(Short(new SoundAction { Path = @"C:\音\ベル.mp3" }) == "ベル.mp3" && Short(new SoundAction()) == "-" && Short(new SoundAction { Command = "stopAll", Path = @"C:\音\ベル.mp3" }).Length == 0 && Short(new CloseAction { Exe = "game.exe" }) == "game.exe" && Short(new CloseAction()) == "-",
             "短い文: 音はファイルの名前、閉じるは exe");
         Check(Short(new AudioAction { Command = "set", Target = "discord.exe", Level = 30 }) == "discord.exe 30%" && Short(new AudioAction { Command = "output", Device = one }) == "机" && Short(new AudioAction { Command = "output", Device = one, Device2 = two }) == "机 / 耳" && Short(new AudioAction { Command = "output" }) == "-"
-            && Short(new AudioAction { Command = "dial", Target = "discord.exe" }) == "discord.exe" && Short(new AudioAction { Target = "mic", Command = "hold" }).Length == 0,
+            && Short(new AudioAction { Command = "dial", Target = "discord.exe" }) == "discord.exe" && Short(new AudioAction { Target = "mic", Command = "hold" }).Length == 0
+            && Short(KeyDialFields.Sets[0].Action) == "Ctrl+NumAdd / Ctrl+NumSubtract" && Short(new KeyDialAction()) == "- / -",
             "短い文: 決まった値は対象と %、出力先は行き来する 2 つ、つまみは対象だけ");
     }
 

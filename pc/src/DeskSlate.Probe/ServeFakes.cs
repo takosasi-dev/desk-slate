@@ -389,6 +389,8 @@ internal sealed class LateRunner(Func<IActionRunner> runner) : IActionRunner
     public Operation? KindOf(string buttonId, bool longPress = false) => runner().KindOf(buttonId, longPress);
 
     public Task<ButtonResultMsg> RunAsync(ButtonPressMsg press, CancellationToken ct) => runner().RunAsync(press, ct);
+
+    public string? Turn(string buttonId, int steps) => runner().Turn(buttonId, steps);
 }
 
 internal static class SamplePanel
@@ -508,6 +510,39 @@ internal static class SamplePanel
                         }),
                         B("s-folder", 2, 3, "効果音", "orange", "folder", new PageAction { PageId = "sample-f1" }),
                         B("s-close", 2, 4, "メモ帳を閉じる", "red", "close", new CloseAction { Exe = "notepad.exe" }),
+                    ],
+                },
+                new PanelPageDef
+                {
+                    // キーのつまみ(なぞった分だけ RUN keys が出る)。3 つ目は、軽く押しても何もしない
+                    Id = "sample-p6", Name = "編集", Rows = 2, Cols = 3,
+                    Buttons =
+                    [
+                        B("s-zoom", 0, 0, "拡大・縮小", "orange", "search", new KeyDialAction
+                        {
+                            Up = new KeyStep { Mods = ["ctrl"], Key = "NumAdd" }, Down = new KeyStep { Mods = ["ctrl"], Key = "NumSubtract" }, Press = new KeyStep { Mods = ["ctrl"], Key = "0" },
+                        }),
+                        B("s-jog", 0, 1, "タイムライン", "purple", "keyboard", new KeyDialAction { Up = new KeyStep { Key = "Right" }, Down = new KeyStep { Key = "Left" }, Press = new KeyStep { Key = "Space" } }),
+                        B("s-undo", 0, 2, "戻す・やり直す", "teal", "back", new KeyDialAction { Up = new KeyStep { Mods = ["ctrl"], Key = "Y" }, Down = new KeyStep { Mods = ["ctrl"], Key = "Z" } }),
+                    ],
+                },
+                new PanelPageDef
+                {
+                    Id = "sample-p7", Name = "OBS",
+                    Buttons =
+                    [
+                        // 偽の OBS(FakeObs)が持つ場面と入力。最後の 2 つは無い名前(not_found)。u で OBS を閉じると、どれも obs_offline
+                        B("s-obs-stream", 0, 0, "配信", "red", "web", new ObsAction { Command = "stream" }),
+                        B("s-obs-record", 0, 1, "録画", "red", "record", new ObsAction { Command = "record" }),
+                        B("s-obs-pause", 0, 2, "一時停止", "yellow", "pause", new ObsAction { Command = "recordPause" }),
+                        B("s-obs-replay", 0, 3, "リプレイ", "purple", "refresh", new ObsAction { Command = "replay" }),
+                        B("s-obs-save", 0, 4, "リプレイを残す", "purple", "save", new ObsAction { Command = "replaySave" }),
+                        B("s-obs-game", 1, 0, "ゲーム", "blue", "game", new ObsAction { Command = "scene", Name = "Game" }),
+                        B("s-obs-talk", 1, 1, "雑談", "teal", "chat", new ObsAction { Command = "scene", Name = "Talk" }),
+                        B("s-obs-mic", 1, 2, "マイク", "orange", "micOff", new ObsAction { Command = "mute", Name = "Mic" }),
+                        B("s-obs-cam", 1, 3, "仮想カメラ", "green", "monitor", new ObsAction { Command = "virtualCam" }),
+                        B("s-obs-no-scene", 2, 0, "無い場面", "gray", null, new ObsAction { Command = "scene", Name = "Gone" }),
+                        B("s-obs-no-input", 2, 1, "無い入力", "gray", null, new ObsAction { Command = "mute", Name = "Gone" }),
                     ],
                 },
                 new PanelPageDef

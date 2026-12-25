@@ -1,0 +1,76 @@
+<UserControl x:Class="DeskSlate.App.ObsCard"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:DeskSlate.App">
+    <!-- 「設定」の OBS の札: 使う・今の様子・ポート・パスワード(入っているかだけを出す)・OBS の側でする事 -->
+    <UserControl.Resources>
+        <!-- 見た目は Theme.xaml の TextBox と同じ -->
+        <Style TargetType="PasswordBox">
+            <Setter Property="Background" Value="{DynamicResource SurfaceAltBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+            <Setter Property="CaretBrush" Value="{DynamicResource TextBrush}" />
+            <Setter Property="SelectionBrush" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="SelectionOpacity" Value="0.35" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="8,4" />
+            <Setter Property="MinHeight" Value="32" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="PasswordBox">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" SnapsToDevicePixels="True">
+                            <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" Focusable="False" VerticalAlignment="Center"
+                                          HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource LineHoverBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+    <GroupBox Header="{local:Str ActGroup_obs}" Tag="{x:Static local:Glyphs.Record}">
+        <StackPanel>
+            <TextBlock Style="{StaticResource NoteText}" Text="{local:Str Obs_CardNote}" Margin="0,0,0,10" />
+            <local:ClickCheckBox x:Name="UseCheck" Content="{local:Str Obs_Use}" Click="OnUse" />
+            <DockPanel x:Name="StateLine" Margin="46,2,0,6" Visibility="Collapsed">
+                <TextBlock x:Name="StateGlyph" DockPanel.Dock="Left" Style="{StaticResource Icon}" FontSize="12" Margin="0,3,8,0" VerticalAlignment="Top" />
+                <TextBlock x:Name="StateText" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+            </DockPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                <TextBlock Text="{local:Str Obs_Port}" Style="{StaticResource FieldLabel}" />
+                <TextBox x:Name="PortBox" Width="100" FontFamily="{DynamicResource MonoFont}" KeyDown="OnPortKey" AutomationProperties.Name="{local:Str Obs_Port}" />
+                <Button x:Name="PortSave" Style="{StaticResource CompactButton}" Content="{local:Str Set_Save}" Margin="8,0,0,0" Click="OnPortSave" />
+            </StackPanel>
+            <TextBlock x:Name="PortText" Style="{StaticResource NoteText}" Margin="168,6,0,0" Visibility="Collapsed" />
+            <TextBlock Style="{StaticResource NoteText}" Text="{local:Str Obs_PortNote}" Margin="168,6,0,4" />
+            <Grid Margin="0,8,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{local:Str Obs_Password}" Style="{StaticResource FieldLabel}" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                    <PasswordBox x:Name="PasswordField" Width="180" KeyDown="OnPasswordKey" AutomationProperties.Name="{local:Str Obs_Password}" />
+                    <Button x:Name="PasswordSave" Style="{StaticResource CompactButton}" Content="{local:Str Obs_PasswordSave}" Margin="8,0,0,0" Click="OnPasswordSave" />
+                </StackPanel>
+            </Grid>
+            <!-- 入っているかどうかだけ。中身は出さない -->
+            <StackPanel Orientation="Horizontal" Margin="168,8,0,0">
+                <TextBlock x:Name="PasswordState" Style="{StaticResource NoteText}" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+                <Button x:Name="PasswordClear" Style="{StaticResource CompactButton}" Content="{local:Str Obs_PasswordClear}" AutomationProperties.Name="{local:Str Obs_PasswordClearName}" Margin="10,0,0,0" Click="OnPasswordClear" />
+            </StackPanel>
+            <TextBlock Text="{local:Str Obs_GuideHeader}" FontWeight="SemiBold" Margin="0,16,0,4" />
+            <TextBlock Style="{StaticResource NoteText}" Text="{local:Str Obs_Guide}" LineHeight="20" Margin="0,0,0,4" />
+        </StackPanel>
+    </GroupBox>
+</UserControl>

@@ -20,6 +20,7 @@ internal static class DashKinds
     public const string TempGlyph = "\uE9CA";
     public const string FanGlyph = "\uE895";
     public const string ExtGlyph = "\uEA86";
+    public const string WeatherGlyph = "\uE753";
     public const string EarlierGlyph = "\uE76B";
     public const string LaterGlyph = "\uE76C";
 
@@ -38,16 +39,19 @@ internal static class DashKinds
         "quakeList" => Glyphs.Quake,
         "quakeBanner" => Glyphs.Warning,
         "media" => Glyphs.Media,
+        "weather" => WeatherGlyph,
         _ => ExtGlyph,
     };
 }
 
 /// <summary>
 /// 下絵のタイルに出す物。Big と Unit を大きく、Lines を下に小さく(Big が無ければ上から読む)、Meter は棒の長さ(0〜1。無ければ null)。
-/// State が warn・bad なら縁を太くし、StateText(注意・異常)を添える(色だけで分けない)。
+/// Weather があれば、Big と Unit のほかは WeatherTile が絵で描く(Lines は読み上げの文)。State が warn・bad なら縁を太くし、StateText(注意・異常)を添える(色だけで分けない)。
 /// </summary>
-public sealed record DashFace(string Title, string? Big, string? Unit, string Lines, double? Meter, string State, string StateText)
+public sealed record DashFace(string Title, string? Big, string? Unit, string Lines, double? Meter, string State, string StateText, DashWeather? Weather = null)
 {
+    public bool HasWeather => Weather is not null;
+
     public static readonly DashFace Empty = new("", null, null, "", null, "unknown", "");
 
     /// <summary>端末の書き方で、今の値を文字にする。時計だけは PC の今の時刻(端末は自分の時計で出す)。</summary>
@@ -97,10 +101,28 @@ public sealed record DashFace(string Title, string? Big, string? Unit, string Li
                 return Make(cut < 0 ? text : text[..cut], null, cut < 0 ? "" : text[(cut + 1)..]);
             case "quakeList" or "media":
                 return Make(null, null, text);
+            case "weather":
+                return Make(whole, tile.Unit ?? "°C", Spoken(text, data?.Weather)) with { Weather = data?.Weather };
             default: // 外部タイル: 値があれば大きく、文は下に。整数はそのまま、ほかは小数 1 桁
                 var number = data?.Value is { } n ? n.ToString(n == Math.Floor(n) ? "0" : "0.0", CultureInfo.InvariantCulture) : text.Length == 0 ? "—" : null;
                 return Make(number, data?.Value is null ? null : tile.Unit, text);
         }
+    }
+
+    /// <summary>天気を読み上げる文: 空のようす、場所、今日の最高と最低、数時間先、明日からの日。</summary>
+    private static string Spoken(string sky, DashWeather? w)
+    {
+        if (w is null)
+        {
+            return sky;
+        }
+
+        var english = Strings.Culture.TwoLetterISOLanguageName == "en";
+        string Pop(int? pop) => pop is { } p ? " " + Strings.Format("Weather_Pop", p) : "";
+        return string.Join('\n', new[] { sky, w.Place, w is { Hi: { } hi, Lo: { } lo } ? Strings.Format("Weather_SayRange", hi, lo) + Pop(w.Pop) : Pop(w.Pop).Trim() }
+            .Concat((w.Hours ?? []).Select(h => $"{h.At} {WeatherSky.Text(h.Sky, english)} {h.Temp}°{Pop(h.Pop)}"))
+            .Concat((w.Days ?? []).Select(d => $"{WeatherTile.DayName(d.Date)} {WeatherSky.Text(d.Sky, english)} {Strings.Format("Weather_SayRange", d.Hi, d.Lo)}{Pop(d.Pop)}"))
+            .Where(x => !string.IsNullOrEmpty(x)));
     }
 }
 
@@ -114,6 +136,7 @@ public sealed class DashTileCell(string id, string kind) : INotifyPropertyChange
     private Rect _box;
     private bool _dragging;
     private int _number, _count;
+    private string? _size;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -130,7 +153,11 @@ public sealed class DashTileCell(string id, string kind) : INotifyPropertyChange
     internal string WireId { get; set; } = "";
 
     /// <summary>設定の大きさ(small・wide・large。null は種類に任せる)。</summary>
-    internal string? Size { get; set; }
+    public string? Size
+    {
+        get => _size;
+        set => Set(ref _size, value);
+    }
 
     public DashFace V
     {

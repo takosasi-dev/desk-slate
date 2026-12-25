@@ -19,6 +19,8 @@ public sealed class SettingsTests : IDisposable
           "scriptTimeoutSec": 60, "mixerPollMs": 500, "mixerPinned": [], "mixerHidden": [], "mixerPresets": [], "mixerCurrentPreset": "", "mixerAutoPreset": false,
           "dashboard": { "pages": [] }, "monitors": [],
           "sensorHostEnabled": false, "quakeEnabled": false, "quakeBannerSec": 180,
+          "obs": { "enabled": false, "port": 4455, "password": "" },
+          "weather": { "enabled": false, "name": "", "lat": null, "lon": null },
           "scanMode": "type", "scanSuffix": "enter", "scanKeyIntervalMs": 2, "photoDir": "", "photoToClipboard": false,
           "padSpeed": 1.0, "padScrollInvert": false, "startWithWindows": false, "language": "auto"
         }
@@ -79,7 +81,8 @@ public sealed class SettingsTests : IDisposable
             MixerPresets = [new MixerPreset { Id = "p", Name = "p", DeviceId = "d", DeviceName = "e", MasterVolume = 40, MasterMuted = true, Apps = [new MixerPresetApp { Key = "a.exe", Volume = 30, Muted = true }] }], MixerCurrentPreset = "p", MixerAutoPreset = true,
             Dashboard = new Dashboard { Pages = [new DashPageDef { Id = "d", Name = "d", Tiles = [new DashTileDef { Id = "c", Kind = "clock" }] }] },
             Monitors = [new MonitorDef { Id = "m", Name = "m", Type = "ping", Host = "a" }],
-            SensorHostEnabled = true, QuakeEnabled = true, QuakeBannerSec = 181,
+            SensorHostEnabled = true, QuakeEnabled = true, QuakeBannerSec = 181, Obs = new ObsSettings { Enabled = true, Port = 4456, Password = "eA==" },
+            Weather = new WeatherSettings { Enabled = true, Name = "a", Lat = 10.25, Lon = -20.5 },
             ScanMode = "clipboard", ScanSuffix = "tab", ScanKeyIntervalMs = 3, PhotoDir = @"C:\t", PhotoToClipboard = true,
             PadSpeed = 2.5, PadScrollInvert = true, StartWithWindows = true, Language = "en",
         };

@@ -12,6 +12,8 @@
     <Using Remove="System.Drawing" />
   </ItemGroup>
   <ItemGroup>
+    <!-- 偽の OBS は serve と同じ物(メモリの中だけ) -->
+    <Compile Include="..\..\src\DeskSlate.Probe\FakeObs.cs" Link="FakeObs.cs" />
     <ProjectReference Include="..\..\src\DeskSlate.App\DeskSlate.App.csproj" />
   </ItemGroup>
 </Project>

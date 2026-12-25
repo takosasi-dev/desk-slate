@@ -73,7 +73,7 @@ public sealed record Panel
     /// <summary>
     /// 端末へ送る見た目だけの形(D-12・AC-7)。On のトグルは B の見た目(null の項目は A の物)で出す。
     /// 状態を持つ Live の付いたトグルは On を見ず、A の見た目を Label・Color・Icon に、B の見た目を On* に入れる(端末が状態で差し替える。2026-11-29)。
-    /// 押している間だけのボタン(キー・マイクを切る)には hold = 真を、音量のつまみには dial = 真を、長く押した時に動く物のあるボタン(タイマーの「戻す」も)には long = 真を、フォルダのページには folder = 真を付ける(中身は載せない)。記号の exe と自分の画像は送らない(絵の印 Art・OnArt は DeskHub が入れる)。
+    /// 押している間だけのボタン(キー・マイクを切る)には hold = 真を、音量のつまみには dial = 真を、キーのつまみには turn = 真を、長く押した時に動く物のあるボタン(タイマーの「戻す」も)には long = 真を、フォルダのページには folder = 真を付ける(中身は載せない)。記号の exe と自分の画像は送らない(絵の印 Art・OnArt は DeskHub が入れる)。
     /// </summary>
     public PanelLayoutMsg ToLayout() => new(Pages.Select(p => new PanelPage(p.Id, p.Name, p.Rows, p.Cols, p.Buttons.Select(LayoutOf).ToList(), p.Folder ? true : null)).ToList());
 
@@ -87,6 +87,7 @@ public sealed record Panel
             ToggleAction { On: true } t => new PanelButton(b.Id, b.Row, b.Col, t.LabelB ?? b.Label, t.ColorB ?? b.Color, icon),
             { WhileHeld: true } => new PanelButton(b.Id, b.Row, b.Col, b.Label, b.Color, icon, true),
             AudioAction { Dial: true } => new PanelButton(b.Id, b.Row, b.Col, b.Label, b.Color, icon, Dial: true),
+            KeyDialAction => new PanelButton(b.Id, b.Row, b.Col, b.Label, b.Color, icon, Turn: true),
             _ => new PanelButton(b.Id, b.Row, b.Col, b.Label, b.Color, icon),
         };
         return b.ActionFor(longPress: true) is null ? look : look with { Long = true };
@@ -308,6 +309,8 @@ internal sealed class ActionConverter : JsonConverter<ButtonAction>
 [JsonDerivedType(typeof(SoundAction), "sound")]
 [JsonDerivedType(typeof(TimerAction), "timer")]
 [JsonDerivedType(typeof(CloseAction), "close")]
+[JsonDerivedType(typeof(KeyDialAction), "keyDial")]
+[JsonDerivedType(typeof(ObsAction), "obs")]
 public abstract record ButtonAction
 {
     [JsonIgnore]
@@ -365,7 +368,7 @@ public sealed record KeysAction : ButtonAction
 
     public override ButtonAction Normalize() => this with
     {
-        Steps = (Steps ?? []).Where(s => s is not null).Select(s => s with { Mods = (s.Mods ?? []).Where(m => m is not null).Select(m => m.ToLowerInvariant()).ToList(), Key = s.Key ?? "" }).ToList(),
+        Steps = (Steps ?? []).Where(s => s is not null).Select(s => s.Normalize()).ToList(),
     };
 }
 
@@ -375,6 +378,8 @@ public sealed record KeyStep
 {
     public IReadOnlyList<string> Mods { get; init; } = [];
     public string Key { get; init; } = "";
+
+    public KeyStep Normalize() => this with { Mods = (Mods ?? []).Where(m => m is not null).Select(m => m.ToLowerInvariant()).ToList(), Key = Key ?? "" };
 }
 
 /// <param name="Command">playPause・next・prev・volumeUp・volumeDown・mute。</param>

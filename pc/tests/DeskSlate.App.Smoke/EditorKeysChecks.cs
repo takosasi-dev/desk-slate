@@ -68,6 +68,7 @@ internal static partial class Program
             Fresh((h, v, ed) => CheckSoundDrop(h, v, ed, Path.GetDirectoryName(paths.Settings)!));
             Fresh((h, v, ed) => CheckTimerFields(h, v, ed, Path.GetDirectoryName(paths.Settings)!));
             Fresh((h, v, ed) => CheckAudioActs(h, v, ed, fakes));
+            Fresh(CheckKeyDialFields);
             Fresh(CheckLiveOwn);
             Fresh((h, v, ed) => CheckCloseFields(h, v, ed, fakes));
             Fresh(CheckRandomFields);
@@ -537,11 +538,11 @@ internal static partial class Program
             return Keys();
         }
 
-        Check(Keys().Count == 35 && ed.Gallery.List.Items.OfType<GalleryHead>().Count() == 10, "動作の一覧は 35 行・10 個の塊");
+        Check(Keys().Count == 44 && ed.Gallery.List.Items.OfType<GalleryHead>().Count() == 11, "動作の一覧は 44 行・11 個の塊");
         Check(ActionCatalog.All.All(i => i.Name.Length is > 0 and <= PanelLimits.MaxLabel && i.Line.Length > 0 && Strings.TryGet("ActYomi_" + i.Key) is { Length: > 0 }), "どの動作にも、ラベルに入る長さの名前・説明・よみがある");
         ed.UpdateLayout();
         var lines = FindAll<TextBlock>(ed.Gallery.List).Where(t => t.DataContext is GalleryRow r && t.Text == r.Line).ToList();
-        Check(lines.Count == 35 && lines.All(t => t.ActualHeight is > 0 and < 20), $"どの説明も、右の欄の幅で 1 行に入る: {lines.Count} 行、割れた物: {string.Join(" | ", lines.Where(t => t.ActualHeight >= 20).Select(t => t.Text))}");
+        Check(lines.Count == 44 && lines.All(t => t.ActualHeight is > 0 and < 20), $"どの説明も、右の欄の幅で 1 行に入る: {lines.Count} 行、割れた物: {string.Join(" | ", lines.Where(t => t.ActualHeight >= 20).Select(t => t.Text))}");
         foreach (var item in ActionCatalog.All)
         {
             Check(Find(item.Name).Contains(item.Key) && Strings.Get("ActYomi_" + item.Key).Split(' ').All(y => Find(y).Contains(item.Key)), $"名前でも、よみのどれでも見つかる: {item.Key}");
@@ -550,14 +551,14 @@ internal static partial class Program
         Check(Find("OBS と無関係な語").Count == 0 && ed.Gallery.None.Visibility == Visibility.Visible, "当たらなければ、無いと出す");
         Check(Find("ｃｔｒｌ").Contains("keys") && Find("CTRL").Contains("keys"), "全角・大文字でも同じ");
         ed.Gallery.FilterBox.Text = "";
-        Check(Keys().Count == 35 && ed.Gallery.None.Visibility != Visibility.Visible, "空にすると全部に戻る");
+        Check(Keys().Count == 44 && ed.Gallery.None.Visibility != Visibility.Visible, "空にすると全部に戻る");
 
         // PC でオフ: 置けるが、そう添える
         Await(host.ApplySettingsAsync(host.Settings with { AllowPowerActions = false, AllowScriptActions = false, AllowKeyActions = true }));
         view.Refresh();
         ed.SelectNothing();
         ed.UpdateLayout();
-        Check(ed.Gallery.Rows.Where(r => r.Off).Select(r => r.Item.Key).SequenceEqual(["script", "lock", "sleep"]) && ed.Gallery.Rows.Single(r => r.Item.Key == "lock").Help.Contains(Strings.Get("Gallery_Off"), StringComparison.Ordinal),
+        Check(ed.Gallery.Rows.Where(r => r.Off).Select(r => r.Item.Key).SequenceEqual([.. ActionCatalog.All.Where(i => i.Kind == "obs").Select(i => i.Key), "script", "lock", "sleep"]) && ed.Gallery.Rows.Single(r => r.Item.Key == "lock").Help.Contains(Strings.Get("Gallery_Off"), StringComparison.Ordinal),
             "PC で切ってある種類の行に「今は PC でオフ」と添える(読み上げにも)");
         ed.PickCell(1, 0);
         Click(HandRow(ed.Gallery, "lock"));
@@ -580,7 +581,7 @@ internal static partial class Program
         ed.OpenPage("work");
         ed.SelectButton("b");
         ed.Fields.OpenGallery();
-        Check(ed.Fields.Gallery.Rows.Select(r => r.Item.Key).Order().SequenceEqual(ActionCatalog.All.Select(i => i.Key).Except(["toggle", "multi", "hold", "micHold", "random", "timer", "stopwatch", "counter", "volDial", "folder"]).Order()), "トグルの側の一覧には、入れられる物だけ");
+        Check(ed.Fields.Gallery.Rows.Select(r => r.Item.Key).Order().SequenceEqual(ActionCatalog.All.Select(i => i.Key).Except(["toggle", "multi", "hold", "micHold", "random", "timer", "stopwatch", "counter", "volDial", "keyDial", "folder"]).Order()), "トグルの側の一覧には、入れられる物だけ");
         ed.Fields.CloseGallery();
     }
 

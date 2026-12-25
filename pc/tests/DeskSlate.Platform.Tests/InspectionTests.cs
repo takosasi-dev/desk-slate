@@ -11,12 +11,14 @@ public partial class InspectionTests
     private static partial Regex HttpOrWebSocketClient();
 
     [Fact]
-    public void AC38_HTTP_と_WebSocket_のクライアントは_Monitors_と_Quake_の外に無い()
+    public void AC38_HTTP_と_WebSocket_のクライアントは_Monitors_と_Quake_と_Obs_と_Weather_の外に無い()
     {
         string[] allowed =
         [
             Path.Combine(Repo.Pc, "src", "DeskSlate.Platform", "Monitors") + Path.DirectorySeparatorChar,
             Path.Combine(Repo.Pc, "src", "DeskSlate.Platform", "Quake") + Path.DirectorySeparatorChar,
+            Path.Combine(Repo.Pc, "src", "DeskSlate.Platform", "Obs") + Path.DirectorySeparatorChar, // この PC の中の OBS だけ(ObsPlatformTests が住所を見張る)
+            Path.Combine(Repo.Pc, "src", "DeskSlate.Platform", "Weather") + Path.DirectorySeparatorChar,
         ];
         var hits = Sources(Path.Combine(Repo.Pc, "src"))
             .Where(f => !allowed.Any(a => f.StartsWith(a, StringComparison.OrdinalIgnoreCase)))

@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <!-- コアの少ない所では、待つ試験が並ぶとスレッドの増えが追いつかず、時間切れで落ちる -->
+    <ThreadPoolMinThreads>32</ThreadPoolMinThreads>
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <RootNamespace>DeskSlate.Platform.Tests</RootNamespace>
     <IsPackable>false</IsPackable>

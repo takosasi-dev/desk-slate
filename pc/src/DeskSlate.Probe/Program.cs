@@ -35,11 +35,12 @@ static int Usage()
           sound <ファイル> [--device <番号>] [--device2 <番号>] [--volume <1-100>] [--loop]
                                       音のファイルを、製品と同じ部品で本当に鳴らす。残りを 1 秒ごとに出し、Enter か Ctrl+C で止める
                                       --device: 鳴らす再生デバイス(無ければ既定。鳴っている間に既定を替えると付いていく)。--device2: 同時に鳴らすもう 1 つ
-          serve [--port N] [--pair] [--foreground <exe名>] [--sample-panel] [--sample-dashboard] [--sensors] [--quake-file <ファイル>] [--wave] [--name <PC の名前>]
+          serve [--port N] [--pair] [--foreground <exe名>] [--sample-panel] [--sample-dashboard] [--sensors] [--quake-file <ファイル>] [--wave] [--name <PC の名前>] [--weather <ok|fail>]
                                       127.0.0.1 だけで待ち、端末とのやり取りを 1 行ずつ出す(注入も実行もしない。動作は RUN の 1 行だけ)
                                       --sample-panel: パネルが空なら見本のパネル(2 ページ)と承認した sample.ps1 を入れる
                                       --sample-dashboard: ダッシュボードと監視が空なら見本のページ(10 タイル)と監視 2 つを入れる
                                       --sensors: 偽の SensorHost が 2 秒ごとに cpuTemp 52.0 を出す(無ければ「起動していません」)
+                                      --weather: 作り物の天気を出す(fail は、いつも取れない)。--sample-dashboard と一緒なら、天気の 3 つの大きさのページを足す
                                       --wave: 偽の CPU・GPU・通信・温度をゆらす(折れ線を見るため)
                                       --name: 端末に出す PC の名前(絵を撮るとき、本物の名前を出さないため)
                                       見本の絵の差し替え: DESKSLATE_DATA_DIR\sample-art\ に cover.jpg(曲)と explorer.png など(アプリ)を置く

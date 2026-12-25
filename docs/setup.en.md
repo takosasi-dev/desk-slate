@@ -210,6 +210,7 @@ You can also drop files and folders from Explorer, or an address (`http://` or `
 | Open app, Open file, Open folder, Open web page | Opens it with the Windows default association. Apps can get the arguments you registered. Web pages are `http://` or `https://` only. A script such as a `.bat` set as "Open file" runs without approval ("Run script" is safer) | Available |
 | Press keys | Sends up to 4 steps, each a set of modifiers (Ctrl, Shift, Alt, Win) and one main key. Ctrl+Alt+Delete and Win+L cannot be registered | **Off** |
 | Hold a key | Holds the set (only one) down for as long as the tablet button is held ("Try" on the PC presses and releases it once) | **Off** |
+| Key dial | Sends keys as you slide up or down on the button (see "Key dial" below) | **Off** |
 | Type text | Types the registered text (up to 1,000 characters, with at most 20 line breaks and tabs in total) into the app in front. Line breaks are sent as Enter and tabs as Tab. The interval is "Typing interval" on the Scan and pad page | **Off** (on with "Use key actions") |
 | Close an app | Asks every window of that exe to close (the same as pressing the window's ×). If something is not saved, the app asks you. It never forces an app to end. Microsoft Store apps cannot be chosen | Available |
 | Mute, Volume up, Volume down | Toggles mute and raises or lowers (by 1 to 25) the master volume or an exe's volume | Available |
@@ -219,6 +220,7 @@ You can also drop files and folders from Explorer, or an address (`http://` or `
 | Mute mic | Toggles mute of the microphone (default recording device) | Available |
 | Hold to mute mic | Mutes the microphone only while the button is held, then puts it back as it was (for a cough, for example) | Available |
 | Play a sound, Stop all sounds | Plays a sound file on the PC (see "Playing sounds" below) | Available |
+| The 8 actions under OBS (stream and record) | Controls OBS on this PC (see "Controlling OBS" below) | **Off** (on with "Control OBS" on the Settings page) |
 | Timer, Stopwatch, Counter | Counts time or numbers on the button (see "Timer, stopwatch and counter" below) | Available |
 | Volume preset | Applies a saved volume preset ([§10](#10-mixer)) | Available |
 | Play/pause, Next track, Previous track | The same as the media keys of a keyboard | Available |
@@ -273,6 +275,22 @@ Placing a "Folder" button also makes the page inside it. Use "Open the folder" t
 
 On the tablet, pressing the button opens the folder, and "Back" at the top left (or Android's back) returns to the page you came from. Folder pages do not appear in the tablet's row of pages.
 
+### Key dial
+
+Choose "Key dial" from the list of actions and set the keys for sliding up and down. The common sets (zoom, arrows, undo and redo, tabs) fill both in at once. A key for a tap is optional.
+
+Keys are sent once for each step you slide. They stop when your finger stops, and nothing keeps turning after you let go. Like other key actions, the dial works only while "Use key actions" on the Safety page is on.
+
+### Controlling OBS
+
+You need OBS Studio 28 or later.
+
+1. In OBS, open the WebSocket server settings (under Tools) and turn the server on.
+2. On the Settings page of DeskSlate, under "OBS", turn on "Control OBS". Enter the password from OBS and the status changes to "Connected". Leave the port as it is unless you changed it in OBS.
+3. Choose from "OBS (stream and record)" in the list of actions: stream, record, pause recording, replay buffer, save replay, virtual camera, switch scene and mute an OBS input. While OBS is connected, scenes and inputs can be picked from a list.
+
+Buttons are lit while streaming or recording, while that scene is live, or while the input is muted. Stream and record also show the elapsed time. For buttons that must not be pressed by accident, such as the stream, make them work only on a long press. Pressing one while OBS is not connected shows "OBS is not connected", and it never runs later.
+
 ### Long press
 
 A button can have another action for a long press. Choose it under "When held down" on the right.
@@ -282,7 +300,7 @@ A button can have another action for a long press. Choose it under "When held do
 
 A long press runs once, before you lift your finger (the usual action does not run). How long to hold is the same as the long-press time in the tablet's Android settings. Buttons that can be held have a "…" mark at the top right on the tablet. On the PC, check it with "Try long press".
 
-Toggles and "Hold a key" cannot be the action for a long press, and a "Hold a key" button cannot have one. Timers, stopwatches and counters (where a long press returns to the start), volume dials and "Hold to mute mic" cannot have one either.
+Toggles and "Hold a key" cannot be the action for a long press, and a "Hold a key" button cannot have one. Timers, stopwatches and counters (where a long press returns to the start), volume and key dials and "Hold to mute mic" cannot have one either.
 
 ### Moving, copying and undoing
 
@@ -403,10 +421,11 @@ Set these on the "Scan and pad" page.
 
 ## 12. Dashboard and monitors
 
-- On the Dashboard page, create pages (up to 10) and add tiles (up to 24 per page). Tile kinds: Clock, CPU, Memory, Disk, Network, Battery, GPU, CPU temp, GPU temp, Fan, Monitor, Recent quakes, Early warning banner, Now playing and External.
+- On the Dashboard page, create pages (up to 10) and add tiles (up to 24 per page). Tile kinds: Clock, CPU, Memory, Disk, Network, Battery, GPU, CPU temp, GPU temp, Fan, Monitor, Recent quakes, Early warning banner, Now playing, Weather and External.
 - Press a kind in the list on the right to add it, then drag tiles on the preview, which looks the same as the tablet, to reorder them (Ctrl+arrow keys with the keyboard). Select a tile to change its title, target and size (small, wide or large). Changes can be undone with "Undo" (Ctrl+Z). On the tablet, tiles fill the screen without gaps.
 - The kind "External" shows a value from a file written by your own tool ([how to write external tiles](ext-tiles.md), in Japanese).
 - Tap a tile on the tablet (other than the clock) to open it large. For values that change over time, such as CPU and network, it shows a chart of the last 3 or 30 minutes with the minimum, mean and maximum; put a finger on the chart to read the value at that moment. The tablet collects these values in its memory only while it is connected, so they are gone when the app is closed.
+- The kind "Weather" works after you turn on "Show weather" under "Weather" on the Dashboard page, then search for a place and pick it (off by default). The approximate latitude and longitude of that place (rounded to about 1 km) is sent to Open-Meteo every 30 minutes. The size decides how much is shown: small shows the current weather, wide adds the next hours, large adds the next 3 days. Tap the tile on the tablet to see everything. If the weather cannot be fetched, the last one stays for 3 hours, then the reason is shown.
 - Values that cannot be read show "—" (for example, battery on a PC without one, or GPU on a PC that does not report it).
 - While the tablet shows the dashboard, its screen stays on. To avoid burn-in, the whole view shifts slightly every 60 seconds.
 - On the Monitors page you can add up to 20 targets to check from outside: TCP connection, HTTP GET, ping and file modification time. After the set number of failures in a row the target becomes "down"; one success brings it back to "up". Select a target that is down to see what its reason code (`timeout`, `refused` and so on) means, below its last 60 results. State changes are reported to the tablet and the PC.
@@ -503,11 +522,11 @@ In case you delete something by mistake or the settings file breaks, DeskSlate b
 
 | Restored | Kept as it is |
 |---|---|
-| Panel, dashboard, monitors, mixer pins, hidden apps and volume presets, scanner and pad settings | Emergency stop, everything on the Safety page, how to connect, features on and off, earthquakes and sensors, language, photo folder, paired tablets, items not on any page (listed above) |
+| Panel, dashboard, monitors, mixer pins, hidden apps and volume presets, scanner and pad settings | Emergency stop, everything on the Safety page, how to connect, features on and off, earthquakes and sensors, weather settings, how to connect to OBS, language, photo folder, paired tablets, items not on any page (listed above) |
 
 - A restore removes every script approval. Approve the scripts again on the Panel page before you use them.
 - It also removes the "In use" mark of the volume preset. Until you apply a preset again, volume changes are not saved to it.
-- A backup holds the same content as the settings file and is not encrypted (it includes registered text and monitor addresses).
+- A backup holds the same content as the settings file and is not encrypted (it includes registered text and monitor addresses). Only the OBS password is kept in a form that just this user on this PC can read (enter it again if you copy the settings to another PC).
 - Pictures chosen for buttons are not in the backups (they stay in the `icons` folder, so they still appear after a restore on the same PC). To copy your settings to another PC, copy the `icons` folder together with `settings.json`.
 
 ## 17. Removing DeskSlate

@@ -104,7 +104,8 @@ public partial class PanelEditor
             next = next with { Label = label };
         }
 
-        if (root && edit.Icon is { } icon && PanelLimits.PictureOf(next.Icon) is null) // 自分で選んだ画像は、選び直すまで変えない
+        if (root && edit.Icon is { } icon && PanelLimits.PictureOf(next.Icon) is null // 自分で選んだ画像は、選び直すまで変えない
+            && (edit.Action is not KeyDialAction || KeyDialFields.IsOwnIcon(next.Icon)))
         {
             next = next with { Icon = icon };
         }

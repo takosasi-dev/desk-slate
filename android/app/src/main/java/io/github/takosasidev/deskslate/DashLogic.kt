@@ -29,6 +29,8 @@ object DashKind {
     const val MEDIA = "media"
     /** 外部タイル(PC に置いたファイルの値)。見せ方は知らない種類と同じ: 値を大きく、文を下に。 */
     const val EXT = "ext"
+    /** 天気。中身は DashTileValue.weather。 */
+    const val WEATHER = "weather"
 }
 
 enum class DashState {

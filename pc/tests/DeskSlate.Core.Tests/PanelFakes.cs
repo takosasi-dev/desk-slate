@@ -136,6 +136,8 @@ internal sealed class LateRunner(Func<IActionRunner> runner) : IActionRunner
     public Operation? KindOf(string buttonId, bool longPress = false) => runner().KindOf(buttonId, longPress);
 
     public Task<ButtonResultMsg> RunAsync(ButtonPressMsg press, CancellationToken ct) => runner().RunAsync(press, ct);
+
+    public string? Turn(string buttonId, int steps) => runner().Turn(buttonId, steps);
 }
 
 internal sealed class TempScript : IDisposable

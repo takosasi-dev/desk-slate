@@ -70,6 +70,8 @@
     <string name="panel_no_pages">Create a page in \"Panel\" on the PC.</string>
     <string name="panel_no_buttons">This page has no buttons. Add them in \"Panel\" on the PC.</string>
     <string name="panel_auto">Auto</string>
+    <string name="panel_turn_up">Turn up one step</string>
+    <string name="panel_turn_down">Turn down one step</string>
     <string name="panel_button_at">Button in row %1$d, column %2$d</string>
     <string name="panel_hold_state">Keeps the key pressed while you hold it</string>
     <string name="panel_long_label">run the long-press action</string>
@@ -86,6 +88,7 @@
     <string name="result_unknown_button">Layout changed</string>
     <string name="result_no_response">No response</string>
     <string name="result_launch_failed">Could not run it</string>
+    <string name="result_obs_offline">Not connected\nto OBS</string>
     <string name="result_failed">Failed</string>
     <string name="result_long_press">Press and\nhold to run</string>
 
@@ -153,4 +156,15 @@
     <string name="settings_vibrate">Vibrate when a button is pressed</string>
     <string name="settings_version_title">Version of this tablet</string>
     <string name="settings_version">App %1$s / Protocol %2$d</string>
+    <string name="weather_title">Weather</string>
+    <string name="weather_pop">Rain %1$d%%</string>
+    <string name="weather_clear">Clear</string>
+    <string name="weather_partly">Partly cloudy</string>
+    <string name="weather_cloudy">Cloudy</string>
+    <string name="weather_fog">Fog</string>
+    <string name="weather_drizzle">Drizzle</string>
+    <string name="weather_rain">Rain</string>
+    <string name="weather_snow">Snow</string>
+    <string name="weather_showers">Showers</string>
+    <string name="weather_thunder">Thunderstorm</string>
 </resources>

@@ -92,6 +92,8 @@ public partial class PanelEditor
         SoundAction => "sound",
         TimerAction => "timer",
         CloseAction => "close",
+        KeyDialAction => "keyDial",
+        ObsAction => "obs",
         _ => "unknown", // この版では読めない動作(UnknownAction)
     };
 
@@ -103,6 +105,7 @@ public partial class PanelEditor
     {
         OpenAction o => o.Target.Length > 0 ? o.Target : Strings.Get("Open_" + (o.Kind is "app" or "file" or "folder" ? o.Kind : "url")),
         KeysAction k => k.Steps.Count == 0 ? "-" : string.Join(", ", k.Steps.Select(s => string.Join("+", CapsOf(s)))),
+        KeyDialAction d => string.Join(" / ", new[] { d.Up, d.Down }.Select(s => s.Key.Length == 0 ? "-" : string.Join("+", CapsOf(s)))),
         ScriptAction s => s.Path.Length > 0 ? Path.GetFileName(s.Path) : "-",
         TextAction t => t.Text.Length > 0 ? t.Text.ReplaceLineEndings(" ") : "-",
         PageAction p => panel.Pages.FirstOrDefault(x => x.Id == p.PageId)?.Name ?? "-",
@@ -116,6 +119,7 @@ public partial class PanelEditor
         MediaAction m => Strings.TryGet("Media_" + m.Command) ?? m.Command,
         SoundAction { Command: "play" } s => s.Path.Length > 0 ? Path.GetFileName(s.Path) : "-",
         CloseAction c => c.Exe.Length > 0 ? c.Exe : "-",
+        ObsAction { Named: true } o => o.Name ?? "-",
         _ => "",
     };
 
@@ -178,6 +182,10 @@ public partial class PanelEditor
 
     internal static string JoinArgs(IReadOnlyList<string> args) =>
         string.Join(' ', args.Select(a => a.Length == 0 || a.Any(char.IsWhiteSpace) ? $"\"{a}\"" : a));
+
+    /// <summary>「キーを押して登録」が待っている間に押されたキーから 1 ステップ(Alt と一緒の時と、日本語入力の間のキーも)。</summary>
+    internal static (KeyStep? Step, string? Code) StepOf(KeyEventArgs e) =>
+        StepOf(e.Key == Key.System ? e.SystemKey : e.Key == Key.ImeProcessed ? e.ImeProcessedKey : e.Key, Keyboard.Modifiers);
 
     /// <summary>押したキーから 1 ステップ。修飾キーだけの押下は (null, null)、§9.4 に無いキーは (null, unknown_key)。</summary>
     internal static (KeyStep? Step, string? Code) StepOf(Key key, ModifierKeys mods)

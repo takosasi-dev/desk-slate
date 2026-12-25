@@ -38,6 +38,7 @@ public sealed class DashboardService : IDisposable
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
     private readonly Func<TimeSpan> _startJitter;
     private readonly QuakeFeed _quake;
+    private readonly WeatherFeed? _weather;
     private readonly Lock _lock = new();
     private readonly TileBuilder _tiles = new();
     private readonly Dictionary<string, DiskSample> _disks = [];
@@ -55,8 +56,10 @@ public sealed class DashboardService : IDisposable
     /// <param name="quakeSandbox">真ならサンドボックスにつなぐ(QuakeEndpoints.Pick)。</param>
     /// <param name="delay">見回りの 1 秒・つなぎ直しの待ち。テストは偽。既定は Task.Delay。</param>
     /// <param name="startJitter">監視を始めるときのずらし(§9.6 の 0〜5 秒)。テストは偽。</param>
+    /// <param name="weather">天気サービスの口。無ければ天気のタイルは「無効」。</param>
     public DashboardService(Func<Settings> settings, IMetricsSource metrics, IProbeNet probes, ISensorClient sensors, IQuakeSocket quake,
-        IClock clock, Action<string> log, bool quakeSandbox, Func<TimeSpan, CancellationToken, Task>? delay = null, Func<TimeSpan>? startJitter = null)
+        IClock clock, Action<string> log, bool quakeSandbox, Func<TimeSpan, CancellationToken, Task>? delay = null, Func<TimeSpan>? startJitter = null,
+        IWeatherSource? weather = null)
     {
         _settings = settings;
         _metrics = metrics;
@@ -68,6 +71,7 @@ public sealed class DashboardService : IDisposable
         _startJitter = startJitter ?? (() => TimeSpan.FromMilliseconds(Random.Shared.Next(0, 5001)));
         _sensorStartUs = clock.NowUs;
         _quake = new QuakeFeed(quake, settings, clock, log, quakeSandbox, _delay, b => RaiseAlert(QuakeAlert(b)), OnChanged);
+        _weather = weather is null ? null : new WeatherFeed(weather, settings, clock, log, _delay, OnChanged);
         _sensors.Line += OnSensorLine;
     }
 
@@ -95,7 +99,7 @@ public sealed class DashboardService : IDisposable
         lock (_lock)
         {
             var inputs = new DashInputs(_sample, new Dictionary<string, DiskSample>(_disks), sensors, waiting, monitors, quake, media, s.NowPlayingEnabled,
-                s.Features.Ext ? Ext : null, _clock.UtcNow, English());
+                s.Features.Ext ? Ext : null, _clock.UtcNow, English(), Weather);
             foreach (var t in s.Dashboard.Pages.SelectMany(p => p.Tiles))
             {
                 tiles.TryAdd(t.WireId, _tiles.Build(t, inputs));
@@ -120,6 +124,12 @@ public sealed class DashboardService : IDisposable
     }
 
     public QuakeStatus Quake => _quake.Status;
+
+    public WeatherStatus Weather => _weather?.Status ?? WeatherStatus.Off;
+
+    /// <summary>天気の場所を地名で探す(利用者が「探す」を押した時だけ呼ぶ)。</summary>
+    public Task<WeatherSearch> SearchWeatherAsync(string text, string language, CancellationToken ct = default) =>
+        _weather?.SearchAsync(text, language, ct) ?? Task.FromResult(new WeatherSearch([], "off"));
 
     /// <summary>最後に取った基本の値(ボタンに出す値の cpu・memory。LiveValues)。取れていなければ null。</summary>
     public MetricsSample? LastSample
@@ -151,7 +161,8 @@ public sealed class DashboardService : IDisposable
         Task Keep(string name, Func<CancellationToken, Task> loop, TimeSpan? again = null) => Task.Run(() => Loops.KeepAsync(name, loop, _log, ct, again));
         return Task.WhenAll(
             Keep("基本の値の取得", MetricsLoopAsync), Keep("監視の見回り", MonitorLoopAsync), Keep("センサーの受け取り", SensorLoopAsync),
-            Keep("地震の受信", _quake.RunAsync, QuakeFeed.MaxWait)); // つなぎ直しの間隔の決まり(INV-9)を、やり直しで崩さない
+            Keep("地震の受信", _quake.RunAsync, QuakeFeed.MaxWait), // つなぎ直しの間隔の決まり(INV-9)を、やり直しで崩さない
+            Keep("天気の取得", ct2 => _weather?.RunAsync(ct2) ?? Task.CompletedTask, WeatherFeed.MaxWait)); // 間を空ける決まりも同じ
     }
 
     /// <summary>スリープからの復帰(§10): 監視を不明に戻して見直し、地震をつなぎ直し、30 秒は DashAlert を出さない。</summary>

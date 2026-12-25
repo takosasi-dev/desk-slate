@@ -68,6 +68,8 @@
     <string name="panel_no_pages">PC 側の『パネル』でページを作ってください</string>
     <string name="panel_no_buttons">このページにはボタンがありません。PC 側の『パネル』で足してください</string>
     <string name="panel_auto">自動</string>
+    <string name="panel_turn_up">1 段上へ回す</string>
+    <string name="panel_turn_down">1 段下へ回す</string>
     <string name="panel_button_at">%1$d 行 %2$d 列のボタン</string>
     <string name="panel_hold_state">押している間だけキーを押します</string>
     <string name="panel_long_label">長く押した時の動作</string>
@@ -83,6 +85,7 @@
     <string name="result_unknown_button">並びが変わりました</string>
     <string name="result_no_response">応答なし</string>
     <string name="result_launch_failed">実行できません</string>
+    <string name="result_obs_offline">OBS に\nつながっていません</string>
     <string name="result_failed">失敗しました</string>
     <string name="result_long_press">長く押すと\n動きます</string>
 
@@ -148,4 +151,15 @@
     <string name="settings_vibrate">ボタンを押したときに震える</string>
     <string name="settings_version_title">この端末の版</string>
     <string name="settings_version">アプリ %1$s / プロトコル %2$d</string>
+    <string name="weather_title">天気</string>
+    <string name="weather_pop">降水 %1$d%%</string>
+    <string name="weather_clear">晴れ</string>
+    <string name="weather_partly">晴れ時々くもり</string>
+    <string name="weather_cloudy">くもり</string>
+    <string name="weather_fog">霧</string>
+    <string name="weather_drizzle">霧雨</string>
+    <string name="weather_rain">雨</string>
+    <string name="weather_snow">雪</string>
+    <string name="weather_showers">にわか雨</string>
+    <string name="weather_thunder">雷雨</string>
 </resources>

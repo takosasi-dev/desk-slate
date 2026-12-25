@@ -46,6 +46,8 @@ public sealed class AppHost : IAsyncDisposable
     private readonly Task _timerLoop;
     private readonly SoundBoard? _sounds; // 鳴っている音(終わる時に止める)
     private readonly Task _retryLoop;
+    private readonly Task _obsLoop;
+    private (ObsLink Link, string Names) _shownObs; // 画面に知らせた、OBS のつながりと一覧
     private bool _devicesUnsaved; // _saveLock の中で書く
     private IDisposable? _hotKey;
     private CancellationTokenSource _adbStop = new();
@@ -75,13 +77,15 @@ public sealed class AppHost : IAsyncDisposable
     /// <param name="icons">exe のアイコンの PNG(既定は Platform の ExeIconSource)。</param>
     /// <param name="focus">開く・app の FocusIfRunning で窓を前へ出す口(既定は Platform の WindowFocus。本当に前面を変える)。</param>
     /// <param name="sounds">音のファイルを鳴らす口(既定は Platform の SoundPlayer。本当に鳴る)。</param>
+    /// <param name="obs">OBS との線の口(既定は Platform の Obs.ObsSocket。設定の Obs.Enabled の間だけ、この PC の中の OBS につなぐ)。</param>
+    /// <param name="weather">天気サービスの口(既定は Platform の Weather.OpenMeteoSource。外へ出る)。</param>
     public AppHost(IRunKey? runKey = null, IAdbRunner? adbRunner = null, Func<string, Action, IDisposable?>? registerHotKey = null, IClock? clock = null,
         IShellOpener? opener = null, IKeySender? keys = null, IScriptHost? scripts = null, IForegroundWatcher? foreground = null,
         Func<IReadOnlyList<string>>? runningApps = null, IAudioDevice? audio = null, IClipboard? clipboard = null,
         IMetricsSource? metrics = null, IProbeNet? probes = null, ISensorClient? sensors = null, ISensorTask? sensorTask = null, IQuakeSocket? quake = null,
         Func<Action, IDisposable>? watchResume = null, IPowerControl? power = null, IMicrophone? mic = null,
         Func<IReadOnlyList<WindowApp>>? windowApps = null,
-        INowPlaying? nowPlaying = null, IIconSource? icons = null, IWindowFocus? focus = null, ISoundPlayer? sounds = null)
+        INowPlaying? nowPlaying = null, IIconSource? icons = null, IWindowFocus? focus = null, ISoundPlayer? sounds = null, IObsSocket? obs = null, IWeatherSource? weather = null)
     {
         _clock = clock ?? SystemClock.Instance;
         _runKey = runKey ?? new RegistryRunKey();
@@ -104,6 +108,8 @@ public sealed class AppHost : IAsyncDisposable
         icons ??= new ExeIconSource();
         focus ??= new WindowFocus();
         sounds ??= new SoundPlayer(line => Log!.Write(line)); // Log を作るのはこの後(呼ばれるのは鳴らす時)
+        obs ??= new ObsSocket();
+        weather ??= new OpenMeteoSource();
         Icons = icons;
         Pictures = new PictureStore(_paths.Icons);
         SensorTask = sensorTask;
@@ -172,7 +178,7 @@ public sealed class AppHost : IAsyncDisposable
         Ext = new ExtTileStore(Log.Write);
         _extWatcher = new ExtTileWatcher(ExtFolder, Ext, () => _hub.Settings.Features.Ext, _clock, Log.Write);
         _extLoop = Task.Run(() => Loops.KeepAsync("外部タイルの見張り", _extWatcher.RunAsync, Log.Write, _stop.Token)); // 機能がオフの間はフォルダに触らない
-        Dashboard = new DashboardService(() => _hub.Settings, metrics, probes, sensors, quake, _clock, Log.Write, QuakeSandbox)
+        Dashboard = new DashboardService(() => _hub.Settings, metrics, probes, sensors, quake, _clock, Log.Write, QuakeSandbox, weather: weather)
         {
             NowPlaying = nowPlaying,
             Ext = Ext,
@@ -186,13 +192,18 @@ public sealed class AppHost : IAsyncDisposable
         var timers = new ButtonTimers(_clock);
         timers.Finished += OnTimerFinished;
         _timerLoop = Task.Run(() => Loops.KeepAsync("タイマー", timers.RunAsync, Log.Write, _stop.Token));
+        var client = new ObsClient(obs, () => _hub.Settings.Obs, ObsPassword.Unprotect, _clock, Log.Write);
+        Obs = client;
+        _hub.Changed += client.SettingsChanged;
+        client.Changed += OnObsChanged;
+        _obsLoop = Task.Run(() => Loops.KeepAsync("OBS のつなぎ", client.RunAsync, Log.Write, _stop.Token));
         // マイクは mute:mic の値にも使う(Extras と同じ物)。再生中の曲・exe のアイコン・クリップボードを読む口・動いている exe は目玉の 4 機能(2026-11-29)
         _hub.Attach(new DeskServices(Mixer, pad, scan, _photo, Dashboard, Mic: mic, Hold: hold,
-            NowPlaying: nowPlaying, Icons: icons, Clipboard: clipboard, RunningExes: RunningExeNames, Pictures: Pictures.Read, Sounds: _sounds, Timers: timers));
+            NowPlaying: nowPlaying, Icons: icons, Clipboard: clipboard, RunningExes: RunningExeNames, Pictures: Pictures.Read, Sounds: _sounds, Timers: timers, Obs: client));
 
         // 新しい種類の動作の口(ミキサーとマイクは上と同じ物)。非常停止は入れるだけ(解く口は渡さない。D-11)。窓を前へ出す口と、トグルの次の側を決める状態
         Runner.Extras = new PanelExtras(power, mic, Mixer, _hub.ShowPageAsync, _hub.ShowTabAsync, () => _hub.SetPanicAsync(true), focus, _hub.LiveStateOf,
-            _sounds, timers, _hub.CountAsync);
+            _sounds, timers, _hub.CountAsync, client);
         _resumeWatch = (watchResume ?? WatchPowerResume)(OnResume);
 
         var (identity, created, brokenIdentity) = Identity.LoadOrCreate(_paths.Identity, _clock);
@@ -300,6 +311,9 @@ public sealed class AppHost : IAsyncDisposable
     /// <summary>音量ミキサー(P4 が AllRows を読む)。合流までは null のことがある。</summary>
     public MixerService? Mixer { get; }
 
+    /// <summary>OBS の操作(「設定」の札が様子を、パネルの編集が場面と入力の一覧を読む)。</summary>
+    public IObsControl Obs { get; }
+
     /// <summary>環境変数がこの値 "1" なら、地震はサンドボックスにつなぐ(INV-9)。</summary>
     public const string QuakeSandboxVariable = "DESKSLATE_QUAKE_SANDBOX";
 
@@ -326,6 +340,9 @@ public sealed class AppHost : IAsyncDisposable
 
     /// <summary>ログのフォルダを開く。開けなければ偽。</summary>
     public bool OpenLogFolder() => _opener.Open(new OpenAction { Kind = "folder", Target = _paths.LogDir });
+
+    /// <summary>天気のデータの出どころ(Open-Meteo)を、ブラウザーで開く。リンクを押した時だけ。</summary>
+    public bool OpenWeatherSite() => _opener.Open(new OpenAction { Kind = "url", Target = "https://open-meteo.com/" });
 
     /// <summary>書き方を開く。.md を開くアプリが無ければ、入っているフォルダを開く。どちらもできなければ偽。</summary>
     public bool OpenExtGuide() =>
@@ -407,6 +424,18 @@ public sealed class AppHost : IAsyncDisposable
             {
                 Mixer?.Refresh();
             }
+        }
+    }
+
+    /// <summary>OBS が変わった(受け取りのスレッドから来る)。画面に要るのはつながりと一覧だけなので、点く・消えるだけの時は描き直さない(端末へは DeskHub が送る)。</summary>
+    private void OnObsChanged()
+    {
+        var s = Obs.Status;
+        var now = (s.Link, string.Join('\n', [.. s.Scenes, "", .. s.Inputs]));
+        if (now != _shownObs)
+        {
+            _shownObs = now;
+            Changed?.Invoke();
         }
     }
 
@@ -796,6 +825,8 @@ public sealed class AppHost : IAsyncDisposable
         public Operation? KindOf(string buttonId, bool longPress = false) => runner().KindOf(buttonId, longPress);
 
         public Task<ButtonResultMsg> RunAsync(ButtonPressMsg press, CancellationToken ct) => runner().RunAsync(press, ct);
+
+        public string? Turn(string buttonId, int steps) => runner().Turn(buttonId, steps);
     }
 
     /// <summary>台帳を書く。書けなくても例外にせず(解除もペアリングも今すぐ効かせる)、帯で知らせて RetryAsync が書き直す。</summary>
@@ -843,6 +874,7 @@ public sealed class AppHost : IAsyncDisposable
         await _dashLoop.ConfigureAwait(false); // _stop で止まる(地震の接続も閉じる)
         await _mixerWatch.ConfigureAwait(false);
         await _timerLoop.ConfigureAwait(false);
+        await _obsLoop.ConfigureAwait(false);
         await _extLoop.ConfigureAwait(false);
         _extWatcher.Dispose();
         Dashboard.Dispose();

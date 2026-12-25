@@ -7,6 +7,7 @@ namespace DeskSlate.Core;
 
 /// <summary>タイルを作る材料。Sensors の値は SensorWaiting(有効にして最初の 1 行を待っている間)なら空。</summary>
 /// <param name="Media">再生中の曲(無ければ null)。MediaEnabled は設定の nowPlayingEnabled(偽なら Media は読んでいない)。</param>
+/// <param name="Weather">天気(無ければ使っていないのと同じ)。</param>
 /// <param name="Ext">外部タイルの覚え(機能がオフなら null)。Now は古くなったかを見る壁時計、English は文の言葉。</param>
 public sealed record DashInputs(
     MetricsSample? Metrics,
@@ -19,7 +20,8 @@ public sealed record DashInputs(
     bool MediaEnabled = true,
     ExtTileStore? Ext = null,
     DateTimeOffset Now = default,
-    bool English = false);
+    bool English = false,
+    WeatherStatus? Weather = null);
 
 public sealed class TileBuilder
 {
@@ -31,6 +33,7 @@ public sealed class TileBuilder
     public const double DefaultTempWarn = 85;
 
     private readonly List<(long Us, double? Percent)> _cpu = [];
+    private (WeatherReport Report, DateTime Hour, string Place, bool English, DashTileData Tile)? _weather; // 作ったタイル。中身が変わらない間は同じ物を返す(画面が作り直さない)
 
     /// <summary>1 秒ごとの CPU の使用率を入れる(取れなければ null。続きが切れる)。</summary>
     public void ObserveCpu(double? percent, long nowUs)
@@ -76,6 +79,7 @@ public sealed class TileBuilder
         "quakeBanner" => x.Quake.Banner is { } b ? new("bad", Text: BannerText(b)) : new("ok"),
         "media" => Media(x),
         "ext" => Ext(tile, x),
+        "weather" => Weather(x),
         _ => Unavailable(x, "知らない種類です", "Unknown kind"),
     };
 
@@ -94,6 +98,26 @@ public sealed class TileBuilder
         return item is not null ? new(item.State, item.Value, item.Text)
             : why is null ? new("unknown")
             : new("unavailable", Text: ExtText(why, x.English));
+    }
+
+    /// <summary>天気: 値は今の気温、文は空のようす。状態の色は付けない。出せない時は理由の文だけ。</summary>
+    private DashTileData Weather(DashInputs x)
+    {
+        if (x.Weather is not { State: "ok", Report: { } report } w)
+        {
+            var (ja, en) = WeatherStatus.Why(x.Weather?.State ?? "off");
+            return Unavailable(x, ja, en);
+        }
+
+        var local = report.LocalTime(x.Now);
+        var hour = local.Date.AddHours(local.Hour);
+        if (_weather is not { } made || !ReferenceEquals(made.Report, report) || (made.Hour, made.Place, made.English) != (hour, w.Place, x.English))
+        {
+            var sky = WeatherSky.Of(report.Code);
+            _weather = made = (report, hour, w.Place, x.English, new("ok", R(report.Temp), WeatherSky.Text(sky, x.English), Weather: report.ToTile(local, w.Place)));
+        }
+
+        return made.Tile;
     }
 
     /// <summary>外部タイルを出せない理由(ExtTileStore.Look の Why と off)の文。端末にもこのまま出る。</summary>

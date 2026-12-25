@@ -178,7 +178,7 @@
   <data name="Backup_Back" xml:space="preserve"><value>Restored</value></data>
   <data name="Backup_BackList" xml:space="preserve"><value>Panel, dashboard, monitors, mixer pins, hidden apps and presets, scanner, pad</value></data>
   <data name="Backup_Kept" xml:space="preserve"><value>Kept</value></data>
-  <data name="Backup_KeptList" xml:space="preserve"><value>Emergency stop, settings on the Safety page, connection, features, quakes and sensors, photo folder, language, paired devices</value></data>
+  <data name="Backup_KeptList" xml:space="preserve"><value>Emergency stop, settings on the Safety page, connection, features, quakes, weather, sensors, OBS, photo folder, language, paired devices</value></data>
   <data name="Backup_ScriptNote" xml:space="preserve"><value>All script approvals are removed. Approve them again on the Panel page before you use them. The "In use" mark of the volume preset is removed too, so volume changes are not saved until you apply a preset again.</value></data>
   <data name="Backup_Ok" xml:space="preserve"><value>Restore</value></data>
   <data name="Backup_Done" xml:space="preserve"><value>Restored the backup from {0}.</value></data>
@@ -281,6 +281,24 @@
   <data name="Act_volDial" xml:space="preserve"><value>Volume dial</value></data>
   <data name="ActLine_volDial" xml:space="preserve"><value>Slide up or down for volume, tap to mute</value></data>
   <data name="ActYomi_volDial" xml:space="preserve"><value>knob slider fader swipe</value></data>
+  <data name="Act_keyDial" xml:space="preserve"><value>Key dial</value></data>
+  <data name="ActLine_keyDial" xml:space="preserve"><value>Slide to zoom or to scrub a timeline</value></data>
+  <data name="ActYomi_keyDial" xml:space="preserve"><value>knob dial zoom scroll scrub jog slide</value></data>
+  <data name="Kind_keyDial" xml:space="preserve"><value>Key dial</value></data>
+  <data name="KeyDial_Sets" xml:space="preserve"><value>Common sets</value></data>
+  <data name="KeyDial_set_zoom" xml:space="preserve"><value>Zoom</value></data>
+  <data name="KeyDial_set_side" xml:space="preserve"><value>Left / right</value></data>
+  <data name="KeyDial_set_scroll" xml:space="preserve"><value>Up / down</value></data>
+  <data name="KeyDial_set_undo" xml:space="preserve"><value>Undo / redo</value></data>
+  <data name="KeyDial_set_tabs" xml:space="preserve"><value>Switch tabs</value></data>
+  <data name="KeyDial_up" xml:space="preserve"><value>Slide up</value></data>
+  <data name="KeyDial_down" xml:space="preserve"><value>Slide down</value></data>
+  <data name="KeyDial_press" xml:space="preserve"><value>Tap</value></data>
+  <data name="KeyDial_PressEmpty" xml:space="preserve"><value>Does nothing</value></data>
+  <data name="KeyDial_NoPress" xml:space="preserve"><value>Clear</value></data>
+  <data name="KeyDial_Note" xml:space="preserve"><value>Keys are sent one at a time as your finger moves. They stop when it stops.</value></data>
+  <data name="Err_dial_empty" xml:space="preserve"><value>Record a key for sliding up and one for sliding down.</value></data>
+  <data name="Err_dial_nested" xml:space="preserve"><value>A key dial cannot go inside another action. Give it its own button.</value></data>
   <data name="Act_volSet" xml:space="preserve"><value>Set the volume</value></data>
   <data name="ActLine_volSet" xml:space="preserve"><value>Put everything, or one app, at a set level</value></data>
   <data name="ActYomi_volSet" xml:space="preserve"><value>fixed level percent exact</value></data>
@@ -360,6 +378,74 @@
   <data name="ActGroup_script" xml:space="preserve"><value>Script</value></data>
   <data name="ActGroup_power" xml:space="preserve"><value>Power</value></data>
   <data name="ActGroup_combo" xml:space="preserve"><value>Combine</value></data>
+  <data name="ActGroup_obs" xml:space="preserve"><value>OBS (stream and record)</value></data>
+  <data name="Kind_obs" xml:space="preserve"><value>OBS</value></data>
+  <data name="Kind_Off_obs" xml:space="preserve"><value>OBS control is off. Turn it on under OBS on the Settings page.</value></data>
+  <data name="Act_obsStream" xml:space="preserve"><value>Stream on / off</value></data>
+  <data name="ActLine_obsStream" xml:space="preserve"><value>Lit with the time while live</value></data>
+  <data name="ActYomi_obsStream" xml:space="preserve"><value>live broadcast streaming go live</value></data>
+  <data name="Act_obsRecord" xml:space="preserve"><value>Record on / off</value></data>
+  <data name="ActLine_obsRecord" xml:space="preserve"><value>Lit with the time while recording</value></data>
+  <data name="ActYomi_obsRecord" xml:space="preserve"><value>recording rec capture video</value></data>
+  <data name="Act_obsRecordPause" xml:space="preserve"><value>Pause recording</value></data>
+  <data name="ActLine_obsRecordPause" xml:space="preserve"><value>Lit while paused. Press to resume</value></data>
+  <data name="ActYomi_obsRecordPause" xml:space="preserve"><value>resume record hold</value></data>
+  <data name="Act_obsScene" xml:space="preserve"><value>Switch scene</value></data>
+  <data name="ActLine_obsScene" xml:space="preserve"><value>Lit while that scene is live</value></data>
+  <data name="ActYomi_obsScene" xml:space="preserve"><value>scenes change view program</value></data>
+  <data name="Act_obsMute" xml:space="preserve"><value>Mute an OBS input</value></data>
+  <data name="ActLine_obsMute" xml:space="preserve"><value>Mutes only what OBS sends</value></data>
+  <data name="ActYomi_obsMute" xml:space="preserve"><value>audio sound mic source silence</value></data>
+  <data name="Act_obsReplay" xml:space="preserve"><value>Replay buffer</value></data>
+  <data name="ActLine_obsReplay" xml:space="preserve"><value>Keeps the last moments ready to save</value></data>
+  <data name="ActYomi_obsReplay" xml:space="preserve"><value>clip instant buffer start stop</value></data>
+  <data name="Act_obsReplaySave" xml:space="preserve"><value>Save replay</value></data>
+  <data name="ActLine_obsReplaySave" xml:space="preserve"><value>Saves what just happened</value></data>
+  <data name="ActYomi_obsReplaySave" xml:space="preserve"><value>clip highlight moment keep</value></data>
+  <data name="Act_obsVirtualCam" xml:space="preserve"><value>Virtual camera</value></data>
+  <data name="ActLine_obsVirtualCam" xml:space="preserve"><value>Shows OBS to other apps as a camera</value></data>
+  <data name="ActYomi_obsVirtualCam" xml:space="preserve"><value>webcam camera meeting start stop</value></data>
+  <data name="Obs_Scene" xml:space="preserve"><value>Scene to switch to</value></data>
+  <data name="Obs_Input" xml:space="preserve"><value>Input to mute</value></data>
+  <data name="Obs_Manual" xml:space="preserve"><value>Type a name</value></data>
+  <data name="Obs_NameOffline" xml:space="preserve"><value>OBS is not connected, so there is no list to pick from. Type the name exactly as it appears in OBS.</value></data>
+  <data name="Obs_NameNone" xml:space="preserve"><value>OBS has nothing to pick from right now.</value></data>
+  <data name="Obs_NameGone" xml:space="preserve"><value>OBS has no such name right now. If you renamed it in OBS, pick it again.</value></data>
+  <data name="Obs_Note_stream" xml:space="preserve"><value>Each press starts or stops the stream. It does not ask first.</value></data>
+  <data name="Obs_Note_record" xml:space="preserve"><value>Each press starts or stops the recording. While paused, the button is not lit and the time stands still.</value></data>
+  <data name="Obs_Note_recordPause" xml:space="preserve"><value>Does nothing unless OBS is recording.</value></data>
+  <data name="Obs_Note_scene" xml:space="preserve"><value>Press to show this scene in OBS.</value></data>
+  <data name="Obs_Note_mute" xml:space="preserve"><value>Each press mutes or unmutes the input. Lit while muted. The volume on your PC does not change.</value></data>
+  <data name="Obs_Note_replay" xml:space="preserve"><value>Lit while it runs. Turn on the replay buffer in the OBS settings first.</value></data>
+  <data name="Obs_Note_replaySave" xml:space="preserve"><value>Works only while the replay buffer is running.</value></data>
+  <data name="Obs_Note_virtualCam" xml:space="preserve"><value>Each press starts or stops it. Lit while it runs.</value></data>
+  <data name="Err_obs_command" xml:space="preserve"><value>This version does not know this OBS action.</value></data>
+  <data name="Err_obs_name" xml:space="preserve"><value>Enter the name of the OBS scene or input (up to 200 characters).</value></data>
+  <data name="Result_obs_offline" xml:space="preserve"><value>OBS is not connected</value></data>
+  <data name="Recent_Hint_obs_offline" xml:space="preserve"><value>Check that OBS is open, and see OBS on the Settings page.</value></data>
+  <data name="Recent_Hint_not_found_button_obs" xml:space="preserve"><value>OBS has no scene or input with that name right now.</value></data>
+  <data name="Recent_Hint_launch_failed_button_obs" xml:space="preserve"><value>OBS refused. For example, it is not recording, or the replay buffer is not set up.</value></data>
+  <data name="Recent_Hint_timeout_button_obs" xml:space="preserve"><value>OBS did not answer. The action may still have worked.</value></data>
+  <data name="Obs_CardNote" xml:space="preserve"><value>Panel buttons control OBS on this PC (OBS 28 or later). The connection stays inside this PC. A button pressed while OBS is not connected never takes effect later.</value></data>
+  <data name="Obs_Use" xml:space="preserve"><value>Control OBS</value></data>
+  <data name="Obs_State_Waiting" xml:space="preserve"><value>Not connected. OBS is not open, or its WebSocket server is off. Trying again every 5 seconds.</value></data>
+  <data name="Obs_State_Connected" xml:space="preserve"><value>Connected</value></data>
+  <data name="Obs_State_AuthFailed" xml:space="preserve"><value>The password is wrong or missing. Enter it below to connect again.</value></data>
+  <data name="Obs_State_VersionMismatch" xml:space="preserve"><value>This version of OBS does not match. Update OBS, then turn the switch above off and on.</value></data>
+  <data name="Obs_State_Kicked" xml:space="preserve"><value>OBS closed the connection. Turn the switch above off and on to connect again.</value></data>
+  <data name="Obs_State_PasswordUnreadable" xml:space="preserve"><value>The saved password cannot be read on this PC. Enter the password again.</value></data>
+  <data name="Obs_Port" xml:space="preserve"><value>OBS port</value></data>
+  <data name="Obs_PortNote" xml:space="preserve"><value>Use the same number as in OBS (usually 4455).</value></data>
+  <data name="Obs_Password" xml:space="preserve"><value>OBS password</value></data>
+  <data name="Obs_PasswordSave" xml:space="preserve"><value>Set</value></data>
+  <data name="Obs_PasswordClear" xml:space="preserve"><value>Remove</value></data>
+  <data name="Obs_PasswordClearName" xml:space="preserve"><value>Remove the OBS password</value></data>
+  <data name="Obs_PasswordSet" xml:space="preserve"><value>Saved (never shown)</value></data>
+  <data name="Obs_PasswordNone" xml:space="preserve"><value>Not set</value></data>
+  <data name="Obs_GuideHeader" xml:space="preserve"><value>What to do in OBS</value></data>
+  <data name="Obs_Guide" xml:space="preserve"><value>1. In OBS, open Tools, then WebSocket Server Settings (or similar).
+2. Turn on the WebSocket server.
+3. Enter the password from OBS above. You can skip this if authentication is off in OBS.</value></data>
   <data name="Live_SampleSong" xml:space="preserve"><value>Song title</value></data>
   <data name="Live_SampleOutput" xml:space="preserve"><value>Speakers</value></data>
   <data name="Look_Header" xml:space="preserve"><value>Look</value></data>
@@ -475,6 +561,40 @@
   <data name="Icon_web" xml:space="preserve"><value>Web</value></data>
   <data name="Icon_terminal" xml:space="preserve"><value>Terminal</value></data>
   <data name="Icon_code" xml:space="preserve"><value>Code</value></data>
+  <data name="Kind_weather" xml:space="preserve"><value>Weather</value></data>
+  <data name="KindLine_weather" xml:space="preserve"><value>Temperature, sky, hours ahead</value></data>
+  <data name="KindNote_weather" xml:space="preserve"><value>Updated every 30 minutes. The size decides how much it shows: Small shows the current weather, Wide adds the next hours, Large adds the next 3 days.</value></data>
+  <data name="Dash_Off_weather" xml:space="preserve"><value>"Show weather" is off</value></data>
+  <data name="Dash_Off_weatherPlace" xml:space="preserve"><value>No weather location yet</value></data>
+  <data name="Dash_GoWeather" xml:space="preserve"><value>Go to weather settings</value></data>
+  <data name="Weather_Header" xml:space="preserve"><value>Weather</value></data>
+  <data name="Weather_Switch" xml:space="preserve"><value>Show weather</value></data>
+  <data name="Weather_Note" xml:space="preserve"><value>Gets the weather for the place you pick every 30 minutes and shows it on the Weather tile. Nothing is fetched while there is no such tile.</value></data>
+  <data name="Weather_Confirm" xml:space="preserve"><value>DeskSlate sends the approximate latitude and longitude of the place you pick to Open-Meteo (open-meteo.com).</value></data>
+  <data name="Weather_ConfirmNote" xml:space="preserve"><value>Coordinates are rounded to 2 decimals (about 1 km). When you search for a place, the text you typed is sent too. The name you give the place and details about this PC are not sent. Open-Meteo is free for personal, non-commercial use.</value></data>
+  <data name="Weather_Ok" xml:space="preserve"><value>Show</value></data>
+  <data name="Weather_State_off" xml:space="preserve"><value>Off</value></data>
+  <data name="Weather_State_no_place" xml:space="preserve"><value>No place yet. Search for one below and pick it.</value></data>
+  <data name="Weather_State_no_tile" xml:space="preserve"><value>Add a Weather tile to start getting the weather.</value></data>
+  <data name="Weather_State_waiting" xml:space="preserve"><value>Getting the weather</value></data>
+  <data name="Weather_State_failed" xml:space="preserve"><value>Cannot get the weather. DeskSlate will try again after a while.</value></data>
+  <data name="Weather_State_ok" xml:space="preserve"><value>Showing the weather from {0}</value></data>
+  <data name="Weather_Name" xml:space="preserve"><value>Name of this place (shown on the tablet; may be empty)</value></data>
+  <data name="Weather_PlaceNote" xml:space="preserve"><value>Location sent: {0}</value></data>
+  <data name="Weather_Search" xml:space="preserve"><value>Find a place</value></data>
+  <data name="Weather_SearchGo" xml:space="preserve"><value>Search</value></data>
+  <data name="Weather_SearchNote" xml:space="preserve"><value>A city, town or station. Sent only when you press Search.</value></data>
+  <data name="Weather_Searching" xml:space="preserve"><value>Searching</value></data>
+  <data name="Weather_Short" xml:space="preserve"><value>Enter at least 2 characters.</value></data>
+  <data name="Weather_SearchFailed" xml:space="preserve"><value>The search failed. Wait a little and try again.</value></data>
+  <data name="Weather_NotFound" xml:space="preserve"><value>Nothing found. Try a shorter name.</value></data>
+  <data name="Weather_Pick" xml:space="preserve"><value>Press the place to use.</value></data>
+  <data name="Weather_Found" xml:space="preserve"><value>Places found</value></data>
+  <data name="Weather_GeoNames" xml:space="preserve"><value>Place names: GeoNames (CC BY 4.0)</value></data>
+  <data name="Weather_Credit" xml:space="preserve"><value>Weather data by Open-Meteo.com</value></data>
+  <data name="Weather_License" xml:space="preserve"><value>(CC BY 4.0)</value></data>
+  <data name="Weather_Pop" xml:space="preserve"><value>Rain {0}%</value></data>
+  <data name="Weather_SayRange" xml:space="preserve"><value>High {0}° Low {1}°</value></data>
   <data name="Icon_keyboard" xml:space="preserve"><value>Keyboard</value></data>
   <data name="Icon_camera" xml:space="preserve"><value>Camera</value></data>
   <data name="Icon_star" xml:space="preserve"><value>Star</value></data>
@@ -684,7 +804,7 @@ Every script action becomes unapproved.</value></data>
   <data name="Quake_State_lost" xml:space="preserve"><value>Not receiving</value></data>
   <data name="Notify_MonitorBad" xml:space="preserve"><value>{0} is down ({1})</value></data>
   <data name="Notify_MonitorOk" xml:space="preserve"><value>{0} is back up</value></data>
-  <data name="Dash_Sub" xml:space="preserve"><value>Pages and tiles for the tablet's dashboard, temperature readings, and earthquake information</value></data>
+  <data name="Dash_Sub" xml:space="preserve"><value>Pages and tiles for the tablet's dashboard, temperature readings, earthquake information, and weather</value></data>
   <data name="Dash_NoPagesHint" xml:space="preserve"><value>Create a page and add tiles to show them on the tablet's dashboard.</value></data>
   <data name="Dash_MoveUp" xml:space="preserve"><value>Move up</value></data>
   <data name="Dash_MoveDown" xml:space="preserve"><value>Move down</value></data>
@@ -1011,7 +1131,7 @@ Every script action becomes unapproved.</value></data>
   <data name="Err_hold_steps" xml:space="preserve"><value>Hold while pressed needs exactly one key.</value></data>
   <data name="Err_hold_nested" xml:space="preserve"><value>An action that works while held cannot go inside another action. Give it its own button.</value></data>
   <data name="Err_long_hold" xml:space="preserve"><value>This action works while held down, so it cannot have a long-press action.</value></data>
-  <data name="Err_long_dial" xml:space="preserve"><value>You use a volume dial by sliding on it, so it cannot have a long-press action.</value></data>
+  <data name="Err_long_dial" xml:space="preserve"><value>You use a dial by sliding on it, so it cannot have a long-press action.</value></data>
   <data name="Err_long_timer" xml:space="preserve"><value>Holding down a timer or a counter resets it, so it cannot have a long-press action.</value></data>
   <data name="Err_long_toggle" xml:space="preserve"><value>A toggle cannot be the long-press action.</value></data>
   <data name="Panel_FromTemplate" xml:space="preserve"><value>Add from template</value></data>

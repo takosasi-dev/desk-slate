@@ -131,6 +131,7 @@ internal static class RecentText
             "sound" => Glyphs.Sound,
             "timer" => Glyphs.Timer,
             "close" => Glyphs.Close,
+            "obs" => Glyphs.Record,
             _ => Glyphs.Panel, // DeskSlate の操作と、知らないボタン
         },
     };

@@ -477,15 +477,15 @@ internal static partial class Program
         Await(host.ApplySettingsAsync(host.Settings with { Features = host.Settings.Features with { Ext = true } }));
     }
 
-    /// <summary>種類の一覧: 15 種類、何が出るかの 1 行、元になる物がオフの種類はその事。</summary>
+    /// <summary>種類の一覧: 16 種類、何が出るかの 1 行、元になる物がオフの種類はその事。</summary>
     private static void CheckPalette(AppHost host, MainView view, DashboardView dv)
     {
         Await(host.ApplySettingsAsync(host.Settings with { Monitors = [], SensorHostEnabled = false, QuakeEnabled = false, NowPlayingEnabled = true }));
         SetTiles(host, view);
         dv.SelectTile(null);
         List<DashKindRow> Rows() => [.. dv.Palette.Items.Cast<DashKindRow>()];
-        Check(Rows().Select(r => r.Kind).SequenceEqual(DashLimits.Kinds) && Rows().All(r => r.Name.Length > 0 && r.Line.Length > 0 && r.Glyph.Length == 1), "15 種類の名前・記号・説明");
-        Check(Rows().Where(r => r.Off).Select(r => r.Kind).SequenceEqual(["cpuTemp", "gpuTemp", "fan", "monitor", "quakeList", "quakeBanner"])
+        Check(Rows().Select(r => r.Kind).SequenceEqual(DashLimits.Kinds) && Rows().All(r => r.Name.Length > 0 && r.Line.Length > 0 && r.Glyph.Length == 1), "16 種類の名前・記号・説明");
+        Check(Rows().Where(r => r.Off).Select(r => r.Kind).SequenceEqual(["cpuTemp", "gpuTemp", "fan", "monitor", "quakeList", "quakeBanner", "weather"])
             && Rows().Single(r => r.Kind == "fan").Line == Strings.Get("Dash_Off_sensor") && Rows().Single(r => r.Kind == "quakeList").Line == Strings.Get("Dash_Off_quake"),
             $"元になる物がまだ使えない種類: {string.Join(",", Rows().Where(r => r.Off).Select(r => r.Kind))}");
         var first = Rows()[0];
@@ -493,7 +493,7 @@ internal static partial class Program
         Check(ReferenceEquals(Rows()[0], first), "変わらない間は作り直さない(押している最中に部品が消えない)");
         Await(host.ApplySettingsAsync(host.Settings with { Monitors = [SshMonitor], SensorHostEnabled = true, QuakeEnabled = true, NowPlayingEnabled = false, Features = host.Settings.Features with { Ext = false } }));
         view.Refresh();
-        Check(Rows().Where(r => r.Off).Select(r => (r.Kind, r.Line)).SequenceEqual([("media", Strings.Get("Dash_Off_media")), ("ext", Strings.Get("Dash_Off_ext"))]), "オンにすると説明に戻る");
+        Check(Rows().Where(r => r.Off).Select(r => (r.Kind, r.Line)).SequenceEqual([("media", Strings.Get("Dash_Off_media")), ("ext", Strings.Get("Dash_Off_ext")), ("weather", Strings.Get("Dash_Off_weather"))]), "オンにすると説明に戻る");
         Await(host.ApplySettingsAsync(host.Settings with { Monitors = [], SensorHostEnabled = false, QuakeEnabled = false, NowPlayingEnabled = true, Features = host.Settings.Features with { Ext = true } }));
         view.Refresh();
         Layout(view);

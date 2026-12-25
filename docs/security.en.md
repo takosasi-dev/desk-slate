@@ -29,7 +29,7 @@ DeskSlate is a work in progress. The mechanisms below are covered by automated t
 | Scripts run only as approved | The SHA-256 is recorded at approval and recomputed right before each run; if it differs, the script does not run. Only the arguments registered with it are passed. Scripts never run as administrator (if DeskSlate itself runs as administrator, scripts are not started). One at a time, with a timeout. This covers the "Run script" action; a `.bat` or similar registered under "Open file" skips the approval and runs through its Windows association (the edit page says so, and a script dropped on the board becomes a "Run script" button that is not approved yet) |
 | Strangers get very little | While LAN is on, a peer that has not authenticated can send frames of up to 64 KiB only, for 10 seconds in total, over at most 8 connections per address. Anything beyond that is closed |
 | URLs are restricted | "Open" accepts only `http://` and `https://` URLs and uses only the `open` verb |
-| No repetition | No key repeat, no timed repetition, no macro recording. A key action sends at most 4 steps per press. The one exception is the multi-action, which runs up to 8 registered actions once each, in order (each wait at most 5 seconds, no nesting, the gate re-checked before every step). The no-repetition rule is relaxed only by that much |
+| No repetition | No key repeat, no timed repetition, no macro recording. A key action sends at most 4 steps per press. The one exception is the multi-action, which runs up to 8 registered actions once each, in order (each wait at most 5 seconds, no nesting, the gate re-checked before every step). The other is the key dial, which sends the registered keys once for each 12 dp the finger moves (at most 30 times a second; it stops when the finger stops, and nothing repeats on a timer). The no-repetition rule is relaxed only by these two |
 | Power is lock and sleep only | There are no shutdown, restart or sign-out actions |
 | The main app is not administrator | `DeskSlate.App.exe` does not ask for administrator rights (`asInvoker`). The only administrator process is `DeskSlate.SensorHost.exe`, which only reads temperatures and fans (off by default) |
 | The PC can stop it | Emergency stop and apps that never receive input. Both can only be released on the PC |
@@ -41,13 +41,13 @@ The PC sends only the following to the tablet.
 
 | What | When | How to stop it |
 |---|---|---|
-| Button labels, colors and symbols, and marks for buttons that work while held, volume dials, buttons with a long-press action and folder pages (not what the actions do) | On connecting and when the panel changes | Turn the Panel feature off |
+| Button labels, colors and symbols, and marks for buttons that work while held, volume and key dials, buttons with a long-press action and folder pages (not what the actions do) | On connecting and when the panel changes | Turn the Panel feature off |
 | App icon pictures (96×96 PNG, up to 64 KiB each) | When an "Open" button uses "App icon" as its symbol, and for the mixer strips. Only the picture; the exe location is not sent | Change that button's symbol; turn the Mixer feature off |
 | Pictures you chose as button symbols (PNG shrunk to at most 192×192, up to 64 KiB each; not the name or location of the original file) | When a button uses that picture | Change that button's symbol |
-| Button values and lit/unlit state (time, CPU, memory, monitors, mute state, now-playing title, whether an app is running, timer and counter values, the time left of a sound, the volume of a dial) | Every second, only what changed | Set the button's "Show a value on the button" to None. For timers, counters, sounds and dials, delete the button |
+| Button values and lit/unlit state (time, CPU, memory, monitors, mute state, now-playing title, whether an app is running, timer and counter values, the time left of a sound, the volume of a dial, the state and elapsed time of OBS buttons) | Every second, only what changed | Set the button's "Show a value on the button" to None. For timers, counters, sounds and dials, delete the button |
 | Now playing (title, artist, cover art as a JPEG of at most 256 px on the long side and 64 KiB) and the playback position | When the Panel feature is on and the song changes | Turn off "Show now playing on the device" on the Status page (on by default) |
 | Text on the PC clipboard (up to 4,096 characters) | Only when "Show the PC clipboard" is pressed on the tablet | "Let the device view the PC clipboard" on the Safety page (off by default) |
-| Dashboard values, mixer app names and volumes, earthquake data, notice texts | While connected, on change or every second | Turn the feature off |
+| Dashboard values (for a weather tile, also the name you gave the place), mixer app names and volumes, earthquake data, notice texts | While connected, on change or every second | Turn the feature off |
 | Title, text and number of external tiles (from files written by your own tools; the file location is not sent) | When the dashboard has such a tile | Turn off "Use external tiles" |
 | Names of the available playback devices, volume preset names with the playback device each one switches to (not the device IDs, nor the volumes inside a preset), and whether the microphone is muted | With the mixer state | Turn the Mixer feature off |
 | How loud the master and each app are right now (a number from 0 to 255 only, never the sound itself) | Only while the tablet shows the mixer | Turn off "Show moving sound levels" on the tablet, or turn the Mixer feature off |
@@ -62,12 +62,14 @@ Whoever holds a paired tablet (or software misbehaving on it) can do the followi
 |---|---|
 | Panel "Open" | Open the apps, files, folders and URLs registered on the PC. If the file is a script or a program, it runs |
 | Panel "Keys" (if turned on) | Send the registered key combinations to the app in front. Depending on that app, this can delete, close or send things |
+| Panel "Key dial" (if "Use key actions" is on) | Keep sending the registered keys to the app in front as the finger slides |
 | Panel "Type text" (if "Use key actions" is on) | **Type** the registered text (up to 1,000 characters; line breaks are sent as Enter) **into the app in front**. If a terminal is in front, text containing a line break is the same as typing and running a command |
 | Panel "Multi-action" | Run up to 8 registered actions (open, keys, text, script, power and so on) one after another. Each action inside is re-checked by the rules for its kind (on/off, apps that never receive input, emergency stop) |
 | Panel "Close an app" | Ask the windows of the registered exe to close. What happens to unsaved work is up to that app (some close without asking) |
 | Panel "Play a sound" | Play the registered sound file at the registered loudness and output. If that output is a virtual audio cable, the people on a call hear it too |
 | Panel "Media", "Volume and mic" | Play, pause, change volume, mute. Switch the sound output to a registered device. Toggle the microphone mute (which can also turn your microphone on during a meeting) |
 | Panel "Power" (if "Use power actions" is on) | Lock the PC or put it to sleep. Sleep interrupts unsaved work, downloads and calls |
+| Panel "OBS" (if "Control OBS" is on) | Start and stop the stream or a recording, switch scenes and mute inputs, as registered. **It does not ask first, so a wrong tap can start or cut a stream** (making the button work only on a long press helps) |
 | Panel "DeskSlate" | Open a tab on the tablet, or turn on emergency stop (it cannot turn it off) |
 | Panel "Script" (if turned on) | Run approved scripts with the rights of the user running DeskSlate. Whatever that user can do, a script can do (delete files, send data out, and so on) |
 | Mixer | Change per-app volume and mute. Switch the sound output (Windows' default playback device). Toggle the microphone mute (which can also turn your microphone on during a meeting). Apply a volume preset saved on the PC (this also switches the default playback device) and undo it. Add the current volumes to the PC's settings as a new preset (up to 8; the tablet names it) |
@@ -187,15 +189,25 @@ As read on 2026-11-25, the P2P Quake terms for secondary use (https://www.p2pqua
 
 ## 7. Outgoing connections
 
-Only these two make outgoing connections, and only when you enable them.
+Only these three make outgoing connections, and only when you enable them.
 
 | Destination | When | What |
 |---|---|---|
 | P2P Quake | While "Show earthquakes" is on | As in section 6 |
+| [Open-Meteo](https://open-meteo.com/) (weather) | Every 30 minutes while "Show weather" is on, a place is set and there is a Weather tile (after failures, 1 to 30 minutes apart). A place search is sent only when you press "Search" | Latitude and longitude rounded to 2 decimals (about 1 km). For a search, the text you typed and the display language. The name you gave the place, details about this PC and identifiers are not sent |
 | Monitor targets | Targets you registered on the Monitors page | TCP connection, HTTP GET, ping, file modification time |
 
 - HTTP monitors send GET only. They carry no credentials (headers, cookies, user names or passwords in the URL), do not read the body, follow at most 3 redirects, and never turn off TLS certificate validation.
+- Weather goes only to `api.open-meteo.com` and `geocoding-api.open-meteo.com`; this cannot be changed. Redirects are not followed and at most 256 KiB of a reply is read. As with any web request, the service can see the IP address you connect from. Open-Meteo is free for personal, non-commercial use.
 - There is no update check, no usage reporting and no crash reporting.
+
+### OBS on this PC
+
+Only while "Control OBS" on the Settings page is on (off by default), DeskSlate connects to OBS inside this PC (`127.0.0.1`). Only the port number can be changed; it cannot connect to OBS on another PC.
+
+- It can only start and stop the stream, recording, replay buffer and virtual camera, pause recording, save a replay, switch scenes and mute inputs.
+- The OBS password is stored in the settings under Windows protection (DPAPI; only this user on this PC can read it). It is never shown on screen, written to the log or sent to the tablet.
+- A button pressed while OBS is not connected is refused. It is never kept and run later.
 - The tablet connects over USB (port forwarded by adb) or the LAN (only when turned on). It never connects over the internet.
 
 ## 8. What is not kept
@@ -204,7 +216,7 @@ Only these two make outgoing connections, and only when you enable them.
 - Script output is kept only in memory, in "Run history" on the PC (last 20 runs). It disappears when DeskSlate exits.
 - The kind of each operation from the tablet, the name of its button or app, and its result are kept only in memory, in "Recent actions" on the PC's Status page (last 50). Scanned barcodes, typed text, clipboard contents, photos and song titles are not included. The list disappears when DeskSlate exits.
 - Photos are kept only in the photo folder. Interrupted photos are deleted.
-- Earthquake data is not saved.
+- Earthquake and weather data is not saved. The weather location (rounded coordinates and the name you gave it) is stored in plain text in the settings file. The log never records the weather location or the names of OBS scenes and inputs.
 - Monitor addresses are stored in plain text in the settings file (`%APPDATA%\DeskSlate\settings.json`). Do not register URLs that contain secrets. Exported panel files contain the targets and script paths as they are. **Text registered for "Type text" is also stored in plain text in the settings file and in exported files. Do not register passwords.**
 - Backups of the settings (`%APPDATA%\DeskSlate\backup\`, up to 10) hold the same plain text as the settings file. Things you delete from the settings stay in them until newer backups push them out. If you registered a secret by mistake, delete it from the settings and then delete the backups in that folder too.
 

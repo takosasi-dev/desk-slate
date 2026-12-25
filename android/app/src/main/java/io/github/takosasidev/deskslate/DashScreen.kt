@@ -160,6 +160,7 @@ private fun TileGrid(tiles: List<DashTileDef>, ui: UiState, wall: LongState, w: 
                         when (t.kind) {
                             DashKind.CLOCK -> ClockTile(t.title, wall, tw.value, th.value, m)
                             DashKind.MONITOR -> MonitorTile(t, v, data?.at, tw.value, th.value, open, m)
+                            DashKind.WEATHER -> WeatherTile(t, v, tw.value, th.value, open, m)
                             DashKind.QUAKE_LIST -> QuakeTile(t, v, tw.value, th.value, open, m)
                             DashKind.MEDIA -> MediaTile(t, v, NowPlayingClock.song(ui.nowPlaying), ui.nowPlayingAt, songArt(ui), tw.value, th.value, open, m)
                             else -> ValueTile(t, v, ui.trends[t.id], tw.value, th.value, open, m)

@@ -134,7 +134,7 @@ public sealed class MonitorTests
     {
         var ok = DashRig.With(DashRig.T("a", "cpu"), DashRig.T("b", "quakeBanner")).Dashboard;
         Assert.Empty(DashRules.Check(ok));
-        Assert.Equal(["unknown_kind"], DashRules.Check(DashRig.With(DashRig.T("a", "weather")).Dashboard));
+        Assert.Equal(["unknown_kind"], DashRules.Check(DashRig.With(DashRig.T("a", "nope")).Dashboard));
         var tiles = Enumerable.Range(0, 25).Select(i => DashRig.T($"t{i}", "clock")).ToList();
         var page = new DashPageDef { Id = "p", Tiles = tiles };
         var big = new Dashboard { Pages = Enumerable.Repeat(page, 11).ToList() };

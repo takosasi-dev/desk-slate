@@ -206,6 +206,7 @@
                                                                     </DockPanel>
                                                                     <TextBlock x:Name="Lines" Grid.Row="2" Text="{Binding V.Lines}" FontSize="{Binding NoteSize}" Foreground="{DynamicResource TextMutedBrush}"
                                                                                TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
+                                                                    <local:WeatherTile x:Name="Sky" Grid.Row="1" Grid.RowSpan="3" Face="{Binding V}" SizeName="{Binding Size}" Visibility="Collapsed" />
                                                                     <Grid x:Name="Meter" Grid.Row="3" Height="3" Margin="0,3,0,0">
                                                                         <Border Background="{DynamicResource LineBrush}" />
                                                                         <Border x:Name="MeterFill" Background="{DynamicResource AccentBrush}">
@@ -239,6 +240,11 @@
                                                                 </DataTrigger>
                                                                 <DataTrigger Binding="{Binding V.Meter}" Value="{x:Null}">
                                                                     <Setter TargetName="Meter" Property="Visibility" Value="Collapsed" />
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding V.HasWeather}" Value="True">
+                                                                    <Setter TargetName="Value" Property="Visibility" Value="Collapsed" />
+                                                                    <Setter TargetName="Lines" Property="Visibility" Value="Collapsed" />
+                                                                    <Setter TargetName="Sky" Property="Visibility" Value="Visible" />
                                                                 </DataTrigger>
                                                                 <!-- 監視は、正常・異常の言葉を大きく -->
                                                                 <DataTrigger Binding="{Binding Kind}" Value="monitor">
@@ -295,6 +301,9 @@
                                     </StackPanel>
                                 </Grid>
                             </Border>
+                            <!-- 天気のデータの出どころ(CC BY 4.0 の決まり: データのすぐ近くにリンク) -->
+                            <Button x:Name="WeatherCredit" Style="{StaticResource LinkButton}" Content="{local:Str Weather_Credit}" FontSize="11" Margin="10,5,10,0" HorizontalAlignment="Right"
+                                    Visibility="Collapsed" Click="OnWeatherCredit" />
                             <DockPanel x:Name="FoldNote" Margin="10,8,10,0" Visibility="Collapsed">
                                 <TextBlock DockPanel.Dock="Left" Style="{StaticResource Icon}" FontSize="12" Text="{x:Static local:Glyphs.Info}" Foreground="{DynamicResource AccentBrush}" Margin="0,2,8,0" VerticalAlignment="Top" />
                                 <TextBlock Text="{local:Str Dash_Fold}" Style="{StaticResource NoteText}" />
@@ -482,6 +491,7 @@
                     <TextBlock Text="{local:Str Dash_QuakeSource}" Style="{StaticResource NoteText}" Margin="46,8,0,0" />
                 </StackPanel>
             </GroupBox>
+            <local:WeatherCard x:Name="WeatherBox" />
             </StackPanel>
             </StackPanel>
             </StackPanel>

@@ -1,5 +1,8 @@
 // serve の Phase 6〜7 の偽の口: 決まった基本の値、ネットに出ない監視(名前に down を含む対象だけ失敗)、--sensors の 2 秒ごとの cpuTemp 52.0、--quake-file の行を流す地震。
+// 天気は --weather の作り物だけ(本物の天気サービスの部品は使わない)。
 // 本物の P2P地震情報にはつながない(地震の口を Core で持たない。--quake-file が無ければ、つなぐたびに失敗する)。--sample-dashboard の見本のページと監視もここ。
+using System.Globalization;
+using System.Text.Json;
 using DeskSlate.Core;
 
 namespace DeskSlate.Probe;
@@ -78,10 +81,54 @@ internal sealed class ServeQuake(string? file) : IQuakeSocket
     public Task<string> HistoryAsync(Uri rest, int limit, CancellationToken ct) => Task.FromResult("[]");
 }
 
+/// <summary>作り物の天気: 今日(UTC+9)からの 4 日分を、サービスと同じ形で返す。ok が偽なら、いつも取れない。場所を探す口は使わない。</summary>
+internal sealed class ServeWeather(bool ok, IClock clock, Action<string> output) : IWeatherSource
+{
+    /// <summary>設定に重ねる場所(作り物。保存はしない)。</summary>
+    public static readonly WeatherSettings Place = new() { Enabled = true, Name = "見本の町", Lat = 10, Lon = 20 };
+
+    public Task<WeatherReply> ForecastAsync(double lat, double lon, CancellationToken ct)
+    {
+        output($"RUN weather {(ok ? "ok" : "timeout")}");
+        return Task.FromResult(ok ? new WeatherReply(Forecast(clock.UtcNow)) : new WeatherReply(null, "timeout"));
+    }
+
+    public Task<WeatherReply> SearchAsync(string name, string language, CancellationToken ct) => Task.FromResult(new WeatherReply("{}"));
+
+    private static string Forecast(DateTimeOffset utc)
+    {
+        var now = utc.ToOffset(TimeSpan.FromHours(9));
+        int[] codes = [0, 1, 3, 61, 80, 95, 71, 45];
+        static int Temp(int hour) => (int)Math.Round(17 - (5 * Math.Cos((hour - 2) * Math.PI / 12)));
+        string At(int hours, string format) => now.Date.AddHours(hours).ToString(format, CultureInfo.InvariantCulture);
+        var hours = Enumerable.Range(0, 96).ToList();
+        return JsonSerializer.Serialize(new
+        {
+            utc_offset_seconds = 32400,
+            current = new { temperature_2m = Temp(now.Hour) + 0.4, weather_code = 1, is_day = now.Hour is >= 6 and < 18 ? 1 : 0 },
+            hourly = new
+            {
+                time = hours.Select(h => At(h, "yyyy-MM-dd'T'HH:mm")),
+                temperature_2m = hours.Select(h => Temp(h % 24)),
+                weather_code = hours.Select(h => codes[h / 3 % codes.Length]),
+                precipitation_probability = hours.Select(h => h / 3 * 15 % 105),
+            },
+            daily = new
+            {
+                time = Enumerable.Range(0, 4).Select(d => At(d * 24, "yyyy-MM-dd")),
+                weather_code = new[] { 1, 61, 0, 71 },
+                temperature_2m_max = new[] { 22, 19, 21, 3 },
+                temperature_2m_min = new[] { 12, 11, 9, -4 },
+                precipitation_probability_max = new[] { 40, 90, 0, 60 },
+            },
+        });
+    }
+}
+
 internal static class SampleDashboard
 {
-    /// <summary>見本のページ 1 つ(帯・cpu・memory・disk C:・net・clock・監視 2 つ・地震の一覧・CPU 温度)と、監視 2 つ(片方は名前に down を含むので失敗する)。置いてある外部タイルがあれば 2 ページ目に並べる。</summary>
-    public static (Dashboard Dashboard, IReadOnlyList<MonitorDef> Monitors) Create(IReadOnlyList<ExtChoice> ext)
+    /// <summary>見本のページ 1 つ(帯・cpu・memory・disk C:・net・clock・監視 2 つ・地震の一覧・CPU 温度)と、監視 2 つ(片方は名前に down を含むので失敗する)。置いてある外部タイルがあれば 2 ページ目に、天気があれば最後のページに 3 つの大きさで並べる。</summary>
+    public static (Dashboard Dashboard, IReadOnlyList<MonitorDef> Monitors) Create(IReadOnlyList<ExtChoice> ext, bool weather)
     {
         static DashTileDef T(string id, string kind, string title, string? unit = null, string? drive = null, string? monitorId = null) =>
             new() { Id = id, Kind = kind, Title = title, Unit = unit, Drive = drive, MonitorId = monitorId };
@@ -113,6 +160,12 @@ internal static class SampleDashboard
         {
             var tiles = ext.Take(DashLimits.MaxTiles).Select((c, i) => new DashTileDef { Id = $"d-ext{i}", Kind = "ext", Title = "", Source = c.Source, ExtId = c.Id });
             dashboard = dashboard with { Pages = [.. dashboard.Pages, new DashPageDef { Id = "sample-d2", Name = "外部", Tiles = [.. tiles] }] };
+        }
+
+        if (weather)
+        {
+            var tiles = DashPacking.Sizes.Select(size => new DashTileDef { Id = $"d-weather-{size}", Kind = "weather", Title = "天気", Unit = "°C", Size = size });
+            dashboard = dashboard with { Pages = [.. dashboard.Pages, new DashPageDef { Id = "sample-weather", Name = "天気", Tiles = [.. tiles] }] };
         }
 
         MonitorDef[] monitors =

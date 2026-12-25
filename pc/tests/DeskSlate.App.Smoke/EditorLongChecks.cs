@@ -53,7 +53,7 @@ internal static partial class Program
             && !new UIElement[] { root, side.LongMulti, side.LongNote, side.LongError, ed.TryLongButton }.Any(Shown), "長く押した時は「なし」から始まる(欄も「長い方を試す」も鍵の印も無い)");
 
         Check(HandGoes(view, () => LongPick(ed, LongMode.Action)) == root.Gallery.FilterBox && LongShown(ed) == LongMode.Action && HandState(host) == first && !ed.CanUndo, "「別の動作」を押すと、一覧が開いて絞り込みの欄へ(選ぶまでは何も変えない)");
-        Check(root.Gallery.Rows.Select(r => r.Item.Key).Order().SequenceEqual(ActionCatalog.All.Select(i => i.Key).Except(["toggle", "hold", "micHold", "timer", "stopwatch", "counter", "volDial", "folder"]).Order()) && Shown(root.Gallery.LongNote), "一覧には、トグル・押し方に自分の意味がある物・フォルダが無く、その断りがある");
+        Check(root.Gallery.Rows.Select(r => r.Item.Key).Order().SequenceEqual(ActionCatalog.All.Select(i => i.Key).Except(["toggle", "hold", "micHold", "timer", "stopwatch", "counter", "volDial", "keyDial", "folder"]).Order()) && Shown(root.Gallery.LongNote), "一覧には、トグル・押し方に自分の意味がある物・フォルダが無く、その断りがある");
         ed.Refresh(force: true);
         ed.UpdateLayout();
         Check(Shown(root.Gallery) && LongShown(ed) == LongMode.Action, "選んでいる間に描き直しても、一覧は閉じない");

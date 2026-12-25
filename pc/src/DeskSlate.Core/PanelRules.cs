@@ -76,6 +76,11 @@ public static partial class PanelRules
         return null;
     }
 
+    /// <summary>「キーのつまみ」: dial_empty(上か下のキーが無い)と、3 つのキーそれぞれの「キー」の判定。</summary>
+    public static string? CheckKeyDial(KeyDialAction action) =>
+        action.Up.Key.Length == 0 || action.Down.Key.Length == 0 ? "dial_empty"
+        : new[] { action.Up, action.Down, action.Press }.OfType<KeyStep>().Select(s => CheckKeys(new KeysAction { Steps = [s] })).FirstOrDefault(code => code is not null);
+
     /// <summary>「メディア」: unknown_command。</summary>
     public static string? CheckMedia(MediaAction action) => MediaKeys.TryVk(action.Command, out _) ? null : "unknown_command";
 
@@ -131,9 +136,17 @@ public static partial class PanelRules
         PowerAction p => CheckPower(p),
         SoundAction s => CheckSound(s),
         TimerAction t => CheckTimer(t),
+        KeyDialAction d => CheckKeyDial(d),
+        ObsAction o => CheckObs(o),
         CloseAction c => !IsExeName(c.Exe) ? "close_exe" : c.Exe == "applicationframehost.exe" ? "close_store" : null, // ストアのアプリはどれも同じ名前なので、1 つを閉じるつもりが全部閉じる
         _ => "bad_kind",
     };
+
+    /// <summary>「OBS」: obs_command(知らない操作)・obs_name(場面か入力の名前が空か、200 字より長い)。その名前が OBS にあるかは、押した時に OBS が答える。</summary>
+    public static string? CheckObs(ObsAction action) =>
+        !ObsAction.Commands.Contains(action.Command) ? "obs_command"
+        : action.Named && (string.IsNullOrWhiteSpace(action.Name) || action.Name.Length > ObsAction.MaxName) ? "obs_name"
+        : null;
 
     /// <summary>「文字を打つ」: text_empty・text_too_long(UTF-16 の長さで 1000 まで。仮決め)・text_too_many_keys(改行とタブは合わせて 20 まで)。</summary>
     public static string? CheckText(TextAction action) =>
@@ -168,7 +181,7 @@ public static partial class PanelRules
         _ => "timer_kind",
     };
 
-    /// <summary>「トグル」: A・B にトグルとマルチを入れない(toggle_nested)、押している間だけの動作(hold_nested)とタイマー(timer_nested)も入れない。A・B はその種類の判定、B の見た目はラベル・色・記号の判定も通す。</summary>
+    /// <summary>「トグル」: A・B にトグルとマルチを入れない(toggle_nested)、押している間だけの動作(hold_nested)とタイマー(timer_nested)・キーのつまみ(dial_nested)も入れない。A・B はその種類の判定、B の見た目はラベル・色・記号の判定も通す。</summary>
     public static string? CheckToggle(ToggleAction action, Panel? panel = null)
     {
         if (action.A is ToggleAction or MultiAction || action.B is ToggleAction or MultiAction)
@@ -186,11 +199,16 @@ public static partial class PanelRules
             return "timer_nested";
         }
 
+        if (action.A is KeyDialAction || action.B is KeyDialAction)
+        {
+            return "dial_nested";
+        }
+
         return CheckAction(action.A, panel) ?? CheckAction(action.B, panel)
             ?? CheckLooksOf(action.LabelB ?? "", action.ColorB ?? PanelLimits.Colors[0], action.IconB);
     }
 
-    /// <summary>「マルチアクション」(どれか 1 つを実行する物も): multi_empty・multi_too_many・multi_nested・hold_nested・timer_nested・multi_delay と、各ステップの種類の判定。</summary>
+    /// <summary>「マルチアクション」(どれか 1 つを実行する物も): multi_empty・multi_too_many・multi_nested・hold_nested・timer_nested・dial_nested・multi_delay と、各ステップの種類の判定。</summary>
     public static string? CheckMulti(MultiAction action, Panel? panel = null)
     {
         var steps = action.Steps ?? [];
@@ -221,6 +239,11 @@ public static partial class PanelRules
                 return "timer_nested";
             }
 
+            if (step.Action is KeyDialAction)
+            {
+                return "dial_nested";
+            }
+
             if (step.DelayMs is < 0 or > MultiAction.MaxDelayMs)
             {
                 return "multi_delay";
@@ -237,7 +260,7 @@ public static partial class PanelRules
 
     /// <summary>
     /// 「長く押した時の動作」(無ければ null): long_timer(タイマーは、長く押すと初めに戻す。タイマーを長く押した時の動作にもできない)・
-    /// long_hold(押している間だけの動作は、普段の動作でも長く押した時の動作でも一緒に使えない)・long_dial(音量のつまみも同じ)・long_toggle(トグルの側はボタンに 1 つだけ覚える)と、その種類の判定。
+    /// long_hold(押している間だけの動作は、普段の動作でも長く押した時の動作でも一緒に使えない)・long_dial(つまみも同じ)・long_toggle(トグルの側はボタンに 1 つだけ覚える)と、その種類の判定。
     /// </summary>
     public static string? CheckLong(PanelButtonDef button, Panel? panel = null) =>
         button is { LongOnly: false, LongAction: null } ? null
@@ -248,7 +271,7 @@ public static partial class PanelRules
     {
         TimerAction => "long_timer",
         { WhileHeld: true } => "long_hold",
-        AudioAction { Dial: true } => "long_dial",
+        AudioAction { Dial: true } or KeyDialAction => "long_dial",
         _ => null,
     };
 

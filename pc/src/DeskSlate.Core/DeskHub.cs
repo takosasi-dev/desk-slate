@@ -207,6 +207,11 @@ public sealed class DeskHub
             sounds.Changed += WakeLive;
         }
 
+        if (services.Obs is { } obs)
+        {
+            obs.Changed += WakeLive; // 切れた時も、前の状態を次の 1 秒まで出し続けない
+        }
+
         if (services.Timers is { } timers)
         {
             timers.Changed += WakeLive;
@@ -752,6 +757,7 @@ public sealed class DeskHub
                 MessageType.ButtonPress => await ButtonAsync(MessageJson.Deserialize<ButtonPressMsg>(f.Payload.Span), gate, live).ConfigureAwait(false),
                 MessageType.ButtonHold => await HoldAsync(MessageJson.Deserialize<ButtonHoldMsg>(f.Payload.Span), send, ct).ConfigureAwait(false),
                 MessageType.DialSet => await DialAsync(MessageJson.Deserialize<DialSetMsg>(f.Payload.Span), gate, live).ConfigureAwait(false),
+                MessageType.DialTurn => await TurnAsync(MessageJson.Deserialize<DialTurnMsg>(f.Payload.Span), gate, live).ConfigureAwait(false),
                 MessageType.MixerSet => await MixerAsync(MessageJson.Deserialize<MixerSetMsg>(f.Payload.Span), gate, send, ct).ConfigureAwait(false),
                 MessageType.MixerPreset => await MixerOpAsync(type, PresetRun(MessageJson.Deserialize<MixerPresetMsg>(f.Payload.Span), gate.Settings), gate, send, ct, PresetName(f, gate.Settings)).ConfigureAwait(false),
                 MessageType.MixerUndo => await MixerOpAsync(type, m => Task.FromResult(m.Undo()), gate, send, ct).ConfigureAwait(false),
@@ -843,9 +849,9 @@ public sealed class DeskHub
         }
 
         Trace?.Invoke($"RECV {MessageType.ButtonPress} allow {kind}");
-        if (kind is Operation.ButtonScript or Operation.ButtonMulti or Operation.ButtonText or Operation.ButtonToggle or Operation.ButtonOpen or Operation.ButtonSound)
+        if (kind is Operation.ButtonScript or Operation.ButtonMulti or Operation.ButtonText or Operation.ButtonToggle or Operation.ButtonOpen or Operation.ButtonSound or Operation.ButtonObs)
         {
-            // スクリプト(最長 scriptTimeoutSec)・マルチ(待ちだけで最長 35 秒)・文字・トグル(側がスクリプトのことがある)・開く(応答しない共有フォルダ)・音(ファイルとデバイスを開く間)は長くかかる。
+            // スクリプト(最長 scriptTimeoutSec)・マルチ(待ちだけで最長 35 秒)・文字・トグル(側がスクリプトのことがある)・開く(応答しない共有フォルダ)・音(ファイルとデバイスを開く間)・OBS(返事を 5 秒まで待つ)は長くかかる。
             // 受け取り(端末の panic のボタン)を止めないよう待たずに進め、実行中の 2 本目は実行器か DeskHub が busy で返す(§10)
             if (kind is Operation.ButtonToggle or Operation.ButtonOpen && !BeginPress(press))
             {
@@ -1433,9 +1439,44 @@ public sealed class DeskHub
             NoteMixer(new MixerSetMsg(target, Volume: dial.Volume), reason);
         }
 
-        if (reason is not null && Due(MessageType.DialSet, reason))
+        return await DialRejectAsync(MessageType.DialSet, reason, live).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// キーのつまみ(0x5E、2026-12-25)。来るのはボタンの ID と段の数だけで、キーは設定から引く(D-12)。送るのは実行器がその場で済ませる(待たない)。
+    /// 返事は音量のつまみと同じ(断った時だけ Reject)。
+    /// </summary>
+    private async Task<bool> TurnAsync(DialTurnMsg turn, GateState gate, Tablet live)
+    {
+        string? reason;
+        var verdict = InputGate.Decide(Operation.ButtonKeys, gate);
+        if (verdict != GateVerdict.Allow)
         {
-            await SendResultAsync(live.Send, MessageType.Reject, new RejectMsg((int)MessageType.DialSet, reason), live.Ct).ConfigureAwait(false);
+            reason = Rejected(MessageType.DialTurn, verdict, out var close);
+            if (close)
+            {
+                return false;
+            }
+        }
+        else
+        {
+            reason = _actions.Turn(turn.ButtonId, turn.Steps);
+        }
+
+        Trace?.Invoke($"RECV {MessageType.DialTurn} {reason ?? "allow"}");
+        if (Settings.Panel.Find(turn.ButtonId)?.Button is { Action: KeyDialAction } button)
+        {
+            Recent.Add(RecentKinds.Button + PanelRunner.KindName(Operation.ButtonKeys), button.Label, reason);
+        }
+
+        return await DialRejectAsync(MessageType.DialTurn, reason, live).ConfigureAwait(false);
+    }
+
+    private async Task<bool> DialRejectAsync(MessageType type, string? reason, Tablet live)
+    {
+        if (reason is not null && Due(type, reason))
+        {
+            await SendResultAsync(live.Send, MessageType.Reject, new RejectMsg((int)type, reason), live.Ct).ConfigureAwait(false);
             if (reason == Reasons.UnknownButton)
             {
                 await TellLayoutAsync(live, again: true).ConfigureAwait(false);

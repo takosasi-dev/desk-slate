@@ -1,5 +1,5 @@
 // 確かめから見た、パネルの編集の部品の名前。画面は小さい部品に分かれているので、どこに何があるかをここ 1 か所にまとめる(確かめの本文は、入っている部品を知らなくてよい)。
-// 動作の種類は、型の名前(open・keys…)でも選べるようにする: 画面の一覧は目的ごとの 35 行なので、型ごとに 1 つの行へ写す。
+// 動作の種類は、型の名前(open・keys…)でも選べるようにする: 画面の一覧は目的ごとの 44 行なので、型ごとに 1 つの行へ写す。
 using System.Windows.Controls;
 using DeskSlate.Core;
 
@@ -15,6 +15,7 @@ internal static class EditorParts
         "audio" => "mute",
         "app" => "tab",
         "power" => "lock",
+        "obs" => "obsStream",
         _ => kind,
     };
 

@@ -830,6 +830,8 @@ public sealed class DeskHubSoundTimerTests : IDisposable
 
             return await inner.RunAsync(press, ct);
         }
+
+        public string? Turn(string buttonId, int steps) => inner.Turn(buttonId, steps);
     }
 
     public DeskHubSoundTimerTests()

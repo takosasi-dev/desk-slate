@@ -60,6 +60,8 @@ public partial class ActionFields : UserControl
         };
         OpenApps.Picked += row => MakeFromApp(row.Exe, row.Path!);
         CloseApps.Picked += row => SetCloseExe(row.Exe);
+        KeyDial.Edited += Edit;
+        KeyDial.Refused += code => Refuse(code);
     }
 
     private static void Fill(ComboBox box, string prefix, IEnumerable<string> tags)
@@ -105,7 +107,7 @@ public partial class ActionFields : UserControl
     internal event Action<string>? FolderAsked;
 
     /// <summary>「キーを押して登録」が待っている。</summary>
-    internal bool Capturing => CaptureButton.IsChecked == true;
+    internal bool Capturing => CaptureButton.IsChecked == true || KeyDial.Capturing;
 
     /// <summary>動作がまだ無く、一覧から選んでいる所。</summary>
     internal bool Choosing => _action is null && GalleryBox.Visibility == Visibility.Visible;
@@ -126,7 +128,7 @@ public partial class ActionFields : UserControl
             CloseApps.Close();
             foreach (var box in new[]
             {
-                TargetBox, OpenArgsBox, ScriptPathBox, ScriptArgsBox, TypeBox, AudioExeBox, AudioStepBox, AudioLevelBox, SoundPathBox, SoundVolumeBox, TimerMinBox, TimerSecBox, TimerStepBox, CloseExeBox,
+                TargetBox, OpenArgsBox, ScriptPathBox, ScriptArgsBox, TypeBox, AudioExeBox, AudioStepBox, AudioLevelBox, SoundPathBox, SoundVolumeBox, TimerMinBox, TimerSecBox, TimerStepBox, CloseExeBox, ObsNameBox,
             })
             {
                 Put(box, box.Text); // 今は畳んである欄の分も(次に出た時に、前の物の文が戻る)
@@ -178,13 +180,14 @@ public partial class ActionFields : UserControl
             foreach (var (fields, name) in new (UIElement, string)[]
             {
                 (OpenFields, "open"), (KeysFields, "keys"), (MediaFields, "media"), (ScriptFields, "script"), (TextFields, "text"),
-                (PageFields, "page"), (AudioFields, "audio"), (AppFields, "app"), (PowerFields, "power"), (TimerFields, "timer"), (SoundFields, "sound"), (CloseFields, "close"),
+                (PageFields, "page"), (AudioFields, "audio"), (AppFields, "app"), (PowerFields, "power"), (TimerFields, "timer"), (SoundFields, "sound"), (CloseFields, "close"), (KeyDial, "keyDial"), (ObsFields, "obs"),
             })
             {
                 FieldKit.Show(fields, kind == name);
             }
 
             FieldKit.Show(KindOffNote, ActionCatalog.IsOff(kind, s));
+            KindOffText.Text = Strings.TryGet("Kind_Off_" + kind) ?? Strings.Get("Kind_Off");
             if (GalleryBox.Visibility == Visibility.Visible)
             {
                 Gallery.Show(s);
@@ -201,7 +204,7 @@ public partial class ActionFields : UserControl
 
     private void RenderFields(Settings s, string? code, string? error)
     {
-        foreach (var block in new[] { OpenError, ScriptError, KeysError, TextError, PageError, AudioError, AppError, PowerError, TimerError, SoundError, CloseError })
+        foreach (var block in new[] { OpenError, ScriptError, KeysError, TextError, PageError, AudioError, AppError, PowerError, TimerError, SoundError, CloseError, ObsError })
         {
             ShowError(block, null);
         }
@@ -239,6 +242,9 @@ public partial class ActionFields : UserControl
                 FieldKit.Show(HoldNote, k.Hold);
                 FieldKit.Show(KeysNote, !k.Hold);
                 ShowError(KeysError, error);
+                break;
+            case KeyDialAction d:
+                KeyDial.Show(d, error);
                 break;
             case MediaAction m:
                 Select(MediaBox, m.Command);
@@ -318,6 +324,9 @@ public partial class ActionFields : UserControl
             case CloseAction c:
                 SetText(CloseExeBox, c.Exe);
                 ShowError(CloseError, error);
+                break;
+            case ObsAction o:
+                RenderObs(o, error);
                 break;
             case AppAction ap:
                 Select(AppCommandBox, ap.Command);
@@ -542,6 +551,7 @@ public partial class ActionFields : UserControl
             OpenAction when bad => TargetBox,
             KeysAction { Steps.Count: > 0 } when bad => HoldCheck,
             KeysAction when bad => CaptureButton,
+            KeyDialAction when bad => KeyDial.Need(),
             ScriptAction when bad => ScriptPathBox,
             TextAction when bad => TypeBox,
             AudioAction when bad => code switch { "audio_preset" => AudioPresetBox, "audio_step" => AudioStepBox, "audio_level" => AudioLevelBox, "audio_device" => AudioDeviceBox, _ => AudioExeBox },
@@ -550,6 +560,7 @@ public partial class ActionFields : UserControl
             TimerAction { Kind: "countdown" } => bad && code != "timer_length" ? SoundPathBox : TimerMinBox,
             TimerAction { Kind: "counter" } when bad => TimerStepBox,
             CloseAction when bad => CloseExeBox,
+            ObsAction when bad => ObsNamePick.Visibility == Visibility.Visible && ObsNameBox.Visibility != Visibility.Visible ? ObsNamePick : ObsNameBox,
             _ => null,
         };
     }

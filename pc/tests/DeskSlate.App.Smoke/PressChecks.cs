@@ -40,6 +40,7 @@ internal static partial class Program
                 CheckUndoButtons(host, main.View, main);
                 CheckPairing(main.View, main);
                 CheckFieldUndo(host, main.View, main);
+                CheckKeyDialFocus(main.View, main);
             }
 
             var bad = PressEverything(host, main, part, parts, out var pressed);
@@ -230,6 +231,30 @@ internal static partial class Program
         }
 
         Check(seen > 20, $"欄を見て回れた: {seen}");
+    }
+
+    /// <summary>キーのつまみの登録: 前の欄からフォーカスが移っても、移った先は待ち続ける(離れた欄が止めるのは自分だけ)。ほかへ移れば止まる。</summary>
+    private static void CheckKeyDialFocus(MainView view, MainWindow main)
+    {
+        var ed = view.PanelPage;
+        view.ShowSection(MainView.PanelSection);
+        ActNew(view, ed, "keyDial");
+        Pump();
+        var k = ed.Inspector.Root.KeyDial;
+        k.DownButton.Focus();
+        Press(main, Key.Space);
+        Check(k.DownButton.IsChecked == true && k.DownButton.IsKeyboardFocused, "Space で「下」が待ち始める");
+        foreach (var slot in new[] { k.PressButton, k.UpButton })
+        {
+            slot.IsChecked = true;
+            Pump();
+            Check(slot.IsKeyboardFocused && new[] { k.UpButton, k.DownButton, k.PressButton }.Where(b => b.IsChecked == true).SequenceEqual([slot]), $"{slot.Name} だけが待っている");
+        }
+
+        ed.LabelBox.Focus();
+        Pump();
+        Check(!ed.Capturing, "名前の欄へ移ると、待つのをやめる");
+        Press(main, Key.Escape);
     }
 
     private static string PartName(DependencyObject? at) => at switch

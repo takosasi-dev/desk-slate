@@ -121,7 +121,7 @@ public sealed class TileBuilderTests
     {
         var b = new TileBuilder();
         Assert.Equal(new DashTileData("unavailable", Text: "監視の対象がありません"), b.Build(DashRig.T("m", "monitor", monitorId: "gone"), In()));
-        Assert.Equal("unavailable", b.Build(DashRig.T("w", "weather"), In()).State);
+        Assert.Equal("unavailable", b.Build(DashRig.T("w", "nope"), In()).State);
     }
 
     [Fact]
@@ -165,7 +165,7 @@ public sealed class TileBuilderTests
         DashTileDef[] tiles =
         [
             .. DashLimits.Kinds.Select(k => DashRig.T(k, k)),
-            DashRig.T("d1", "disk", drive: "C:"), DashRig.T("d2", "disk", drive: "E:"), DashRig.T("f", "fan", fan: "fan:1"), DashRig.T("w", "weather"),
+            DashRig.T("d1", "disk", drive: "C:"), DashRig.T("d2", "disk", drive: "E:"), DashRig.T("f", "fan", fan: "fan:1"), DashRig.T("w", "nope"),
             .. monitors.Select(m => DashRig.T("m-" + m.Id, "monitor", monitorId: m.Id)),
         ];
 

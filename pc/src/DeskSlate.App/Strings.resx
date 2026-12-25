@@ -178,7 +178,7 @@
   <data name="Backup_Back" xml:space="preserve"><value>戻る物</value></data>
   <data name="Backup_BackList" xml:space="preserve"><value>パネル、ダッシュボード、監視、ミキサーの固定・隠すアプリ・プリセット、読み取り、パッド</value></data>
   <data name="Backup_Kept" xml:space="preserve"><value>そのまま</value></data>
-  <data name="Backup_KeptList" xml:space="preserve"><value>非常停止、「安全」の設定、接続、機能の入切、地震とセンサー、写真の保存先、言語、ペアリングした端末</value></data>
+  <data name="Backup_KeptList" xml:space="preserve"><value>非常停止、「安全」の設定、接続、機能の入切、地震・天気・センサー、OBS、写真の保存先、言語、ペアリングした端末</value></data>
   <data name="Backup_ScriptNote" xml:space="preserve"><value>スクリプトの承認はすべて外れます。使う前に「パネル」で承認し直してください。「使用中」の音量プリセットの印も外れ、次に当てるまでは自動で保存しません</value></data>
   <data name="Backup_Ok" xml:space="preserve"><value>戻す</value></data>
   <data name="Backup_Done" xml:space="preserve"><value>{0} の控えに戻しました</value></data>
@@ -281,6 +281,24 @@
   <data name="Act_volDial" xml:space="preserve"><value>音量のつまみ</value></data>
   <data name="ActLine_volDial" xml:space="preserve"><value>上下になぞって音量、軽く押してミュート</value></data>
   <data name="ActYomi_volDial" xml:space="preserve"><value>おんりょう つまみ だいやる のぶ なぞる</value></data>
+  <data name="Act_keyDial" xml:space="preserve"><value>キーのつまみ</value></data>
+  <data name="ActLine_keyDial" xml:space="preserve"><value>なぞって拡大・縮小やタイムライン送り</value></data>
+  <data name="ActYomi_keyDial" xml:space="preserve"><value>きー つまみ だいやる のぶ なぞる かくだい しゅくしょう ずーむ すくろーる じょぐ</value></data>
+  <data name="Kind_keyDial" xml:space="preserve"><value>キーのつまみ</value></data>
+  <data name="KeyDial_Sets" xml:space="preserve"><value>よく使う組</value></data>
+  <data name="KeyDial_set_zoom" xml:space="preserve"><value>拡大・縮小</value></data>
+  <data name="KeyDial_set_side" xml:space="preserve"><value>左右の矢印</value></data>
+  <data name="KeyDial_set_scroll" xml:space="preserve"><value>上下の矢印</value></data>
+  <data name="KeyDial_set_undo" xml:space="preserve"><value>元に戻す・やり直す</value></data>
+  <data name="KeyDial_set_tabs" xml:space="preserve"><value>タブを移る</value></data>
+  <data name="KeyDial_up" xml:space="preserve"><value>上へなぞる</value></data>
+  <data name="KeyDial_down" xml:space="preserve"><value>下へなぞる</value></data>
+  <data name="KeyDial_press" xml:space="preserve"><value>軽く押す</value></data>
+  <data name="KeyDial_PressEmpty" xml:space="preserve"><value>何もしない</value></data>
+  <data name="KeyDial_NoPress" xml:space="preserve"><value>消す</value></data>
+  <data name="KeyDial_Note" xml:space="preserve"><value>なぞった分だけ、キーを 1 回ずつ送ります。指を止めれば、キーも止まります</value></data>
+  <data name="Err_dial_empty" xml:space="preserve"><value>上へなぞるキーと、下へなぞるキーを登録してください</value></data>
+  <data name="Err_dial_nested" xml:space="preserve"><value>キーのつまみは、ほかの動作の中に入れられません。1 つのボタンにしてください</value></data>
   <data name="Act_volSet" xml:space="preserve"><value>音量を決まった値に</value></data>
   <data name="ActLine_volSet" xml:space="preserve"><value>全体かアプリ 1 つを、決めた音量にする</value></data>
   <data name="ActYomi_volSet" xml:space="preserve"><value>おんりょう きまった してい ぱーせんと</value></data>
@@ -360,6 +378,74 @@
   <data name="ActGroup_script" xml:space="preserve"><value>スクリプト</value></data>
   <data name="ActGroup_power" xml:space="preserve"><value>電源</value></data>
   <data name="ActGroup_combo" xml:space="preserve"><value>組み合わせ</value></data>
+  <data name="ActGroup_obs" xml:space="preserve"><value>OBS(配信と録画)</value></data>
+  <data name="Kind_obs" xml:space="preserve"><value>OBS</value></data>
+  <data name="Kind_Off_obs" xml:space="preserve"><value>OBS の操作は切ってあります。「設定」の画面の「OBS」で使うようにすると動きます</value></data>
+  <data name="Act_obsStream" xml:space="preserve"><value>配信の開始・終了</value></data>
+  <data name="ActLine_obsStream" xml:space="preserve"><value>配信中は点いて、時間を出す</value></data>
+  <data name="ActYomi_obsStream" xml:space="preserve"><value>はいしん ライブ すとりーむ なまほうそう 開始 終了 おーびーえす live broadcast go live</value></data>
+  <data name="Act_obsRecord" xml:space="preserve"><value>録画の開始・終了</value></data>
+  <data name="ActLine_obsRecord" xml:space="preserve"><value>録画中は点いて、時間を出す</value></data>
+  <data name="ActYomi_obsRecord" xml:space="preserve"><value>ろくが れこーど きろく 開始 終了 おーびーえす record rec</value></data>
+  <data name="Act_obsRecordPause" xml:space="preserve"><value>録画の一時停止</value></data>
+  <data name="ActLine_obsRecordPause" xml:space="preserve"><value>止めている間は点く。押すと続ける</value></data>
+  <data name="ActYomi_obsRecordPause" xml:space="preserve"><value>ろくが いちじていし ポーズ 再開 さいかい とめる おーびーえす pause resume</value></data>
+  <data name="Act_obsScene" xml:space="preserve"><value>場面を切り替える</value></data>
+  <data name="ActLine_obsScene" xml:space="preserve"><value>今その場面なら点く</value></data>
+  <data name="ActYomi_obsScene" xml:space="preserve"><value>ばめん シーン がめん きりかえ おーびーえす scene</value></data>
+  <data name="Act_obsMute" xml:space="preserve"><value>OBS の音を消す</value></data>
+  <data name="ActLine_obsMute" xml:space="preserve"><value>配信に乗る音だけを消す・戻す</value></data>
+  <data name="ActYomi_obsMute" xml:space="preserve"><value>おと けす ミュート しょうおん 消音 マイク 入力 にゅうりょく ソース おーびーえす mute</value></data>
+  <data name="Act_obsReplay" xml:space="preserve"><value>リプレイの開始・終了</value></data>
+  <data name="ActLine_obsReplay" xml:space="preserve"><value>直前の場面を残す用意をする</value></data>
+  <data name="ActYomi_obsReplay" xml:space="preserve"><value>りぷれい バッファ クリップ きりぬき 切り抜き 開始 終了 おーびーえす replay buffer</value></data>
+  <data name="Act_obsReplaySave" xml:space="preserve"><value>リプレイを保存</value></data>
+  <data name="ActLine_obsReplaySave" xml:space="preserve"><value>今より少し前の場面を残す</value></data>
+  <data name="ActYomi_obsReplaySave" xml:space="preserve"><value>りぷれい ほぞん クリップ きりぬき 切り抜き ハイライト おーびーえす save clip</value></data>
+  <data name="Act_obsVirtualCam" xml:space="preserve"><value>仮想カメラ</value></data>
+  <data name="ActLine_obsVirtualCam" xml:space="preserve"><value>OBS の画面をカメラとして出す</value></data>
+  <data name="ActYomi_obsVirtualCam" xml:space="preserve"><value>かそう カメラ ウェブカメラ 開始 終了 かいぎ 会議 おーびーえす webcam</value></data>
+  <data name="Obs_Scene" xml:space="preserve"><value>切り替える場面</value></data>
+  <data name="Obs_Input" xml:space="preserve"><value>消音を切り替える入力</value></data>
+  <data name="Obs_Manual" xml:space="preserve"><value>名前を打ち込む</value></data>
+  <data name="Obs_NameOffline" xml:space="preserve"><value>OBS につながっていないので、一覧を出せません。OBS に出ている名前を、そのまま打ってください</value></data>
+  <data name="Obs_NameNone" xml:space="preserve"><value>今の OBS に、選べる物がありません</value></data>
+  <data name="Obs_NameGone" xml:space="preserve"><value>今の OBS に、この名前はありません。OBS で名前を変えたなら、選び直してください</value></data>
+  <data name="Obs_Note_stream" xml:space="preserve"><value>押すたびに、配信を始める・終えるを切り替えます。確かめは出ません</value></data>
+  <data name="Obs_Note_record" xml:space="preserve"><value>押すたびに、録画を始める・終えるを切り替えます。一時停止の間は点かず、時間も止まります</value></data>
+  <data name="Obs_Note_recordPause" xml:space="preserve"><value>録画していない時は、押しても何も起きません</value></data>
+  <data name="Obs_Note_scene" xml:space="preserve"><value>押すと、OBS の画面がこの場面に替わります</value></data>
+  <data name="Obs_Note_mute" xml:space="preserve"><value>押すたびに、消す・戻すを切り替えます。消えている間は点きます。PC の音量は変わりません</value></data>
+  <data name="Obs_Note_replay" xml:space="preserve"><value>動いている間は点きます。OBS の設定で「リプレイバッファ」を使うようにしておいてください</value></data>
+  <data name="Obs_Note_replaySave" xml:space="preserve"><value>「リプレイの開始・終了」で動かしている間だけ残せます</value></data>
+  <data name="Obs_Note_virtualCam" xml:space="preserve"><value>押すたびに、始める・終えるを切り替えます。動いている間は点きます</value></data>
+  <data name="Err_obs_command" xml:space="preserve"><value>この OBS の操作は、この版では使えません</value></data>
+  <data name="Err_obs_name" xml:space="preserve"><value>OBS の場面か入力の名前を入れてください(200 字まで)</value></data>
+  <data name="Result_obs_offline" xml:space="preserve"><value>OBS につながっていません</value></data>
+  <data name="Recent_Hint_obs_offline" xml:space="preserve"><value>OBS を開いているかと、「設定」の「OBS」を見てください</value></data>
+  <data name="Recent_Hint_not_found_button_obs" xml:space="preserve"><value>その名前の場面か入力が、今の OBS にありません</value></data>
+  <data name="Recent_Hint_launch_failed_button_obs" xml:space="preserve"><value>OBS が断りました。録画していない・リプレイを使う設定になっていない、など</value></data>
+  <data name="Recent_Hint_timeout_button_obs" xml:space="preserve"><value>OBS から返事がありません。操作は効いていることもあります</value></data>
+  <data name="Obs_CardNote" xml:space="preserve"><value>パネルのボタンで、この PC の OBS を操作します(OBS 28 から)。つなぐのはこの PC の中だけです。OBS につながっていない間に押した操作は、後から動くことはありません</value></data>
+  <data name="Obs_Use" xml:space="preserve"><value>OBS の操作を使う</value></data>
+  <data name="Obs_State_Waiting" xml:space="preserve"><value>つながっていません。OBS を開いていないか、OBS の WebSocket サーバーがオフです(5 秒ごとにつなぎ直しています)</value></data>
+  <data name="Obs_State_Connected" xml:space="preserve"><value>つながっています</value></data>
+  <data name="Obs_State_AuthFailed" xml:space="preserve"><value>パスワードが違うか、入っていません。下で入れ直すと、つなぎ直します</value></data>
+  <data name="Obs_State_VersionMismatch" xml:space="preserve"><value>OBS の版が古いか、合いません。OBS を新しくしてから、上のスイッチを入れ直してください</value></data>
+  <data name="Obs_State_Kicked" xml:space="preserve"><value>OBS の側から切られました。上のスイッチを入れ直すと、つなぎ直します</value></data>
+  <data name="Obs_State_PasswordUnreadable" xml:space="preserve"><value>入っているパスワードを、この PC では読めません。パスワードを入れ直してください</value></data>
+  <data name="Obs_Port" xml:space="preserve"><value>OBS のポート</value></data>
+  <data name="Obs_PortNote" xml:space="preserve"><value>OBS の設定に出ている番号と同じにします(ふつうは 4455)</value></data>
+  <data name="Obs_Password" xml:space="preserve"><value>OBS のパスワード</value></data>
+  <data name="Obs_PasswordSave" xml:space="preserve"><value>入れる</value></data>
+  <data name="Obs_PasswordClear" xml:space="preserve"><value>消す</value></data>
+  <data name="Obs_PasswordClearName" xml:space="preserve"><value>OBS のパスワードを消す</value></data>
+  <data name="Obs_PasswordSet" xml:space="preserve"><value>入っています(中身は出しません)</value></data>
+  <data name="Obs_PasswordNone" xml:space="preserve"><value>入っていません</value></data>
+  <data name="Obs_GuideHeader" xml:space="preserve"><value>OBS の側でする事</value></data>
+  <data name="Obs_Guide" xml:space="preserve"><value>1. OBS の「ツール」→「WebSocket サーバー設定」などを開く
+2. 「WebSocket サーバーを有効にする」などを入れる
+3. OBS で決めたパスワードを、上の欄に入れる(OBS で認証を切ってあれば要りません)</value></data>
   <data name="Live_SampleSong" xml:space="preserve"><value>曲の題</value></data>
   <data name="Live_SampleOutput" xml:space="preserve"><value>スピーカー</value></data>
   <data name="Look_Header" xml:space="preserve"><value>見た目</value></data>
@@ -475,6 +561,40 @@
   <data name="Icon_web" xml:space="preserve"><value>Web</value></data>
   <data name="Icon_terminal" xml:space="preserve"><value>ターミナル</value></data>
   <data name="Icon_code" xml:space="preserve"><value>コード</value></data>
+  <data name="Kind_weather" xml:space="preserve"><value>天気</value></data>
+  <data name="KindLine_weather" xml:space="preserve"><value>気温と空のようす、数時間先まで</value></data>
+  <data name="KindNote_weather" xml:space="preserve"><value>30 分おきに取ります。大きさで出す量が変わります: 小は今だけ、横長は数時間先も、大は明日からの 3 日も</value></data>
+  <data name="Dash_Off_weather" xml:space="preserve"><value>「天気を表示する」がオフです</value></data>
+  <data name="Dash_Off_weatherPlace" xml:space="preserve"><value>天気の場所がまだ決まっていません</value></data>
+  <data name="Dash_GoWeather" xml:space="preserve"><value>天気の設定へ</value></data>
+  <data name="Weather_Header" xml:space="preserve"><value>天気</value></data>
+  <data name="Weather_Switch" xml:space="preserve"><value>天気を表示する</value></data>
+  <data name="Weather_Note" xml:space="preserve"><value>選んだ場所の天気を 30 分おきに取って、天気のタイルに出します。タイルが無い間は取りに行きません</value></data>
+  <data name="Weather_Confirm" xml:space="preserve"><value>選んだ場所のおおよその緯度と経度を、Open-Meteo(open-meteo.com)へ送ります</value></data>
+  <data name="Weather_ConfirmNote" xml:space="preserve"><value>緯度と経度は小数 2 桁(約 1 km)に丸めます。場所を探す時は、打った地名も送ります。場所の名前や PC の情報は送りません。Open-Meteo は、個人の非商用の利用で無料のサービスです</value></data>
+  <data name="Weather_Ok" xml:space="preserve"><value>表示する</value></data>
+  <data name="Weather_State_off" xml:space="preserve"><value>無効</value></data>
+  <data name="Weather_State_no_place" xml:space="preserve"><value>場所がまだ決まっていません。下で探して選んでください</value></data>
+  <data name="Weather_State_no_tile" xml:space="preserve"><value>天気のタイルを足すと、取りに行きます</value></data>
+  <data name="Weather_State_waiting" xml:space="preserve"><value>取りに行っています</value></data>
+  <data name="Weather_State_failed" xml:space="preserve"><value>天気を取れていません。間を空けてやり直します</value></data>
+  <data name="Weather_State_ok" xml:space="preserve"><value>{0} に取った天気を出しています</value></data>
+  <data name="Weather_Name" xml:space="preserve"><value>今の場所の名前(端末に出ます。空でもよい)</value></data>
+  <data name="Weather_PlaceNote" xml:space="preserve"><value>送る場所: {0}</value></data>
+  <data name="Weather_Search" xml:space="preserve"><value>場所を探す</value></data>
+  <data name="Weather_SearchGo" xml:space="preserve"><value>探す</value></data>
+  <data name="Weather_SearchNote" xml:space="preserve"><value>市区町村や駅の名前など。「探す」を押した時だけ送ります</value></data>
+  <data name="Weather_Searching" xml:space="preserve"><value>探しています</value></data>
+  <data name="Weather_Short" xml:space="preserve"><value>2 文字以上で探してください</value></data>
+  <data name="Weather_SearchFailed" xml:space="preserve"><value>探せませんでした。少し待ってから、もう一度押してください</value></data>
+  <data name="Weather_NotFound" xml:space="preserve"><value>見つかりませんでした。短い名前か、ローマ字で試してください</value></data>
+  <data name="Weather_Pick" xml:space="preserve"><value>使う場所を押してください</value></data>
+  <data name="Weather_Found" xml:space="preserve"><value>見つかった場所</value></data>
+  <data name="Weather_GeoNames" xml:space="preserve"><value>場所の名前: GeoNames(CC BY 4.0)</value></data>
+  <data name="Weather_Credit" xml:space="preserve"><value>Weather data by Open-Meteo.com</value></data>
+  <data name="Weather_License" xml:space="preserve"><value>(CC BY 4.0)</value></data>
+  <data name="Weather_Pop" xml:space="preserve"><value>降水 {0}%</value></data>
+  <data name="Weather_SayRange" xml:space="preserve"><value>最高 {0}° 最低 {1}°</value></data>
   <data name="Icon_keyboard" xml:space="preserve"><value>キーボード</value></data>
   <data name="Icon_camera" xml:space="preserve"><value>カメラ</value></data>
   <data name="Icon_star" xml:space="preserve"><value>星</value></data>
@@ -685,7 +805,7 @@
   <data name="Quake_State_lost" xml:space="preserve"><value>受信できていません</value></data>
   <data name="Notify_MonitorBad" xml:space="preserve"><value>{0} が異常になりました({1})</value></data>
   <data name="Notify_MonitorOk" xml:space="preserve"><value>{0} が正常に戻りました</value></data>
-  <data name="Dash_Sub" xml:space="preserve"><value>端末のダッシュボードに出すページとタイル、温度の取得、地震の表示</value></data>
+  <data name="Dash_Sub" xml:space="preserve"><value>端末のダッシュボードに出すページとタイル、温度の取得、地震と天気の表示</value></data>
   <data name="Dash_NoPagesHint" xml:space="preserve"><value>ページを作ってタイルを足すと、端末のダッシュボードに出ます</value></data>
   <data name="Dash_MoveUp" xml:space="preserve"><value>上へ</value></data>
   <data name="Dash_MoveDown" xml:space="preserve"><value>下へ</value></data>
@@ -1012,7 +1132,7 @@
   <data name="Err_hold_steps" xml:space="preserve"><value>押している間だけ押すときは、キーを 1 つだけ登録してください</value></data>
   <data name="Err_hold_nested" xml:space="preserve"><value>押している間だけ効く動作は、ほかの動作の中に入れられません。1 つのボタンにしてください</value></data>
   <data name="Err_long_hold" xml:space="preserve"><value>押している間だけ効く動作です。長く押した時の動作とは一緒に使えません</value></data>
-  <data name="Err_long_dial" xml:space="preserve"><value>音量のつまみは、上下になぞって使います。長く押した時の動作とは一緒に使えません</value></data>
+  <data name="Err_long_dial" xml:space="preserve"><value>つまみは、上下になぞって使います。長く押した時の動作とは一緒に使えません</value></data>
   <data name="Err_long_timer" xml:space="preserve"><value>タイマーとカウンターは、長く押すと初めに戻ります。長く押した時の動作とは一緒に使えません</value></data>
   <data name="Err_long_toggle" xml:space="preserve"><value>トグルは、長く押した時の動作にできません</value></data>
   <data name="Panel_FromTemplate" xml:space="preserve"><value>ひな形から足す</value></data>

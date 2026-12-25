@@ -100,9 +100,9 @@ public interface IWindowFocus
 /// <summary>
 /// DeskHub.Attach で渡す Phase 3〜5 の部品。どれも null 可。Mic はボタンに出す値(mute:mic)だけに使う(PanelRunner.Extras.Mic と同じ物を渡す)。
 /// Hold は押している間だけの動作(無ければ ButtonHold は disabled)。Pictures は自分の画像(印 → PNG。PictureStore.Read)。
-/// Sounds と Timers(2026-12-24)は PanelRunner.Extras と同じ物を渡す(DeskHub は、止める場面・ボタンに出す値・時間になった知らせに使う)。
+/// Sounds と Timers(2026-12-24)は PanelRunner.Extras と同じ物を渡す(DeskHub は、止める場面・ボタンに出す値・時間になった知らせに使う)。Obs(2026-12-25)も同じ物(ボタンに出す状態と時間)。
 /// </summary>
 public sealed record DeskServices(MixerService? Mixer = null, PadTranslator? Pad = null, ScanService? Scan = null, PhotoReceiver? Photo = null, DashboardService? Dashboard = null,
     IMicrophone? Mic = null, HoldKeys? Hold = null,
     INowPlaying? NowPlaying = null, IIconSource? Icons = null, IClipboard? Clipboard = null, Func<IReadOnlyList<string>>? RunningExes = null,
-    Func<string, byte[]?>? Pictures = null, SoundBoard? Sounds = null, ButtonTimers? Timers = null);
+    Func<string, byte[]?>? Pictures = null, SoundBoard? Sounds = null, ButtonTimers? Timers = null, IObsControl? Obs = null);

@@ -183,7 +183,7 @@ internal static partial class Program
     {
         File.WriteAllText(paths.Settings, SettingsStore.Serialize(settings with { Port = FreePort(), MixerPollMs = 200 }));
         var host = new AppHost(new FakeRunKey(), new FakeAdb(), new FakeHotKeys().Register, null, f.Opener, f.Keys, f.Scripts, f.Foreground, f.Running,
-            audio, f.Clipboard, f.Metrics, f.Probes, f.Sensors, f.SensorTask, f.Quake, f.Resume.Watch, f.Power, f.Mic, f.Windows, f.NowPlaying, f.Icons, f.Focus, f.Sounds);
+            audio, f.Clipboard, f.Metrics, f.Probes, f.Sensors, f.SensorTask, f.Quake, f.Resume.Watch, f.Power, f.Mic, f.Windows, f.NowPlaying, f.Icons, f.Focus, f.Sounds, f.Obs, f.Weather);
         var main = new MainWindow(host);
         try
         {

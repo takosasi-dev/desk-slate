@@ -5,6 +5,7 @@ package io.github.takosasidev.deskslate
 import android.app.Application
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -13,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Rule
@@ -79,6 +81,7 @@ class ShotsTest {
             "panel-desk" to tabs(panel.copy(pageId = "p4")),
             "panel-desk-drag" to tabs(panel.copy(pageId = "p4", dials = mapOf("vol" to 100, "volAll" to 0))),
             "panel-small" to tabs(panel.copy(pageId = "p5")),
+            "panel-turn" to tabs(panel.copy(pageId = "p6")),
             "panel-folder" to tabs(panel.copy(pageId = "p4").onPage("f1")),
             "panel-timer" to tabs(panel.copy(pageId = "p4", ringing = listOf(Ring("tea", Long.MAX_VALUE), Ring("bath", Long.MAX_VALUE)), live = panel.live + ("tea" to "0:00"), levels = panel.levels - "tea")),
             "panel-panic" to tabs(panel.copy(panic = true)),
@@ -87,6 +90,8 @@ class ShotsTest {
             "panel-empty" to tabs(panel.copy(layout = PanelLayout(emptyList()))),
             "mixer" to tabs(Samples.on(Tab.MIXER)),
             "dash" to tabs(Samples.on(Tab.DASHBOARD)),
+            "dash-weather" to tabs(Samples.on(Tab.DASHBOARD).copy(dashPageId = "d3")),
+            "dash-weather-sheet" to { androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.padding(24.dp)) { TileSheet(Samples.on(Tab.DASHBOARD), Samples.DASH.pages[2].tiles[0]) } },
             "scan" to tabs(Samples.on(Tab.SCAN)),
             "pad" to tabs(Samples.on(Tab.PAD)),
             "settings" to { SettingsScreen(panel, it) },

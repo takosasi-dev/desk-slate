@@ -319,6 +319,8 @@ public sealed class DeskHubTests : IDisposable
             return Task.FromResult(new ButtonResultMsg(press.PressId, true));
         }
 
+        public string? Turn(string buttonId, int steps) => Reasons.UnknownButton;
+
         public void Apply(MixerSetMsg set) => AudioCalls++;
 
         public void Send(IReadOnlyList<InputEvent> inputs) => Injected.AddRange(inputs);

@@ -74,7 +74,7 @@ public sealed class PanelRunner : IActionRunner
 
         var (id, b) = (press.PressId, found.Button);
         // スリープから戻った直後は、眠っている間に届いた押下(押し直し)を捨てる。また眠らないように(依頼者の判断 2026-11-26)。非常停止だけは待たせない
-        if (action is not AppAction { Command: "panic" } && _clock.UtcNow.UtcTicks < Interlocked.Read(ref _quietUntilTicks))
+        if (action is not AppAction { Command: "panic" } && JustWoke)
         {
             return Task.FromResult(Done(KindName(action.Op), new ButtonResultMsg(id, false, Reasons.Busy)));
         }
@@ -94,10 +94,83 @@ public sealed class PanelRunner : IActionRunner
             TextAction x => Exclusive(id, "text", () => TextAsync(id, x, ct)),
             KeysAction { Hold: true } k => Exclusive(id, "keys", () => TapAsync(id, k, ct)),
             KeysAction k => Exclusive(id, "keys", () => KeysAsync(id, k, ct)),
+            KeyDialAction d => Exclusive(id, "keys", () => DialPressAsync(id, d, ct)),
             AudioAction { WhileHeld: true } a => MicTapAsync(id, a, ct),
             TimerAction t => TimerAsync(id, b.Id, t, longPress),
             var a => RunOneAsync(id, b, a, ct),
         };
+    }
+
+    private bool JustWoke => _clock.UtcNow.UtcTicks < Interlocked.Read(ref _quietUntilTicks);
+
+    // キーのつまみを軽く押した: 決めた 1 打鍵。決めていなければ何も送らない(古い端末では、押すだけのボタンになる)
+    private Task<ButtonResultMsg> DialPressAsync(long id, KeyDialAction d, CancellationToken ct) =>
+        PanelRules.CheckKeyDial(d) is not null ? Task.FromResult(Done("keys", new(id, false, Reasons.UnknownKey)))
+        : d.Press is { } step ? KeysAsync(id, new KeysAction { Steps = [step] }, ct)
+        : Task.FromResult(Done("keys", new(id, true)));
+
+    /// <summary>1 つの DialTurn で送る打鍵の上限と、1 秒に送る打鍵の上限(超えた分は捨てる。ためない)。</summary>
+    public const int MaxTurn = 6, TurnsPerSec = 30;
+
+    private double _turnsLeft = MaxTurn;
+    private long _turnedAtUs;
+
+    /// <summary>
+    /// キーのつまみ: 段の数だけ、その場で 1 打鍵ずつ送る(1 打鍵ごとに門番を見直す)。待ち・予約・くり返しは持たない(INV-17 を、指が動いて届いた分だけ緩めた形)。
+    /// うまくいった時はログに書かない(1 秒に 20 回ほど来る)。
+    /// </summary>
+    public string? Turn(string buttonId, int steps)
+    {
+        if (_settings().Panel.Find(buttonId)?.Button.Action is not KeyDialAction d)
+        {
+            return Reasons.UnknownButton;
+        }
+
+        if (PanelRules.CheckKeyDial(d) is not null)
+        {
+            return Refused(Reasons.UnknownKey);
+        }
+
+        if (JustWoke || !Slot.TryEnter())
+        {
+            return Refused(Reasons.Busy);
+        }
+
+        try
+        {
+            var key = KeyPlanner.Plan(new KeysAction { Steps = [steps > 0 ? d.Up : d.Down] })[0];
+            for (var left = TakeTurns(Math.Abs(Math.Clamp(steps, -MaxTurn, MaxTurn))); left > 0; left--)
+            {
+                var verdict = Decide(Operation.ButtonKeys, _settings());
+                if (verdict != GateVerdict.Allow)
+                {
+                    return Refused(InputGate.ToReason(verdict)!);
+                }
+
+                _keys.Send(key);
+            }
+
+            return null;
+        }
+        finally
+        {
+            Slot.Exit();
+        }
+
+        string Refused(string reason) => Done("keys", new(0, false, reason)).Reason!;
+    }
+
+    private int TakeTurns(int want)
+    {
+        lock (_lock)
+        {
+            var now = _clock.NowUs;
+            _turnsLeft = Math.Min(MaxTurn, _turnsLeft + (now - _turnedAtUs) * TurnsPerSec / 1e6);
+            _turnedAtUs = now;
+            var take = Math.Min(want, (int)_turnsLeft);
+            _turnsLeft -= take;
+            return take;
+        }
     }
 
     /// <summary>押している間だけ押すキーを、押して離す 1 回の打鍵にするまでの間(古い端末の ButtonPress と PC の画面の「試す」)。</summary>
@@ -175,6 +248,7 @@ public sealed class PanelRunner : IActionRunner
         PowerAction p => Task.FromResult(Done("power", Power(id, p))),
         SoundAction s => SoundAsync(id, b.Id, s, ct),
         CloseAction c => CloseAsync(id, c),
+        ObsAction o => ObsAsync(id, o),
         _ => Task.FromResult(Done("unknown", new ButtonResultMsg(id, false, Reasons.NotFound))), // 読めない動作(UnknownAction)
     };
 
@@ -258,6 +332,15 @@ public sealed class PanelRunner : IActionRunner
                 true => null,
             };
         return Done("close", new(id, reason is null, reason));
+    }
+
+    // 1 回だけ頼む。つながっていなければすぐ断る(後でつながっても、やり直さない)。同じ操作の返事を待つ間の 2 回目は ObsClient が busy
+    private async Task<ButtonResultMsg> ObsAsync(long id, ObsAction o)
+    {
+        var reason = PanelRules.CheckObs(o) is not null ? Reasons.NotFound
+            : Extras.Obs is { } obs ? await obs.PressAsync(o).ConfigureAwait(false)
+            : Reasons.ObsOffline;
+        return Done("obs", new(id, reason is null, reason));
     }
 
     // ファイルを開いて鳴り始めるまで待つ。呼んだ側(PC の画面の「試す」・マルチの続き)のスレッドを止めない
@@ -744,6 +827,7 @@ public sealed class PanelRunner : IActionRunner
         Operation.ButtonSound => "sound",
         Operation.ButtonTimer => "timer",
         Operation.ButtonClose => "close",
+        Operation.ButtonObs => "obs",
         _ => "unknown",
     };
 

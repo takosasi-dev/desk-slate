@@ -73,7 +73,7 @@ internal static partial class Program
         }));
         var f = new Fakes();
         var host = new AppHost(new FakeRunKey(), new FakeAdb { Working = true }, new FakeHotKeys().Register, null, f.Opener, f.Keys, f.Scripts, f.Foreground, f.Running,
-            new LiveAudio(), f.Clipboard, new LiveMetrics(), f.Probes, f.Sensors, f.SensorTask, f.Quake, f.Resume.Watch, f.Power, f.Mic, f.Windows, new LiveNowPlaying(), f.Icons, f.Focus, f.Sounds);
+            new LiveAudio(), f.Clipboard, new LiveMetrics(), f.Probes, f.Sensors, f.SensorTask, f.Quake, f.Resume.Watch, f.Power, f.Mic, f.Windows, new LiveNowPlaying(), f.Icons, f.Focus, f.Sounds, f.Obs, f.Weather);
         var main = new MainWindow(host);
         var (rows, me, until) = (new List<(double Managed, double Private, int Gdi, int User, int Handles)>(), Process.GetCurrentProcess(), Environment.TickCount64 + (seconds * 1000L));
         try

@@ -15,8 +15,8 @@ internal object Samples {
 
     private fun key(
         id: String, row: Int, col: Int, label: String, color: String, icon: String?, hold: Boolean = false, long: Boolean = false,
-        onLabel: String? = null, onColor: String? = null, onIcon: String? = null, dial: Boolean = false,
-    ) = PanelButton(id, row, col, label, color, icon, hold, onLabel, onColor, onIcon, long = long, dial = dial)
+        onLabel: String? = null, onColor: String? = null, onIcon: String? = null, dial: Boolean = false, turn: Boolean = false,
+    ) = PanelButton(id, row, col, label, color, icon, hold, onLabel, onColor, onIcon, long = long, dial = dial, turn = turn)
 
     val WORK = PanelPage(
         "p1", "作業", 3, 5,
@@ -70,10 +70,21 @@ internal object Samples {
         (0 until 48).map { i ->
             when (i % 6) {
                 0 -> key("d$i", i / 8, i % 8, "音量 ${i + 1}", "teal", "sound", dial = true)
+                2 -> key("j$i", i / 8, i % 8, "つまみ ${i + 1}", "orange", "search", turn = true)
                 1 -> key("t$i", i / 8, i % 8, "タイマー", "green", "timer", long = true)
                 else -> key("k$i", i / 8, i % 8, "キー ${i + 1}", "gray", if (i % 2 == 0) "star" else null)
             }
         },
+    )
+
+    /** キーのつまみ。 */
+    private val EDIT = PanelPage(
+        "p6", "編集", 3, 5,
+        listOf(
+            key("zoom", 0, 0, "拡大・縮小", "orange", "search", turn = true), key("jog", 0, 1, "タイムライン", "purple", "next", turn = true),
+            key("back", 0, 2, "戻す・やり直す", "yellow", "undo", turn = true), key("noicon", 1, 0, "送り", "teal", null, turn = true),
+            key("nolabel", 1, 1, "", "blue", "pages", turn = true), key("vol2", 1, 2, "全体", "gray", "sound", dial = true),
+        ),
     )
 
     /** フォルダ(列に出ない)。 */
@@ -83,7 +94,7 @@ internal object Samples {
         folder = true,
     )
 
-    val PANEL = PanelLayout(listOf(WORK, CHAT, GAME, DESK, SMALL, SOUNDS))
+    val PANEL = PanelLayout(listOf(WORK, CHAT, GAME, DESK, SMALL, EDIT, SOUNDS))
 
     val MIXER = MixerState(
         MixerChannel(62, false),
@@ -106,7 +117,22 @@ internal object Samples {
         DashTileDef("t-q", DashKind.QUAKE_LIST, "地震", null),
     )
 
-    val DASH = DashLayout(listOf(DashPageDef("d1", "PC", TILES), DashPageDef("d2", "見張り", TILES.takeLast(3))))
+    /** 天気の 3 つの大きさと、取れていない物。 */
+    private val SKY = listOf(
+        DashTileDef("w-large", DashKind.WEATHER, "天気", "°C", "large"), DashTileDef("w-wide", DashKind.WEATHER, "旅先", "°C", "wide"),
+        DashTileDef("w-small", DashKind.WEATHER, "", "°C", "small"), DashTileDef("w-none", DashKind.WEATHER, "天気", "°C", "small"),
+    )
+
+    private fun weather(now: String, day: Boolean, value: Double) = DashTileValue(
+        "ok", value, null, null,
+        DashWeather(
+            now, day, 11, -4, 40, "見本の町",
+            listOf(WeatherHour("15:00", "rain", 8, 60), WeatherHour("18:00", "clear", 6, 30), WeatherHour("21:00", "partly", 4, null), WeatherHour("00:00", "snow", -2, 80)),
+            listOf(WeatherDay("2026-12-26", "clear", 12, 1, 0), WeatherDay("2026-12-27", "thunder", 10, 3, 90), WeatherDay("2026-12-28", "fog", 9, -3, 10)),
+        ),
+    )
+
+    val DASH = DashLayout(listOf(DashPageDef("d1", "PC", TILES), DashPageDef("d2", "見張り", TILES.takeLast(3)), DashPageDef("d3", "空", SKY)))
 
     private fun wave(base: Double, amp: Double, slow: Double) =
         Trend.EMPTY.add(FloatArray(Trends.KEEP) { (base + amp * sin(it / slow) + amp * 0.4 * sin(it / (slow / 5))).toFloat() })
@@ -118,6 +144,8 @@ internal object Samples {
             "t-gpu" to DashTileValue("warn", 91.0, null, null), "t-mem" to DashTileValue("ok", 58.0, "18.6 / 32.0 GB", null),
             "t-ct" to DashTileValue("ok", 61.0, null, null), "t-net" to DashTileValue("ok", null, "↑ 1.2 MB/s ↓ 3.4 MB/s", null),
             "t-mon" to DashTileValue("bad", null, "応答なし", "2026-12-24T16:20:00+09:00"), "t-disk" to DashTileValue("ok", 42.0, "390 GB", null),
+            "w-large" to weather("showers", true, 7.6), "w-wide" to weather("partly", false, -12.4), "w-small" to weather("clear", true, 18.0),
+            "w-none" to DashTileValue("unavailable", null, "まだ取れていません", null),
             "t-q" to DashTileValue("ok", null, "12/24 16:02 見本沖 M4.0 最大震度 3\n12/24 11:40 見本地方 M5.2 最大震度 4\n12/23 22:15 見本湾 M3.1 最大震度 1", null),
         ),
     )
