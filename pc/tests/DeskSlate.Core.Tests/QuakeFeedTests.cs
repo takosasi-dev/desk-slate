@@ -73,6 +73,26 @@ public sealed class QuakeFeedTests
         await run.WaitAsync(TimeSpan.FromSeconds(5));
     }
 
+    /// <summary>仕様書 §8.5 に貼った 1 件。帯を出す長さは、設定の値に従う。</summary>
+    [Fact]
+    public async Task 仕様書の実物の報が一覧に出て_帯は設定の秒数で消える()
+    {
+        using var rig = new DashRig(DashRig.With(DashRig.T("list", "quakeList"), DashRig.T("banner", "quakeBanner")) with { QuakeEnabled = true, QuakeBannerSec = 60 });
+        rig.Quake.Script.Enqueue([P2pFixtures.Read("ws_551_spec.json"), Eew1]);
+        using var cts = new CancellationTokenSource();
+        var run = rig.Service.RunAsync(cts.Token);
+        await Until(() => rig.Service.Quake.Banner is not null);
+
+        Assert.Equal(new DashTileData("ok", Text: "05/12 05:50 石川県能登地方 M2.4 最大震度 1"), rig.Tile("list"));
+        rig.Clock.Advance(TimeSpan.FromSeconds(59));
+        Assert.Equal("bad", rig.Tile("banner").State);
+        rig.Clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal(new DashTileData("ok"), rig.Tile("banner"));
+
+        await cts.CancelAsync();
+        await run.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
     [Fact]
     public void 同じ_ID_を2回受けても1件のまま_REST_の_id_も見る()
     {
@@ -84,6 +104,8 @@ public sealed class QuakeFeedTests
         rest["id"] = "rest-1";
         rest["issue"]!["time"] = "2023/09/09 09:05:00";
         feed.Accept(rest.ToJsonString());
+        feed.Accept(rest.ToJsonString());
+        rest["issue"]!["time"] = "2023/09/09 09:06:00"; // 中身の組では別の報に見えても、ID が同じなら重なり
         feed.Accept(rest.ToJsonString());
         Assert.Equal(["6ae44f26e72797fa8afc4e7d", "rest-1"], feed.Status.Recent.Select(q => q.Id).Order(StringComparer.Ordinal));
     }

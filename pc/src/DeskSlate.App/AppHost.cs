@@ -43,6 +43,8 @@ public sealed class AppHost : IAsyncDisposable
     private readonly ExtTileWatcher _extWatcher;
     private readonly Task _extLoop;
     private readonly Task _mixerWatch;
+    private readonly Task _timerLoop;
+    private readonly SoundBoard? _sounds; // 鳴っている音(終わる時に止める)
     private readonly Task _retryLoop;
     private bool _devicesUnsaved; // _saveLock の中で書く
     private IDisposable? _hotKey;
@@ -72,13 +74,14 @@ public sealed class AppHost : IAsyncDisposable
     /// <param name="nowPlaying">再生中の曲(既定は Platform の WindowsNowPlaying。依頼者の曲の題を読む)。</param>
     /// <param name="icons">exe のアイコンの PNG(既定は Platform の ExeIconSource)。</param>
     /// <param name="focus">開く・app の FocusIfRunning で窓を前へ出す口(既定は Platform の WindowFocus。本当に前面を変える)。</param>
+    /// <param name="sounds">音のファイルを鳴らす口(既定は Platform の SoundPlayer。本当に鳴る)。</param>
     public AppHost(IRunKey? runKey = null, IAdbRunner? adbRunner = null, Func<string, Action, IDisposable?>? registerHotKey = null, IClock? clock = null,
         IShellOpener? opener = null, IKeySender? keys = null, IScriptHost? scripts = null, IForegroundWatcher? foreground = null,
         Func<IReadOnlyList<string>>? runningApps = null, IAudioDevice? audio = null, IClipboard? clipboard = null,
         IMetricsSource? metrics = null, IProbeNet? probes = null, ISensorClient? sensors = null, ISensorTask? sensorTask = null, IQuakeSocket? quake = null,
         Func<Action, IDisposable>? watchResume = null, IPowerControl? power = null, IMicrophone? mic = null,
         Func<IReadOnlyList<WindowApp>>? windowApps = null,
-        INowPlaying? nowPlaying = null, IIconSource? icons = null, IWindowFocus? focus = null)
+        INowPlaying? nowPlaying = null, IIconSource? icons = null, IWindowFocus? focus = null, ISoundPlayer? sounds = null)
     {
         _clock = clock ?? SystemClock.Instance;
         _runKey = runKey ?? new RegistryRunKey();
@@ -100,6 +103,7 @@ public sealed class AppHost : IAsyncDisposable
         nowPlaying ??= new WindowsNowPlaying();
         icons ??= new ExeIconSource();
         focus ??= new WindowFocus();
+        sounds ??= new SoundPlayer(line => Log!.Write(line)); // Log を作るのはこの後(呼ばれるのは鳴らす時)
         Icons = icons;
         Pictures = new PictureStore(_paths.Icons);
         SensorTask = sensorTask;
@@ -108,6 +112,7 @@ public sealed class AppHost : IAsyncDisposable
         _foreground = foreground ?? new ForegroundWatcher();
         RunningExeNames = runningApps ?? RunningApps.ExeNames;
         WindowApps = windowApps ?? RunningApps.WindowApps;
+        AudioOutputs = audio.Outputs;
         Log = new FileLog(_paths.LogDir, _clock);
         var store = new SettingsStore(_paths.Settings, _clock);
         var (settings, brokenSettings) = store.Load();
@@ -176,13 +181,18 @@ public sealed class AppHost : IAsyncDisposable
         Dashboard.Changed += OnDashboardChanged;
         _dashLoop = Dashboard.RunAsync(_stop.Token);
 
-        var hold = new HoldKeys(_hub.Keys, () => _hub.Settings, () => _foreground.Current, _clock, Log.Write, Runner.Slot); // 押している間だけのキー(打ち込みの枠は Runner と同じ物)
+        var hold = new HoldKeys(_hub.Keys, () => _hub.Settings, () => _foreground.Current, _clock, Log.Write, Runner.Slot, mic); // 押している間だけのキーとマイク(打ち込みの枠は Runner と同じ物)
+        _sounds = sounds is null ? null : new SoundBoard(sounds, audio);
+        var timers = new ButtonTimers(_clock);
+        timers.Finished += OnTimerFinished;
+        _timerLoop = Task.Run(() => Loops.KeepAsync("タイマー", timers.RunAsync, Log.Write, _stop.Token));
         // マイクは mute:mic の値にも使う(Extras と同じ物)。再生中の曲・exe のアイコン・クリップボードを読む口・動いている exe は目玉の 4 機能(2026-11-29)
         _hub.Attach(new DeskServices(Mixer, pad, scan, _photo, Dashboard, Mic: mic, Hold: hold,
-            NowPlaying: nowPlaying, Icons: icons, Clipboard: clipboard, RunningExes: RunningExeNames, Pictures: Pictures.Read));
+            NowPlaying: nowPlaying, Icons: icons, Clipboard: clipboard, RunningExes: RunningExeNames, Pictures: Pictures.Read, Sounds: _sounds, Timers: timers));
 
         // 新しい種類の動作の口(ミキサーとマイクは上と同じ物)。非常停止は入れるだけ(解く口は渡さない。D-11)。窓を前へ出す口と、トグルの次の側を決める状態
-        Runner.Extras = new PanelExtras(power, mic, Mixer, _hub.ShowPageAsync, _hub.ShowTabAsync, () => _hub.SetPanicAsync(true), focus, _hub.LiveStateOf);
+        Runner.Extras = new PanelExtras(power, mic, Mixer, _hub.ShowPageAsync, _hub.ShowTabAsync, () => _hub.SetPanicAsync(true), focus, _hub.LiveStateOf,
+            _sounds, timers, _hub.CountAsync);
         _resumeWatch = (watchResume ?? WatchPowerResume)(OnResume);
 
         var (identity, created, brokenIdentity) = Identity.LoadOrCreate(_paths.Identity, _clock);
@@ -269,6 +279,9 @@ public sealed class AppHost : IAsyncDisposable
 
     /// <summary>窓を持つアプリ(exe 名と窓の題。手前の窓から)。</summary>
     public Func<IReadOnlyList<WindowApp>> WindowApps { get; }
+
+    /// <summary>今つながっている再生デバイス(パネルの編集で、音を出す先と切り替える先に選ぶ)。</summary>
+    public Func<IReadOnlyList<AudioOutput>> AudioOutputs { get; }
 
     /// <summary>exe のアイコンの PNG(DeskHub に渡した物と同じ口)。PC の編集の画面の盤で、記号 exe のボタンの絵に読む。</summary>
     public IIconSource Icons { get; }
@@ -469,6 +482,15 @@ public sealed class AppHost : IAsyncDisposable
         return true;
     }
 
+    /// <summary>タイマーの時間になった(タイマーの見回りから来る)。端末へ知らせて音を鳴らすのは DeskHub、ここは PC の通知だけ。</summary>
+    private void OnTimerFinished(string id)
+    {
+        if (_hub.Settings.Panel.Find(id) is { Button: var b })
+        {
+            Notice?.Invoke(Strings.Format("Notify_Timer", string.IsNullOrWhiteSpace(b.Label) ? Strings.Get("Kind_timer") : b.Label)); // 60 秒に 1 回の間引き(Notify)は通さない(60 秒より短いタイマーを続けて使う)
+        }
+    }
+
     /// <summary>PhotoReceiver が保存した(受け取りのスレッドから来る)。</summary>
     internal void OnPhotoSaved(string fileName) => Notify("photo", Strings.Format("Notify_PhotoSaved", fileName));
 
@@ -641,7 +663,7 @@ public sealed class AppHost : IAsyncDisposable
         Changed?.Invoke();
     }
 
-    public IDisposable OpenPairing(Func<PairingPrompt, CancellationToken, Task<bool>> decide) => _server.OpenPairing(decide);
+    public IDisposable OpenPairing(Func<PairingPrompt, CancellationToken, Task<bool>> decide, Action<string> rejected) => _server.OpenPairing(decide, rejected: rejected);
 
     public Task DisconnectAsync()
     {
@@ -805,6 +827,7 @@ public sealed class AppHost : IAsyncDisposable
         // 画面設計書 §3.1・仕様書 §10: 実行中のスクリプトを終わらせ、押したままのキーとボタンを離してから閉じる
         _foreground.Changed -= OnForegroundChanged;
         Runner.KillRunning();
+        _sounds?.StopAll();
         _hub.Keys.ReleaseAll();
         if (_ownsForeground && _foreground is IDisposable watcher)
         {
@@ -819,6 +842,7 @@ public sealed class AppHost : IAsyncDisposable
         _photo?.Dispose(); // 途中の写真の .part を消す
         await _dashLoop.ConfigureAwait(false); // _stop で止まる(地震の接続も閉じる)
         await _mixerWatch.ConfigureAwait(false);
+        await _timerLoop.ConfigureAwait(false);
         await _extLoop.ConfigureAwait(false);
         _extWatcher.Dispose();
         Dashboard.Dispose();

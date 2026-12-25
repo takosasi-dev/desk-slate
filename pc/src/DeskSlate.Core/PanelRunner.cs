@@ -72,15 +72,14 @@ public sealed class PanelRunner : IActionRunner
             return Task.FromResult(new ButtonResultMsg(press.PressId, false, Reasons.UnknownButton));
         }
 
-        var id = press.PressId;
-        var label = found.Button.Label;
+        var (id, b) = (press.PressId, found.Button);
         // スリープから戻った直後は、眠っている間に届いた押下(押し直し)を捨てる。また眠らないように(依頼者の判断 2026-11-26)。非常停止だけは待たせない
         if (action is not AppAction { Command: "panic" } && _clock.UtcNow.UtcTicks < Interlocked.Read(ref _quietUntilTicks))
         {
             return Task.FromResult(Done(KindName(action.Op), new ButtonResultMsg(id, false, Reasons.Busy)));
         }
 
-        if (found.Button.NeedsLongPress && !longPress)
+        if (b.NeedsLongPress && !longPress)
         {
             return Task.FromResult(Done(KindName(action.Op), new ButtonResultMsg(id, false, Reasons.LongPress)));
         }
@@ -88,13 +87,16 @@ public sealed class PanelRunner : IActionRunner
         return action switch
         {
             // 手で直した設定の歯止め: トグルの側(On)と押したままは、普段の動作の物しか覚えない
-            ToggleAction or KeysAction { Hold: true } when longPress && !found.Button.NeedsLongPress => Task.FromResult(Done(KindName(action.Op), new ButtonResultMsg(id, false, Reasons.NotFound))),
-            ToggleAction t => ToggleAsync(id, label, t, IsOn(found.Button, Extras.LiveState), ct),
-            MultiAction m => Exclusive(id, "multi", () => MultiAsync(id, label, m, ct)),
+            ToggleAction or { WhileHeld: true } when longPress && !b.NeedsLongPress => Task.FromResult(Done(KindName(action.Op), new ButtonResultMsg(id, false, Reasons.NotFound))),
+            ToggleAction t => ToggleAsync(id, b, t, IsOn(b, Extras.LiveState), ct),
+            MultiAction { Random: true } m => AnyAsync(id, b, m, ct),
+            MultiAction m => Exclusive(id, "multi", () => MultiAsync(id, b, m, ct)),
             TextAction x => Exclusive(id, "text", () => TextAsync(id, x, ct)),
             KeysAction { Hold: true } k => Exclusive(id, "keys", () => TapAsync(id, k, ct)),
             KeysAction k => Exclusive(id, "keys", () => KeysAsync(id, k, ct)),
-            var a => RunOneAsync(id, label, a, ct),
+            AudioAction { WhileHeld: true } a => MicTapAsync(id, a, ct),
+            TimerAction t => TimerAsync(id, b.Id, t, longPress),
+            var a => RunOneAsync(id, b, a, ct),
         };
     }
 
@@ -129,18 +131,50 @@ public sealed class PanelRunner : IActionRunner
         return Done("keys", new(id, true));
     }
 
-    // 1 つの動作(ボタン・トグルの側・マルチのステップで共用)。トグルとマルチは来ない(PanelRules が入れ子を断る)
-    private Task<ButtonResultMsg> RunOneAsync(long id, string label, ButtonAction action, CancellationToken ct) => action switch
+    /// <summary>押している間だけマイクを切るボタンへの ButtonPress: 切って TapHold の後に、押す前の状態へ戻す(初めから切ってある物には触らない)。</summary>
+    private async Task<ButtonResultMsg> MicTapAsync(long id, AudioAction a, CancellationToken ct)
+    {
+        if (Extras.Mic is not { } mic)
+        {
+            return Done("audio", new(id, false, Reasons.LaunchFailed));
+        }
+
+        if (PanelRules.CheckAudio(a) is not null || mic.Muted is null)
+        {
+            return Done("audio", new(id, false, Reasons.NotFound));
+        }
+
+        if (mic.Cut() is not { } back)
+        {
+            return Done("audio", new(id, false, Reasons.LaunchFailed));
+        }
+
+        try
+        {
+            await _delay(TapHold, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            back();
+        }
+
+        return Done("audio", new(id, true));
+    }
+
+    // 1 つの動作(ボタン・トグルの側・マルチのステップで共用)。トグル・マルチ・タイマーは来ない(PanelRules が入れ子を断る)
+    private Task<ButtonResultMsg> RunOneAsync(long id, PanelButtonDef b, ButtonAction action, CancellationToken ct) => action switch
     {
         OpenAction o => OpenAsync(id, o),
         KeysAction k => KeysAsync(id, k, ct),
         MediaAction m => Task.FromResult(Done("media", Media(id, m))),
-        ScriptAction s => ScriptAsync(id, label, s),
+        ScriptAction s => ScriptAsync(id, b.Label, s),
         TextAction x => TextAsync(id, x, ct),
         PageAction p => PageAsync(id, p),
         AudioAction a => Task.FromResult(Done("audio", Audio(id, a))),
         AppAction a => AppAsync(id, a),
         PowerAction p => Task.FromResult(Done("power", Power(id, p))),
+        SoundAction s => SoundAsync(id, b.Id, s, ct),
+        CloseAction c => CloseAsync(id, c),
         _ => Task.FromResult(Done("unknown", new ButtonResultMsg(id, false, Reasons.NotFound))), // 読めない動作(UnknownAction)
     };
 
@@ -213,6 +247,56 @@ public sealed class PanelRunner : IActionRunner
         return _opener.Open(o) ? new(id, true) : new(id, false, Reasons.LaunchFailed);
     }
 
+    private async Task<ButtonResultMsg> CloseAsync(long id, CloseAction c)
+    {
+        var reason = PanelRules.CheckAction(c) is not null ? Reasons.NotFound
+            : Extras.Focus is not { } windows ? Reasons.LaunchFailed
+            : await Task.Run(() => windows.Close(c.Exe)).ConfigureAwait(false) switch
+            {
+                null => Reasons.NotFound,
+                false => Reasons.LaunchFailed,
+                true => null,
+            };
+        return Done("close", new(id, reason is null, reason));
+    }
+
+    // ファイルを開いて鳴り始めるまで待つ。呼んだ側(PC の画面の「試す」・マルチの続き)のスレッドを止めない
+    private async Task<ButtonResultMsg> SoundAsync(long id, string buttonId, SoundAction s, CancellationToken ct)
+    {
+        // 押してから鳴らすまでの間に、端末が切れた(止めるボタンが手元に無い)か、非常停止かパネルのオフが入ったら鳴らさない
+        string? Refused() => ct.IsCancellationRequested ? Reasons.Timeout : InputGate.ToReason(Decide(Operation.ButtonSound, _settings()));
+        var reason = Extras.Sounds is { } sounds ? await Task.Run(() => sounds.Press(buttonId, s, Refused)).ConfigureAwait(false) : Reasons.LaunchFailed;
+        return Done("sound", new(id, reason is null, reason));
+    }
+
+    /// <summary>
+    /// タイマー・ストップウォッチ・カウンター: 押すと始める・止める(カウンターは足す)、長く押すと初めに戻す(reset)。
+    /// 時間になって鳴っている音は、どちらの押し方でも止める。
+    /// </summary>
+    private async Task<ButtonResultMsg> TimerAsync(long id, string buttonId, TimerAction t, bool reset)
+    {
+        if (PanelRules.CheckTimer(t) is not null)
+        {
+            return Done("timer", new(id, false, Reasons.NotFound));
+        }
+
+        if (t.Kind == "counter" && Extras.Count is { } count)
+        {
+            await count(buttonId, reset ? null : t.Step).ConfigureAwait(false);
+        }
+        else if (t.Kind != "counter" && Extras.Timers is { } timers)
+        {
+            timers.Press(buttonId, t, reset);
+            Extras.Sounds?.Stop(buttonId); // タイマーより後(先に止めると、ちょうど開いている途中の終わりの音が後から鳴る。DeskHub.TimerDoneAsync)
+        }
+        else
+        {
+            return Done("timer", new(id, false, Reasons.LaunchFailed));
+        }
+
+        return Done("timer", new(id, true));
+    }
+
     /// <summary>
     /// トグルの今の側(真 = 次は B を実行する)。状態を持つ Live の付いたトグルは実際の状態で決め(状態が真なら On = 真と同じ側)、分からなければ On で決める。
     /// DeskHub の反転の保存と PC の画面の「試す」の後始末も、これで実行した側を知る。
@@ -268,34 +352,52 @@ public sealed class PanelRunner : IActionRunner
     }
 
     /// <summary>トグル: 今の側(on が偽なら A、真なら B。IsOn)をその種類の門番に通してから実行する。On の反転と保存は DeskHub(成功したときだけ)。</summary>
-    private async Task<ButtonResultMsg> ToggleAsync(long id, string label, ToggleAction t, bool on, CancellationToken ct)
+    private async Task<ButtonResultMsg> ToggleAsync(long id, PanelButtonDef b, ToggleAction t, bool on, CancellationToken ct) =>
+        Done("toggle", PanelRules.CheckToggle(t) is not null
+            ? new(id, false, Reasons.NotFound) // 手で直した設定などの歯止め
+            : await RunSideAsync(id, b, on ? t.B : t.A, ct).ConfigureAwait(false));
+
+    /// <summary>
+    /// どれか 1 つを実行する(MultiAction.Random、2026-12-24): 前に選んだ物のほかから 1 つ選び、その種類の門番に通してから実行する。待ちは使わない。
+    /// 前に選んだ音がまだ鳴っていれば、音のボタンと同じに扱う(もう一度押すと止まる音なら、止めるだけ)。
+    /// </summary>
+    private async Task<ButtonResultMsg> AnyAsync(long id, PanelButtonDef b, MultiAction m, CancellationToken ct) =>
+        Done("multi", PanelRules.CheckMulti(m) is not null ? new(id, false, Reasons.NotFound)
+            : Extras.Sounds is { } sounds && await Task.Run(() => sounds.Again(b.Id, m)).ConfigureAwait(false) ? new(id, true)
+            : await RunSideAsync(id, b, m.Steps[Choose(b.Id, m.Steps.Count)].Action, ct).ConfigureAwait(false));
+
+    /// <summary>0 以上 n 未満の数を 1 つ選ぶ。テストは決まった数を返す。</summary>
+    internal Func<int, int> Pick { get; init; } = Random.Shared.Next;
+
+    private readonly Dictionary<string, int> _picked = new(StringComparer.Ordinal); // どれか 1 つを実行するボタンが、前に選んだ番号
+
+    private int Choose(string buttonId, int count)
     {
-        if (PanelRules.CheckToggle(t) is not null)
+        lock (_lock)
         {
-            return Done("toggle", new(id, false, Reasons.NotFound)); // 手で直した設定などの歯止め
+            var last = count > 1 && _picked.TryGetValue(buttonId, out var p) && p < count ? p : count;
+            var i = Pick(last < count ? count - 1 : count);
+            return _picked[buttonId] = i < last ? i : i + 1;
         }
+    }
 
-        var side = on ? t.B : t.A;
+    // トグルの側と、どれか 1 つで選んだ物。キーと文字だけが打ち込みの枠を取る(スクリプトや音の間、ほかの打ち込みを止めない)
+    private Task<ButtonResultMsg> RunSideAsync(long id, PanelButtonDef b, ButtonAction side, CancellationToken ct)
+    {
         var verdict = Decide(side.Op, _settings());
-        if (verdict != GateVerdict.Allow)
+        return verdict != GateVerdict.Allow ? Task.FromResult(new ButtonResultMsg(id, false, InputGate.ToReason(verdict))) : side switch
         {
-            return Done("toggle", new(id, false, InputGate.ToReason(verdict)));
-        }
-
-        var r = side switch
-        {
-            TextAction x => await Exclusive(id, "text", () => TextAsync(id, x, ct)).ConfigureAwait(false),
-            KeysAction k => await Exclusive(id, "keys", () => KeysAsync(id, k, ct)).ConfigureAwait(false),
-            _ => await RunOneAsync(id, label, side, ct).ConfigureAwait(false),
+            TextAction x => Exclusive(id, "text", () => TextAsync(id, x, ct)),
+            KeysAction k => Exclusive(id, "keys", () => KeysAsync(id, k, ct)),
+            _ => RunOneAsync(id, b, side, ct),
         };
-        return Done("toggle", r);
     }
 
     /// <summary>
     /// マルチアクション: ステップを順に 1 回ずつ。各ステップの前にその種類で門番を見直し、断られたら押したままを離してそこで止める。
     /// ステップが失敗しても止める。待ちは最後のステップの後には入れない。くり返しの経路は無い(INV-17 をこの形の分だけ緩めた)。
     /// </summary>
-    private async Task<ButtonResultMsg> MultiAsync(long id, string label, MultiAction m, CancellationToken ct)
+    private async Task<ButtonResultMsg> MultiAsync(long id, PanelButtonDef b, MultiAction m, CancellationToken ct)
     {
         if (PanelRules.CheckMulti(m) is not null)
         {
@@ -313,7 +415,7 @@ public sealed class PanelRunner : IActionRunner
                 return Done("multi", new(id, false, InputGate.ToReason(verdict)));
             }
 
-            var r = await RunOneAsync(id, label, step.Action, ct).ConfigureAwait(false);
+            var r = await RunOneAsync(id, b, step.Action, ct).ConfigureAwait(false);
             if (!r.Ok)
             {
                 return Done("multi", r);
@@ -391,7 +493,7 @@ public sealed class PanelRunner : IActionRunner
         return Done("page", new(id, true));
     }
 
-    /// <summary>音量とマイク: master と exe はミキサーを読み直して今の値から変える(上げ下げは 0〜100 に丸める)。mic は消音の切り替えだけ。無い対象は not_found。</summary>
+    /// <summary>音量とマイク: master と exe はミキサーを読み直して今の値から変える(上げ下げは 0〜100 に丸める。set は決めた値)。mic は消音の切り替えだけ。output は出力先。無い対象は not_found。</summary>
     private ButtonResultMsg Audio(long id, AudioAction a)
     {
         if (PanelRules.CheckAudio(a) is not null)
@@ -411,6 +513,12 @@ public sealed class PanelRunner : IActionRunner
                 : presetMixer.ApplyPreset(preset) is { } reason ? new(id, false, reason) : new(id, true);
         }
 
+        if (a.Command == "output")
+        {
+            var why = Extras.Mixer is { } outputs ? outputs.SwitchOutput(a.Device!, a.Device2) : Reasons.LaunchFailed;
+            return new(id, why is null, why);
+        }
+
         if (a.Target == "mic")
         {
             if (Extras.Mic is not { } mic)
@@ -428,29 +536,15 @@ public sealed class PanelRunner : IActionRunner
         }
 
         mixer.Refresh();
-        int volume;
-        bool isMuted;
-        if (a.Target == MixerService.MasterKey)
-        {
-            if (!mixer.HasDevice)
-            {
-                return new(id, false, Reasons.NotFound);
-            }
-
-            (volume, isMuted) = (mixer.Current.Master.Volume, mixer.Current.Master.Muted);
-        }
-        else if (mixer.AllRows.FirstOrDefault(r => r.Key == a.Target) is { } row)
-        {
-            (volume, isMuted) = (row.Volume, row.Muted);
-        }
-        else
+        if (mixer.LevelOf(a.Target) is not var (volume, isMuted))
         {
             return new(id, false, Reasons.NotFound);
         }
 
         mixer.Apply(a.Command switch
         {
-            "toggleMute" => new MixerSetMsg(a.Target, Muted: !isMuted),
+            "toggleMute" or "dial" => new MixerSetMsg(a.Target, Muted: !isMuted),
+            "set" => new MixerSetMsg(a.Target, Volume: a.Level),
             "up" => new MixerSetMsg(a.Target, Volume: Math.Clamp(volume + a.Step, 0, 100)),
             _ => new MixerSetMsg(a.Target, Volume: Math.Clamp(volume - a.Step, 0, 100)),
         });
@@ -647,6 +741,9 @@ public sealed class PanelRunner : IActionRunner
         Operation.ButtonAudio => "audio",
         Operation.ButtonApp => "app",
         Operation.ButtonPower => "power",
+        Operation.ButtonSound => "sound",
+        Operation.ButtonTimer => "timer",
+        Operation.ButtonClose => "close",
         _ => "unknown",
     };
 

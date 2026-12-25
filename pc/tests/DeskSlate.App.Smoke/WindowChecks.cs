@@ -289,7 +289,10 @@ internal static partial class Program
         var view = main.View;
         for (var i = 0; i < view.Pages.Length; i++)
         {
+            Motion.Off = false;
             Press(main, Key.D1 + i, ctrl: true);
+            Motion.Off = true;
+            Check(!view.Pages[i].HasAnimatedProperties, $"[{lang}] 窓: Ctrl+{i + 1} では、画面を動かさずにすぐ出す");
             Check(view.Pages[i].IsVisible && view.Pages.Count(p => p.IsVisible) == 1, $"[{lang}] 窓: Ctrl+{i + 1} で {i + 1} 番目の画面だけが出る");
             foreach (var size in new[] { MainWindow.Least, MainWindow.First, new Size(1700, 1000) })
             {

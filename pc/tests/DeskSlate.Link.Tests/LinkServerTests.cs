@@ -2,6 +2,7 @@
 // INV-4(認証の前に機能の枠を送らない)、INV-15、2 本目の busy、知らない type の読み飛ばし、遮断、受け付けの時間切れ、INV-6。
 // DeskSlate で足したテスト: app の無い・違う Hello(DeskSlate の AC-2)、認証の前の操作の枠(DeskSlate の AC-6 のうち Link の分)。
 // TabSpan のテスト(takosasi-dev/tab-span b656208)から写した(仕様書 D-2・§8.9)。コメントとテスト名の FR・INV・AC の番号は、断りが無ければ TabSpan の仕様書の物(DeskSlate の AC-2 が指す)。
+using System.Collections.Concurrent;
 using System.Buffers.Binary;
 using System.Net;
 using System.Net.Sockets;
@@ -133,6 +134,24 @@ public sealed class LinkServerTests
         Assert.Null(await d.ReadAsync(timeoutMs: 3000)); // 中身を送らないまま閉じられる
     }
 
+    /// <summary>認証の前は 64 KiB で切るので、4 MiB の上限は、つないだ後で確かめる。</summary>
+    [Fact]
+    public async Task Too_large_frame_closes_a_connected_device_too()
+    {
+        await using var h = Harness.Start();
+        await using var d = await h.ConnectAsync();
+        await d.SendJsonAsync(MessageType.Hello, FakeDevice.Hello("dev-1", h.AddDevice("dev-1")));
+        Assert.True((await d.ReadJsonAsync<HelloAckMsg>(MessageType.HelloAck)).Ok);
+
+        await d.Stream.WriteAsync(new byte[] { (byte)MessageType.Pong, 0x00, 0x40, 0x00, 0x01 }); // 4 MiB + 1 を名乗り、中身は送らない
+        await d.Stream.FlushAsync();
+        for (var i = 0; i < 10 && await d.ReadAsync() is not null; i++) // Ping が挟まる事がある
+        {
+        }
+
+        Assert.Contains(h.Logs, l => l.Contains(nameof(FrameTooLargeException), StringComparison.Ordinal)); // 「5 秒何も届かない」で閉じたのではない
+    }
+
     [Fact]
     public async Task Second_hello_while_streaming_gets_busy()
     {
@@ -220,8 +239,8 @@ public sealed class LinkServerTests
     public async Task Pairing_window_times_out_with_denied()
     {
         await using var h = Harness.Start();
-        using var window = h.Server.OpenPairing((_, ct) => Task.Delay(Timeout.Infinite, ct).ContinueWith(_ => true, TaskScheduler.Default), TimeSpan.FromMilliseconds(500));
-        await using var d = await h.ConnectAsync();
+        await using var d = await h.ConnectAsync(); // 先につなぐ(暗号の用意の時間で、窓が先に閉じないように)
+        using var window = h.Server.OpenPairing((_, ct) => Task.Delay(Timeout.Infinite, ct).ContinueWith(_ => true, TaskScheduler.Default), TimeSpan.FromSeconds(1));
         await d.SendJsonAsync(MessageType.PairRequest, new PairRequestMsg(1, "dev-1", "偽の端末", Convert.ToBase64String(new byte[16])));
         await d.ReadJsonAsync<PairChallengeMsg>(MessageType.PairChallenge);
         Assert.Equal("denied", (await d.ReadJsonAsync<ReasonMsg>(MessageType.PairReject)).Reason);
@@ -233,7 +252,8 @@ public sealed class LinkServerTests
     {
         await using var h = Harness.Start();
         var release = new TaskCompletionSource<bool>();
-        using var window = h.Server.OpenPairing((_, _) => release.Task);
+        var reasons = new ConcurrentQueue<string>();
+        using var window = h.Server.OpenPairing((_, _) => release.Task, rejected: reasons.Enqueue);
 
         await using var first = await h.ConnectAsync();
         await first.SendJsonAsync(MessageType.PairRequest, new PairRequestMsg(1, "dev-a", "a", Convert.ToBase64String(new byte[16])));
@@ -253,6 +273,7 @@ public sealed class LinkServerTests
         await using var eleventh = await h.ConnectAsync();
         await eleventh.SendJsonAsync(MessageType.PairRequest, new PairRequestMsg(1, "dev-new", "x", Convert.ToBase64String(new byte[16])));
         Assert.Equal("full", (await eleventh.ReadJsonAsync<ReasonMsg>(MessageType.PairReject)).Reason);
+        Assert.Equal(["busy", "denied", "full"], reasons); // 画面設計書 P3: 断った理由は、受け付けの画面にも出す
     }
 
     [Fact]
@@ -260,7 +281,8 @@ public sealed class LinkServerTests
     {
         // TLS の後の扱いだけを、平文のソケットと LAN のアドレスで確かめる(AC-5)
         await using var h = Harness.Start();
-        using var window = h.Server.OpenPairing((_, _) => Task.FromResult(true));
+        var reasons = new ConcurrentQueue<string>();
+        using var window = h.Server.OpenPairing((_, _) => Task.FromResult(true), rejected: reasons.Enqueue);
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         using var client = new TcpClient();
@@ -274,6 +296,7 @@ public sealed class LinkServerTests
         var f = await FrameCodec.ReadAsync(stream, CancellationToken.None);
         Assert.Equal((byte)MessageType.PairReject, f!.Value.Type);
         Assert.Equal("usb_only", Messages.FromJson<ReasonMsg>(f.Value.Payload.Span).Reason);
+        Assert.Equal(["usb_only"], reasons);
         await serve;
         Assert.Empty(h.Registry.Entries);
     }
@@ -294,6 +317,7 @@ public sealed class LinkServerTests
         {
             await blocked.SendJsonAsync(MessageType.Hello, FakeDevice.Hello("nobody", new byte[32]));
             Assert.Equal("blocked", (await blocked.ReadJsonAsync<ReasonMsg>(MessageType.Bye)).Reason);
+            Assert.Null(await blocked.ReadAsync());
         }
 
         clock.NowUs += 61_000_000;

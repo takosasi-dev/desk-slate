@@ -87,17 +87,22 @@ public interface IIconSource
     byte[]? PngFor(string exePath);
 }
 
-/// <summary>窓を前へ出す口(Platform)。exe 名(小文字)の窓があって前へ出せたら真。キーは送らない。</summary>
+/// <summary>アプリの窓の口(Platform)。どちらもキーは送らない。</summary>
 public interface IWindowFocus
 {
+    /// <summary>exe 名(小文字)の窓があって前へ出せたら真。</summary>
     bool Focus(string exe);
+
+    /// <summary>exe 名(小文字)の窓すべてに「閉じる」を頼む(強制終了はしない)。1 つでも頼めたら真、窓が無ければ null、どれも受けなければ偽(管理者で動いているアプリなど)。</summary>
+    bool? Close(string exe);
 }
 
 /// <summary>
 /// DeskHub.Attach で渡す Phase 3〜5 の部品。どれも null 可。Mic はボタンに出す値(mute:mic)だけに使う(PanelRunner.Extras.Mic と同じ物を渡す)。
-/// Hold は押している間だけ押すキー(無ければ ButtonHold は disabled)。Pictures は自分の画像(印 → PNG。PictureStore.Read)。
+/// Hold は押している間だけの動作(無ければ ButtonHold は disabled)。Pictures は自分の画像(印 → PNG。PictureStore.Read)。
+/// Sounds と Timers(2026-12-24)は PanelRunner.Extras と同じ物を渡す(DeskHub は、止める場面・ボタンに出す値・時間になった知らせに使う)。
 /// </summary>
 public sealed record DeskServices(MixerService? Mixer = null, PadTranslator? Pad = null, ScanService? Scan = null, PhotoReceiver? Photo = null, DashboardService? Dashboard = null,
     IMicrophone? Mic = null, HoldKeys? Hold = null,
     INowPlaying? NowPlaying = null, IIconSource? Icons = null, IClipboard? Clipboard = null, Func<IReadOnlyList<string>>? RunningExes = null,
-    Func<string, byte[]?>? Pictures = null);
+    Func<string, byte[]?>? Pictures = null, SoundBoard? Sounds = null, ButtonTimers? Timers = null);

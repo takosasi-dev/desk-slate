@@ -37,10 +37,12 @@ public static class RunningApps
     public static IReadOnlyList<WindowApp> WindowApps() => [.. AppWindows().Select(w => w.App)];
 
     /// <summary>WindowApps と同じ窓と、その窓のハンドル(WindowFocus が前へ出す)。</summary>
-    internal static IReadOnlyList<(IntPtr Hwnd, WindowApp App)> AppWindows()
+    internal static IReadOnlyList<(IntPtr Hwnd, WindowApp App)> AppWindows() => [.. AllAppWindows().DistinctBy(w => w.App.Exe)];
+
+    /// <summary>同じ exe の 2 つ目からの窓も入れた物(手前から。WindowFocus が閉じる)。</summary>
+    internal static IReadOnlyList<(IntPtr Hwnd, WindowApp App)> AllAppWindows()
     {
         var apps = new List<(IntPtr, WindowApp)>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
         var buffer = new char[256];
         Native.EnumWindows((hwnd, _) =>
         {
@@ -53,10 +55,9 @@ public static class RunningApps
 
             var length = Native.GetWindowTextW(hwnd, buffer, buffer.Length);
             Native.GetWindowThreadProcessId(hwnd, out var pid);
-            if (length > 0 && pid != (uint)Environment.ProcessId && Native.ExePathOf(pid) is { } path
-                && System.IO.Path.GetFileName(path).ToLowerInvariant() is var exe && seen.Add(exe))
+            if (length > 0 && pid != (uint)Environment.ProcessId && Native.ExePathOf(pid) is { } path)
             {
-                apps.Add((hwnd, new WindowApp(exe, new string(buffer, 0, length), path)));
+                apps.Add((hwnd, new WindowApp(System.IO.Path.GetFileName(path).ToLowerInvariant(), new string(buffer, 0, length), path)));
             }
 
             return true;

@@ -69,6 +69,7 @@ public sealed class MixerService : IAudioSessions
 
     /// <summary>前に読んだ時の音量の並び。動かしている最中は書かず、止まってから 1 回だけ書くために比べる。</summary>
     private string _lastLevels = "";
+    private long _levelsSinceUs;
 
     /// <summary>設定を書き換える口(App は DeskHub.UpdateAsync)。無ければ今のプリセットを覚えるだけで、書き戻さない。</summary>
     public Func<Func<Settings, Settings>, Task>? Save { get; init; }
@@ -245,6 +246,9 @@ public sealed class MixerService : IAudioSessions
     private string? ShownPreset(AudioSnapshot snap, Settings s) =>
         _presetId is { } id && snap.HasDevice && snap.DeviceId == _presetDevice && s.MixerPresets.Any(p => p.Id == id) ? id : null;
 
+    /// <summary>音量がこの間変わらなければ、動かし終わったと見て今のプリセットに書き戻す(端末のフェーダーとつまみは 80 ミリ秒ごとに送る)。</summary>
+    public static readonly TimeSpan LevelSettle = TimeSpan.FromMilliseconds(200);
+
     /// <summary>
     /// 今のプリセットに今の音量を書き戻す設定の書き換えを返す(書く事が無ければ null)。_lock の中で、_all を作った後に呼ぶ。
     /// 保存に無い行は足し、今は行の無いアプリの保存は残す。音量を入れる事はしない(当てるのは手でだけ。後から起動したアプリは、現れた時の音量をそのまま保存する)。
@@ -268,9 +272,9 @@ public sealed class MixerService : IAudioSessions
             var levels = $"{Percent(snap.MasterVolume)},{snap.MasterMuted};" + string.Join(';', _all.Select(r => $"{r.Key},{r.Volume},{r.Muted}"));
             if (levels != _lastLevels)
             {
-                _lastLevels = levels; // 動いている最中。次に同じ値で読めた時に書く
+                (_lastLevels, _levelsSinceUs) = (levels, Clock.NowUs); // 動いている最中
             }
-            else
+            else if (Clock.NowUs - _levelsSinceUs >= (long)LevelSettle.TotalMicroseconds)
             {
                 now = Fold(preset, snap);
             }
@@ -344,7 +348,7 @@ public sealed class MixerService : IAudioSessions
     /// <summary>使える再生デバイスの一覧を読み直す間隔(抜き差しはそう起きないので、毎回は読まない)。既定が替わった時はすぐ読み直す。</summary>
     public static readonly TimeSpan OutputsEvery = TimeSpan.FromSeconds(5);
 
-    private IReadOnlyList<AudioOutput> _outputs = [];
+    private volatile IReadOnlyList<AudioOutput> _outputs = [];
     private string? _outputsFor;
     private long _outputsAtUs;
 
@@ -368,13 +372,28 @@ public sealed class MixerService : IAudioSessions
     /// 音量は動かさない(人が Windows で替えたのと同じ扱い: 設定 mixerAutoPreset がオンなら、そのデバイスのプリセットが当たる)。
     /// 成功なら null、一覧に無ければ not_found、切り替えられなければ write_failed。
     /// </summary>
-    public string? SetOutput(string mark)
+    public string? SetOutput(string mark) => Switch(outputs => outputs.FirstOrDefault(o => OutputMark(o.Id) == mark));
+
+    /// <summary>
+    /// 出力先を切り替えるボタン(2026-12-24): first にする。second があれば、今が first の時は second にする(押すたびに行き来する)。
+    /// つながっていない物は not_found(もう片方へ黙って替えない)。音量は動かさない。成功なら null。
+    /// </summary>
+    public string? SwitchOutput(DeviceRef first, DeviceRef? second) => Switch(outputs =>
+        second is not null && first.In(outputs) is { } at && at.Id == _device.Read().DeviceId ? second.In(outputs) : first.In(outputs));
+
+    /// <summary>今の既定の再生デバイスの名前(出力先の一覧の物)。無ければ null。</summary>
+    public string? OutputName => DeviceId is { } id ? _outputs.FirstOrDefault(o => o.Id == id)?.Name : null;
+
+    /// <summary>今の既定の再生デバイスか(出力先を切り替えるボタンを点ける)。</summary>
+    public bool IsOutput(DeviceRef device) => DeviceId is { } id && device.In(_outputs)?.Id == id;
+
+    private string? Switch(Func<IReadOnlyList<AudioOutput>, AudioOutput?> choose)
     {
         AudioOutput? target;
         bool ok;
         lock (_lock)
         {
-            target = _device.Outputs().FirstOrDefault(o => OutputMark(o.Id) == mark);
+            target = choose(_device.Outputs());
             ok = target is not null && _device.SetDefault(target.Id);
             _outputsFor = null; // 抜いた直後だった時も、一覧を今の物にする
         }
@@ -561,6 +580,11 @@ public sealed class MixerService : IAudioSessions
     }
 
     /// <summary>InputGate を通った MixerSet だけが来る。key が master なら全体、ほかはその exe の全部のセッション。音量は 0〜100 を 0.0〜1.0 に。</summary>
+    /// <summary>今の音量と消音(master か exe 名)。デバイスが無い・今は無いアプリなら null。最後の Refresh の物で答える。</summary>
+    public (int Volume, bool Muted)? LevelOf(string target) =>
+        target == MasterKey ? (HasDevice ? (Current.Master.Volume, Current.Master.Muted) : null)
+        : AllRows.FirstOrDefault(r => r.Key == target) is { } row ? (row.Volume, row.Muted) : null;
+
     public void Apply(MixerSetMsg set)
     {
         if (set.Volume is null && set.Muted is null)
@@ -641,14 +665,7 @@ public sealed class MixerService : IAudioSessions
     /// <summary>ApplyPreset と Undo の中身。undoing が null なら当てる(戻せる点を残す)、あれば戻す(今のプリセットも当てる前の物へ)。</summary>
     private string? Put(MixerPreset preset, UndoPoint? undoing)
     {
-        var outputs = _device.Outputs();
-        var target = outputs.FirstOrDefault(o => o.Id == preset.DeviceId);
-        if (target is null && preset.DeviceName.Length > 0 && outputs.Count(o => o.Name == preset.DeviceName) == 1)
-        {
-            target = outputs.First(o => o.Name == preset.DeviceName);
-        }
-
-        if (target is null)
+        if (new DeviceRef { Id = preset.DeviceId, Name = preset.DeviceName }.In(_device.Outputs()) is not { } target)
         {
             _log("プリセット: 再生デバイスが見つからない");
             return Reasons.NotFound;

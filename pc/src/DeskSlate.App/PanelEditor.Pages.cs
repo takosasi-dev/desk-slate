@@ -47,7 +47,7 @@ public partial class PanelEditor
     private void Put(PanelPageDef page, Func<Panel, Panel>? more = null)
     {
         CommitTyping();
-        Save(p => (more ?? (x => x))(p with { Pages = [.. p.Pages, page] }));
+        Save(p => (more ?? (x => x))(PanelEdit.AddPage(p, page)));
         OpenPage(page.Id);
         PagesList.FocusRow(); // F2 で名前、Enter で下絵へ
     }
@@ -105,7 +105,16 @@ public partial class PanelEditor
         }
     }
 
-    /// <summary>ページを、そのページへの切り替えの決まりごと消す。隣のページが開く(最後の 1 つなら、足す案内になる)。</summary>
+    /// <summary>フォルダにする・やめる。最後の普段のページは、フォルダにしない(端末に出るページが無くなる)。</summary>
+    internal void SetFolder(string id, bool on)
+    {
+        if (!on || _host?.Settings.Panel.Pages.Any(p => !p.Folder && p.Id != id) == true)
+        {
+            Save(p => PanelEdit.ReplacePage(p, id, pg => pg with { Folder = on }));
+        }
+    }
+
+    /// <summary>ページを、そのページへの切り替えの決まりごと消す。隣のページが開く(最後の 1 つなら、足す案内になる)。残りがフォルダだけになれば、最初の 1 つが普段のページになる(Panel.Normalize)。</summary>
     internal void RemovePage(string id)
     {
         CommitTyping();

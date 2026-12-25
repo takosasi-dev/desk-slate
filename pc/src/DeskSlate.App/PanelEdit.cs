@@ -26,6 +26,35 @@ internal static class PanelEdit
     public static Panel ReplacePage(Panel panel, string pageId, Func<PanelPageDef, PanelPageDef> change) =>
         panel with { Pages = [.. panel.Pages.Select(p => p.Id == pageId ? change(p) : p)] };
 
+    public static Panel AddPage(Panel panel, PanelPageDef? page) => page is null ? panel : panel with { Pages = [.. panel.Pages, page] };
+
+    /// <summary>from のページから開くフォルダ: 同じ行と列で、左上に「戻る」(端末の左上にも「戻る」は出るが、鍵の並びの中からも戻れるように)。同じ名前のページがあれば番号を付ける。</summary>
+    public static PanelPageDef Folder(Panel panel, PanelPageDef from)
+    {
+        var (name, taken) = (Strings.Get("Act_folder"), panel.Pages.Select(p => p.Name).ToHashSet(StringComparer.CurrentCultureIgnoreCase));
+        return new()
+        {
+            Id = NewId(),
+            Name = Enumerable.Range(2, PanelLimits.MaxPages).Select(n => $"{name} {n}").Prepend(name).First(n => !taken.Contains(n)),
+            Rows = from.Rows,
+            Cols = from.Cols,
+            Folder = true,
+            Buttons = [new PanelButtonDef { Id = NewId(), Label = Strings.Get("Icon_back"), Icon = "back", Action = new PageAction { PageId = from.Id } }],
+        };
+    }
+
+    /// <summary>普段のページから、ボタンだけで行けるページ(フォルダの中のフォルダも)。入っていないフォルダは、どうやっても開けない。</summary>
+    public static HashSet<string> Reachable(Panel panel)
+    {
+        var seen = panel.Pages.Where(p => !p.Folder).Select(p => p.Id).ToHashSet(StringComparer.Ordinal);
+        for (var next = seen.ToList(); next.Count > 0;)
+        {
+            next = [.. panel.Pages.Where(p => next.Contains(p.Id)).SelectMany(p => p.Buttons).SelectMany(PanelEditor.ActionsOf).SelectMany(a => a.Parts()).OfType<PageAction>().Select(a => a.PageId).Where(seen.Add)];
+        }
+
+        return seen;
+    }
+
     public static Panel AddButton(Panel panel, string pageId, PanelButtonDef button) => ReplacePage(panel, pageId, p => p with { Buttons = [.. p.Buttons, button] });
 
     public static Panel RemoveButton(Panel panel, string pageId, string id) => ReplacePage(panel, pageId, p => p with { Buttons = [.. p.Buttons.Where(b => b.Id != id)] });
@@ -74,7 +103,7 @@ internal static class PanelEdit
         panel with { PageRules = [.. panel.PageRules.Where(r => r.Exe != exe), new PageRule { Exe = exe, PageId = pageId }] };
 
     /// <summary>
-    /// エクスプローラーから落とした物(ファイル・フォルダ・http か https のアドレス)の動作。exe はアプリ(動いていれば前へ出す)、ほかはそのまま開く。
+    /// エクスプローラーから落とした物(ファイル・フォルダ・http か https のアドレス)の動作。exe はアプリ(動いていれば前へ出す)、音のファイルは鳴らす、ほかはそのまま開く。
     /// .ps1・.bat・.cmd は未承認の「スクリプト」にする(「開く」は承認なしで動くので、落としただけで動く物を作らない)。
     /// ショートカット(.lnk)はそのファイルとして開く(引数や作業フォルダを、作った人の決めた通りに使う)。受けられない物は null。
     /// </summary>
@@ -85,6 +114,7 @@ internal static class PanelEdit
             : Directory.Exists(text) ? new OpenAction { Kind = "folder", Target = text }
             : !File.Exists(text) ? null
             : IsScript(text) ? new ScriptAction { Path = text }
+            : SoundAction.Extensions.Contains(Path.GetExtension(text), StringComparer.OrdinalIgnoreCase) ? new SoundAction { Path = text }
             : text.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? new OpenAction { Kind = "app", Target = text, FocusIfRunning = true }
             : new OpenAction { Kind = "file", Target = text };
     }
@@ -92,13 +122,15 @@ internal static class PanelEdit
     /// <summary>「スクリプト」で動かす方が安全なファイル(中身が変わると動かなくなる)。</summary>
     public static bool IsScript(string path) => Path.GetExtension(path).ToLowerInvariant() is ".ps1" or ".bat" or ".cmd";
 
-    /// <summary>決めた物の名前(ラベルの案): ファイルとスクリプトは拡張子を取った名前、フォルダは名前、アドレスはサイトの名前。</summary>
+    /// <summary>決めた物の名前(ラベルの案): ファイル・スクリプト・音は拡張子を取った名前、フォルダは名前、アドレスはサイトの名前、閉じるアプリは「○○を閉じる」。ほかは空。</summary>
     public static string NameOf(ButtonAction action) => PanelEditor.TrimLabel(action switch
     {
         OpenAction { Kind: "url" } o => Uri.TryCreate(o.Target, UriKind.Absolute, out var uri) ? uri.Host : o.Target,
         OpenAction { Kind: "folder" } o => Path.GetFileName(Path.TrimEndingDirectorySeparator(o.Target)) is { Length: > 0 } name ? name : o.Target,
         OpenAction o => Path.GetFileNameWithoutExtension(o.Target),
         ScriptAction s => Path.GetFileNameWithoutExtension(s.Path),
+        SoundAction s => Path.GetFileNameWithoutExtension(s.Path),
+        CloseAction { Exe.Length: > 0 } c => Strings.Format("Close_Label", PanelEditor.TrimLabel(Path.GetFileNameWithoutExtension(c.Exe), PanelLimits.MaxLabel - Strings.Format("Close_Label", "").Length)), // 長い時は、名前の方を切る
         _ => "",
     });
 }

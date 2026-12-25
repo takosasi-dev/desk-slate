@@ -17,7 +17,7 @@ internal static partial class Program
     /// <summary>写真の窓の幅(MainWindow の Width と MinWidth)。</summary>
     private const int W = 1040, NarrowW = 720;
 
-    /// <param name="only">"mixer" なら、ミキサーの卓の写真だけ。"panel" なら、パネルの編集の写真だけ(直しては見る時に、全部を待たない)。</param>
+    /// <param name="only">"mixer" なら、ミキサーの卓の写真だけ。"panel" なら、パネルの編集の写真だけ。"acts" なら、その中の、新しい動作の欄だけ(直しては見る時に、全部を待たない)。</param>
     private static void RunShots(string outDir, string? only)
     {
         Directory.CreateDirectory(outDir);
@@ -25,7 +25,7 @@ internal static partial class Program
         var app = new App();
         app.InitializeComponent();
         Pump();
-        foreach (var lang in only == "panel" ? [] : new[] { "ja", "en" })
+        foreach (var lang in only is "panel" or "acts" ? [] : new[] { "ja", "en" })
         {
             Strings.UseLanguage(lang);
             if (only is null or "mixer")
@@ -54,11 +54,12 @@ internal static partial class Program
             foreach (var lang in new[] { "ja", "en" })
             {
                 Strings.UseLanguage(lang);
-                EditorShots(host, lang, outDir, Path.GetDirectoryName(paths.Settings)!);
+                EditorShots(host, lang, outDir, Path.GetDirectoryName(paths.Settings)!, only == "acts");
             }
 
-            if (only == "panel")
+            if (only is "panel" or "acts")
             {
+                GlyphShot(outDir);
                 return;
             }
 
@@ -158,21 +159,28 @@ internal static partial class Program
         Shot(stage, W, 760, P("main-problem"));
         view.ShowFooter(true, footer);
 
-        // ペアリング: 待っている(残り 1:23)・要求が来た(6 桁)・した・時間切れ
+        // ペアリング: 待っている(残り 1:23)・要求が来た(6 桁)・断った(理由ごと)・した・時間切れ
         view.Refresh();
         view.StartPairing();
         view.ShowRemaining(TimeSpan.FromSeconds(83));
         Shot(stage, W, null, P("main-pair-waiting-full"));
         Part(view.PairPanel, P("part-pair-waiting"));
+        view.ShowRejected("usb_only");
+        Part(view.PairPanel, P("part-pair-usb-only"));
         var decision = new TaskCompletionSource<bool>();
         view.ShowRequest(new DeskSlate.Link.PairingPrompt("dev-x", "dtab d-01J", "407193"), decision);
         Part(view.PairPanel, P("part-pair-request"));
         Shot(stage, NarrowW, null, P("main-pair-request-narrow-full"));
+        view.ShowRejected("busy");
+        Part(view.PairPanel, P("part-pair-busy"));
         view.ShowResult(true);
         Part(view.PairPanel, P("part-pair-done"));
         view.StartPairing();
         view.ShowRemaining(TimeSpan.Zero);
         Part(view.PairPanel, P("part-pair-timeout"));
+        view.StartPairing();
+        view.ShowRejected("full");
+        Part(view.PairPanel, P("part-pair-full"));
 
         // 機能: 2 つをオフにした形
         foreach (var c in view.FeatureList.Children.OfType<CheckBox>())
@@ -199,6 +207,14 @@ internal static partial class Program
         root.Arrange(new Rect(0, 0, W, h));
         root.UpdateLayout();
         Pump();
+        root.UpdateLayout();
+        if (Math.Ceiling(root.DesiredSize.Height) != h)
+        {
+            h = Math.Ceiling(root.DesiredSize.Height); // 1 回並べた後に高さが決まる所がある(Shot と同じ)
+            root.Arrange(new Rect(0, 0, W, h));
+            root.UpdateLayout();
+        }
+
         var full = new RenderTargetBitmap(W, (int)h, 96, 96, PixelFormats.Pbgra32);
         full.Render(root);
         var at = element.TransformToAncestor(root).TransformBounds(new Rect(element.RenderSize));
@@ -230,7 +246,7 @@ internal static partial class Program
     {
         var grid = new System.Windows.Controls.Primitives.UniformGrid { Columns = 7 };
         var dash = typeof(DashKinds).GetFields().Where(f => f.IsLiteral).Select(f => (f.Name, (string)f.GetRawConstantValue()!));
-        foreach (var (name, glyph) in Glyphs.All().Concat(dash))
+        foreach (var (name, glyph) in Glyphs.All().Concat(dash).Concat(ActionCatalog.All.Select(i => ("a:" + i.Key, i.Glyph))))
         {
             var sp = new StackPanel { Margin = new Thickness(6) };
             foreach (var font in new[] { "Segoe Fluent Icons", "Segoe MDL2 Assets" })

@@ -83,17 +83,13 @@ internal static partial class Program
         Check(PresetRowAt(mv, 0) is { Status: var ok, StatusError: false } && ok == Strings.Get("Mixer_PresetApplied") && PresetRowAt(mv, 1).Status.Length == 0, "成功すると「当てました」が行の中に出る");
         Check(PresetRowAt(mv, 0).Current && !PresetRowAt(mv, 1).Current && WaitFor(() => host.Settings.MixerCurrentPreset == p1.Id), "当てた物が今のプリセットになる(印が 1 つ目へ戻る)");
         var cardsBefore = Cards(mv);
-        audio.Master = 0.5f; // 人が音量を変えた
-        host.RefreshMixer();
-        host.RefreshMixer();
-        Check(WaitFor(() => host.Settings.MixerPresets[0].MasterVolume == 50) && host.Settings.MixerPresets[1].MasterVolume == 72,
+        audio.Master = 0.5f; // 人が音量を変えた(つまみを引いている途中は書かないので、落ち着くまで読み続ける)
+        Check(WaitFor(() => { host.RefreshMixer(); return host.Settings.MixerPresets[0].MasterVolume == 50; }) && host.Settings.MixerPresets[1].MasterVolume == 72,
             $"音量を変えると、今のプリセットだけに自動で保存される: {host.Settings.MixerPresets[0].MasterVolume}/{host.Settings.MixerPresets[1].MasterVolume}");
         mv.Refresh();
         Check(Cards(mv).SequenceEqual(cardsBefore), "音量の書き戻しで設定が変わっても、札を作り直さない(押している最中のボタンが外れない)");
         audio.Master = 0.72f;
-        host.RefreshMixer();
-        host.RefreshMixer();
-        Check(WaitFor(() => host.Settings.MixerPresets[0].MasterVolume == 72), "戻すと保存も戻る");
+        Check(WaitFor(() => { host.RefreshMixer(); return host.Settings.MixerPresets[0].MasterVolume == 72; }), "戻すと保存も戻る");
 
         // 切り替えられない
         audio.FailSwitch = true;

@@ -17,10 +17,10 @@ object Fit {
 }
 
 /**
- * パネルの鍵 1 つの中身。[icon]・[label]・[value]・[gap] は dp、[lines] は値の無い時のラベルの行の数(値のある時は 1 行)。
- * 低い升で値も出す時は、記号を出さない([iconWithValue] が偽)。[inner] は面の中の幅、[room] は高さ。
+ * パネルの鍵 1 つの中身。[icon]・[label]・[gap] は dp、[lines] はラベルの行の数。[value] は小さい字(値のある鍵のラベル。値そのものは、ここから [ValueFit] で大きくする)。
+ * [inner] は面の中の幅、[room] は高さ。
  */
-data class KeyFit(val inner: Float, val room: Float, val icon: Float, val label: Float, val value: Float, val gap: Float, val lines: Int, val iconWithValue: Boolean) {
+data class KeyFit(val inner: Float, val room: Float, val icon: Float, val label: Float, val value: Float, val gap: Float, val lines: Int) {
     /** [text] の字の大きさ([MIN_LABEL] まで)。1 行に少しだけ入らない時は縮めて 1 行にする(終わりの 1 字だけが次の行に落ちないように)。 */
     fun labelFor(text: String, lines: Int): Float {
         val units = Fit.units(text)
@@ -63,7 +63,6 @@ data class KeyFit(val inner: Float, val room: Float, val icon: Float, val label:
             return KeyFit(
                 w - 2 * PAD, h - FRAME, icon, label, value, gap,
                 lines = (rest / (label * LINE)).toInt().coerceIn(1, 2),
-                iconWithValue = (label + value) * LINE + gap <= rest,
             )
         }
     }
@@ -73,6 +72,63 @@ data class KeyFit(val inner: Float, val room: Float, val icon: Float, val label:
 data class ResultFit(val text: Float, val lines: Int, val lamp: Float) {
     companion object {
         const val GAP = 5f
+    }
+}
+
+/**
+ * 値(ButtonLive。時計・残り時間・使用率など)のある鍵の中身(dp): 離れて見ても読めるように、値([value])を主役にし、ラベル([label])はその下に小さく。
+ * 記号([icon]。0 なら出さない)は値の上に、低い升では左に置く([beside])。例は docs/test-vectors/value-fit.json(PC の KeyFit.cs と一緒に直す)。
+ */
+data class ValueFit(val value: Float, val label: Float, val icon: Float, val beside: Boolean) {
+    companion object {
+        /** 値の字の大きさに対する行の高さ。 */
+        const val LINE = 1.1f
+        /** 下の縁の線(つまみの音量とタイマーの残り)のために空ける高さ。 */
+        const val FOOT = 8f
+        private const val MIN_ICON = 18f
+        /** これより短い値は、同じ大きさに出す(「9%」と「100%」、「10:00」と「9:59」で字が跳ねないように)。 */
+        private const val MIN_UNITS = 2.4f
+
+        /** [units] は値の幅([Fit.units])。 */
+        fun of(k: KeyFit, units: Float, label: Boolean, icon: Boolean): ValueFit {
+            val u = maxOf(units, MIN_UNITS)
+            val name = if (label) k.value else 0f
+            val room = k.room - name * KeyFit.LINE - FOOT
+            val most = k.value * if (icon) 2.5f else 3.2f
+            val free = maxOf(k.value, Fit.size(u, k.inner, minOf(most, room / LINE)))
+            if (!icon) return ValueFit(free, name, 0f, false)
+            val glyph = maxOf(MIN_ICON, k.icon * 0.6f)
+            val under = (room - glyph - k.gap / 2) / LINE
+            val above = if (under >= k.value) maxOf(k.value, Fit.size(u, k.inner, minOf(most, under))) else 0f
+            val side = Fit.size(u + 1.3f, k.inner, minOf(most, room / LINE))
+            return when {
+                above > 0f && above >= side -> ValueFit(above, name, glyph, false)
+                side >= k.value -> ValueFit(side, name, side * 0.95f, true)
+                else -> ValueFit(free, name, 0f, false)
+            }
+        }
+    }
+}
+
+/** 音量のつまみの鍵の中身(dp)。[radius] は目盛りの輪の外の半径、[number] は中の数字、[glyph] はその下の記号。 */
+data class DialFit(val radius: Float, val number: Float, val glyph: Float) {
+    /** 輪の中の、数字と記号を合わせた高さ。 */
+    val middle: Float get() = number * ValueFit.LINE + glyph
+
+    companion object {
+        /** 輪の中心から、その下のラベルまで(輪の半径に対する割合。輪は下の 90 度が開いている)と、つまみの半径。 */
+        const val FOOT = 0.8f
+        const val KNOB = 0.7f
+        private const val MIN = 34f
+        private const val MAX = 98f
+        /** 輪と鍵の縁の間を空ける。 */
+        private const val AIR = 0.94f
+
+        /** 輪が入らない低い升と細い升では null(値の鍵と同じ形にし、下の縁の線で見せる)。 */
+        fun of(k: KeyFit, label: Boolean): DialFit? {
+            val r = minOf(k.inner / 2, (k.room - if (label) k.label * KeyFit.LINE else 0f) / (1 + FOOT), MAX)
+            return if (r < MIN) null else (r * AIR).let { DialFit(it, it * 0.5f, it * 0.36f) }
+        }
     }
 }
 
@@ -100,6 +156,16 @@ object Strips {
     const val MAX = 176f
     /** 横に流す時の幅の上限。 */
     private const val FLOW_MAX = 132
+    /** アプリの列が入りきらない時の、マイクの列の幅(押すだけの鍵なので細くてよい)。 */
+    const val MIC = 76f
+
+    /** 全体とアプリの列の幅と、マイクの列の幅(無ければ 0)。入りきらない時は、マイクを細くして、アプリの列に場所を譲る。 */
+    fun widths(avail: Float, mic: Boolean, rows: Int): Pair<Float, Float> {
+        if (!mic) return width(avail, 1, rows) to 0f
+        val n = rows + 2
+        if ((avail - GAP * (n - 1)) / n >= MIN) return width(avail, 2, rows).let { it to it }
+        return width(avail - MIC - GAP, 1, rows) to MIC
+    }
 
     /**
      * [avail] を、左右に固定の列 [fixed] 本とアプリの列 [rows] 本で分ける幅。全部が [MIN] 以上で入れば幅いっぱい([MAX] まで)、

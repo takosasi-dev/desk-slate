@@ -133,8 +133,9 @@ public sealed class PhotoReceiverTests : IDisposable
     {
         using var r = Receiver();
 
-        Assert.Equal(new PhotoResultMsg(5, false, Reasons.TooLarge), r.Begin(new PhotoBeginMsg(5, PhotoReceiver.MaxBytes + 1, new string('0', 64))));
+        Assert.Equal(new PhotoResultMsg(5, false, Reasons.TooLarge), r.Begin(new PhotoBeginMsg(5, (20 * 1024 * 1024) + 1, new string('0', 64))));
         Assert.Empty(Files());
+        Assert.Null(r.Begin(new PhotoBeginMsg(6, 20 * 1024 * 1024, new string('0', 64)))); // ちょうどは受ける
     }
 
     [Fact]

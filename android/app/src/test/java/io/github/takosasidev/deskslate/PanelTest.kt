@@ -1,6 +1,6 @@
 // T1 パネルの単体テスト: パネルのメッセージの読み書き(ベクタは frames.json と同じ形。ButtonLive と force は手書き)、ページの決め方
 // (ShowPage と自動の切り替えのオンとオフ・force・左右)、ボタンに出す値、押下の追跡(pressId・2 秒の応答なし・遅れた結果)、結果の文、
-// 記号 48 個の名前と 8 色(PC の PanelLimits と同じ名前)。
+// 記号 57 個の名前と 8 色(PC の PanelLimits と同じ名前)。
 package io.github.takosasidev.deskslate
 
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -177,6 +177,200 @@ class PanelTest {
         // force でも並びに無いページへは移らない
         assertEquals("p-work", Pages.onShowPage(layout, "p-work", "gone", auto = false, force = true))
         assertNull(Pages.onShowPage(null, null, "p-work", auto = false, force = true))
+    }
+
+    // ---- フォルダ ----
+
+    /** a と b はふつうのページ、f と g はフォルダ。 */
+    private val folders = PanelLayout(
+        listOf(PanelPage("f", "道具", 2, 2, emptyList(), folder = true), PanelPage("a", "A", 2, 2, emptyList()), PanelPage("b", "B", 2, 2, emptyList()), PanelPage("g", "録画", 2, 2, emptyList(), folder = true)),
+    )
+
+    @Test
+    fun foldersAreNotInTheRowOfPagesAndNeverTheFirstPage() {
+        assertEquals(listOf("a", "b"), Pages.row(folders).map { it.id })
+        assertEquals("a", Pages.afterLayout(folders, null))
+        assertEquals("a", Pages.afterLayout(folders, "gone"))
+        // 開いている間に並びが届いても、フォルダのまま
+        assertEquals("f", Pages.afterLayout(folders, "f"))
+        // 全部がフォルダの並び(PC は作らない)でも、何も出ない画面にはしない
+        val only = PanelLayout(folders.pages.filter { it.folder })
+        assertEquals(listOf("f", "g"), Pages.row(only).map { it.id })
+        assertEquals("f", Pages.afterLayout(only, null))
+    }
+
+    @Test
+    fun folderRemembersThePageItWasOpenedFrom() {
+        assertEquals(listOf("b"), Pages.trail(folders, "b", "f", emptyList()))
+        // フォルダの中のフォルダ: 1 つずつ戻る
+        assertEquals(listOf("b", "f"), Pages.trail(folders, "f", "g", listOf("b")))
+        // 途中のフォルダへ戻るボタンなら、道もそこまで戻す(行き来しても伸びない)
+        assertEquals(listOf("b"), Pages.trail(folders, "g", "f", listOf("b", "f")))
+        // 同じフォルダをもう一度開いても伸びない
+        assertEquals(listOf("b"), Pages.trail(folders, "f", "f", listOf("b")))
+        // ふつうのページへ出たら忘れる
+        assertEquals(emptyList<String>(), Pages.trail(folders, "f", "a", listOf("b")))
+        assertEquals(emptyList<String>(), Pages.trail(folders, "a", "b", emptyList()))
+        assertEquals(emptyList<String>(), Pages.trail(null, "f", "g", listOf("b")))
+    }
+
+    @Test
+    fun backGoesToTheLastPageThatStillExists() {
+        assertEquals("b", Pages.back(folders, listOf("b")))
+        assertEquals("f", Pages.back(folders, listOf("b", "f")))
+        assertEquals("b", Pages.back(folders, listOf("b", "gone")))
+        // 来た道が無い(つなぎ直した後など)なら、先頭のふつうのページ
+        assertEquals("a", Pages.back(folders, emptyList()))
+        assertEquals("a", Pages.back(folders, listOf("gone")))
+    }
+
+    @Test
+    fun deletedFolderFallsBackToThePageItWasOpenedFrom() {
+        val without = PanelLayout(folders.pages.filter { it.id != "f" })
+        assertEquals("b", Pages.afterLayout(without, "f", listOf("b")))
+        assertEquals("a", Pages.afterLayout(without, "f", emptyList()))
+        // 戻る先のページだけが消えた: 開いているフォルダはそのままで、消えた分は道から落ちる
+        val noB = PanelLayout(folders.pages.filter { it.id != "b" })
+        assertEquals("f", Pages.afterLayout(noB, "f", listOf("b")))
+        assertEquals(emptyList<String>(), Pages.trail(noB, "f", "f", listOf("b")))
+    }
+
+    @Test
+    fun movingBetweenPagesKeepsTheWayBackInTheState() {
+        val st = UiState(layout = folders, pageId = "b").onPage("f")
+        assertEquals("f" to listOf("b"), st.pageId to st.trail)
+        assertEquals("a" to emptyList<String>(), st.onPage("a").let { it.pageId to it.trail })
+    }
+
+    // ---- 音量のつまみとタイマーの知らせ ----
+
+    @Test
+    fun dialShowsTheFingerThenThePcAndMinusWhenUnknown() {
+        val st = UiState(levels = mapOf("d" to 40, "gone" to -1), dials = mapOf("d" to 62))
+        assertEquals(62, st.dialLevel("d"))
+        assertEquals(40, st.copy(dials = emptyMap()).dialLevel("d"))
+        assertEquals(-1, st.dialLevel("gone"))
+        assertEquals(-1, st.dialLevel("none"))
+    }
+
+    @Test
+    fun dialLevelsAreReadLooselyAndClampedWhenSent() {
+        assertEquals(0x5C, DsType.TIMER_DONE)
+        assertEquals(0x5D, DsType.DIAL_SET)
+        // 数でない物はその項目だけ飛ばす。levels が無い・形が違うのは古い PC と同じ
+        assertEquals(mapOf("a" to 45, "b" to -1), ButtonLive.parse("""{"values":{},"levels":{"a":45,"b":-1,"c":"9","d":null}}""".toByteArray()).levels)
+        assertEquals(emptyMap<String, Int>(), ButtonLive.parse("""{"values":{},"levels":[]}""".toByteArray()).levels)
+        assertEquals("""{"buttonId":"d","volume":100}""", String(DialSet("d", 140).toJson(), Charsets.UTF_8))
+        assertEquals("""{"buttonId":"d","volume":0}""", String(DialSet("d", -3).toJson(), Charsets.UTF_8))
+    }
+
+    @Test
+    fun ringingEndsWhenTheTimerLeavesZeroOrDisappears() {
+        val ringing = listOf(Ring("t1", 9_000), Ring("t2", 9_000))
+        // 知らせの前に送られた値が後から届いても、まだ鳴っている
+        assertEquals(ringing, Ringing.afterLive(ringing, mapOf("t1" to "0:02"), mapOf("t1" to "0:01")))
+        assertEquals(ringing, Ringing.afterLive(ringing, mapOf("t1" to "0:01"), mapOf("t1" to "0:00")))
+        // 変わった物だけが届く(何も書いていなければ、そのまま)
+        assertEquals(ringing, Ringing.afterLive(ringing, mapOf("t1" to "0:00", "t2" to "0:00"), emptyMap()))
+        // 止めた・1 分が過ぎた・もう一度始めた
+        assertEquals(listOf("t2"), Ringing.afterLive(ringing, mapOf("t1" to "0:00", "t2" to "0:00"), mapOf("t1" to "3:00")).map { it.buttonId })
+        // ボタンが消えた
+        val l = PanelLayout(listOf(PanelPage("p", "P", 1, 1, listOf(PanelButton("t2", 0, 0, "麺", "red", null)))))
+        assertEquals(listOf("t2"), Ringing.afterLayout(ringing, l).map { it.buttonId })
+    }
+
+    @Test
+    fun ringingNeverStaysForeverEvenIfThePcSaysNothing() {
+        val one = Ringing.start(emptyList(), "t1", 1_000)
+        val two = Ringing.start(one, "t2", 5_000)
+        assertEquals(listOf("t1", "t2"), two.map { it.buttonId })
+        // PC が点滅させる 1 分の間は出し続ける
+        assertEquals(two, Ringing.tick(two, 61_000))
+        assertEquals(listOf("t2"), Ringing.tick(two, 1_000 + Ringing.MAX_MS).map { it.buttonId })
+        assertEquals(emptyList<Ring>(), Ringing.tick(two, 5_000 + Ringing.MAX_MS))
+        // 同じタイマーがまた鳴ったら、後ろに回して数え直す
+        val again = Ringing.start(two, "t1", 30_000)
+        assertEquals(listOf("t2" to 5_000 + Ringing.MAX_MS, "t1" to 30_000 + Ringing.MAX_MS), again.map { it.buttonId to it.until })
+        assertEquals(listOf("t1"), Ringing.stop(again, "t2").map { it.buttonId })
+    }
+
+    /** フォルダの中にいる間も、札と列は、戻る先のふつうのページを指す(先頭へ流して戻って来ない)。 */
+    @Test
+    fun theRowStaysOnThePageAFolderWasOpenedFrom() {
+        assertEquals("b", Pages.base(folders, "b", emptyList()))
+        assertEquals("b", Pages.base(folders, "f", listOf("b")))
+        assertEquals("b", Pages.base(folders, "g", listOf("b", "f")))
+        // 来た道が分からなければ先頭
+        assertEquals("a", Pages.base(folders, "f", emptyList()))
+        assertEquals("a", Pages.base(folders, "f", listOf("gone")))
+        assertEquals("a", Pages.base(folders, null, emptyList()))
+        assertEquals(null, Pages.base(PanelLayout(emptyList()), null, emptyList()))
+
+        assertEquals("f", Pages.folder(folders, "f")?.id)
+        assertEquals(null, Pages.folder(folders, "a"))
+        assertEquals(null, Pages.folder(folders, "gone"))
+        // 全部がフォルダなら、ふつうのページとして並べる(戻る先が無い)
+        val only = PanelLayout(folders.pages.filter { it.folder })
+        assertEquals(null, Pages.folder(only, "g"))
+        assertEquals("g", Pages.base(only, "g", emptyList()))
+    }
+
+    /** フォルダを開いている間に、前面のアプリに合わせた切り替えが来たら、そのページへ出る(戻り道は残さない)。 */
+    @Test
+    fun anAutomaticSwitchLeavesTheFolder() {
+        val inside = UiState(layout = folders, pageId = "b").onPage("f")
+        val moved = inside.onPage(Pages.onShowPage(folders, inside.pageId, "a", auto = true))
+        assertEquals("a" to emptyList<String>(), moved.pageId to moved.trail)
+        val stays = inside.onPage(Pages.onShowPage(folders, inside.pageId, "a", auto = false))
+        assertEquals("f" to listOf("b"), stays.pageId to stays.trail)
+    }
+
+    /** 押して話すの途中で前面のアプリが替わっても、離すまでページを替えない(替えるとボタンが消えて、PC のキーまで離れる)。 */
+    @Test
+    fun anAutomaticSwitchWaitsWhileAButtonIsHeld() {
+        val held = UiState(layout = folders, pageId = "b", holding = "talk")
+        val later = held.onShowPage(ShowPage("a", force = false))
+        assertEquals("押している間は、そのまま", "b" to "talk", later.pageId to later.holding)
+        val up = later.released()
+        assertEquals("離したら移る", "a" to null, up.pageId to up.holding)
+        assertEquals("覚えておくのは 1 回だけ", "b", up.onPage("b").released().pageId)
+
+        // その間にもう一度替わったら、新しいほう(元のアプリへ戻ったなら、今のページのまま)
+        assertEquals("b", later.onShowPage(ShowPage("b", force = false)).released().pageId)
+        // 並びが送り直されても忘れない。行き先が消えたら、今のまま
+        assertEquals("a", later.onPage(Pages.afterLayout(folders, later.pageId, later.trail)).released().pageId)
+        assertEquals("b", later.copy(layout = PanelLayout(folders.pages.filter { it.id != "a" })).released().pageId)
+        // その間に自分で替えたら、そちら
+        assertEquals("f", later.onPage("f").released().pageId)
+    }
+
+    /** 音量のつまみをなぞっている間も同じ。指が離れる(両方の指があれば、両方が離れる)まで、ページもタブも替えない。 */
+    @Test
+    fun anAutomaticSwitchWaitsWhileADialIsTurned() {
+        val turning = UiState(layout = folders, pageId = "b").dialTouch(true)
+        val later = turning.onShowPage(ShowPage("a", force = false))
+        assertEquals("b", later.pageId)
+        assertEquals("まだなぞっている", "b", later.dialTouch(true).pageId)
+        assertEquals("離したら移る", "a", later.dialTouch(false).pageId)
+        assertEquals("覚えておくのは 1 回だけ", "b", later.dialTouch(false).onPage("b").dialTouch(false).pageId)
+
+        val both = later.copy(holding = "talk")
+        assertEquals("b", both.dialTouch(false).pageId)
+        assertEquals("a", both.dialTouch(false).released().pageId)
+        assertEquals("a", both.released().dialTouch(false).pageId)
+    }
+
+    /** 待つのは、押している間の、自動の切り替えだけ。 */
+    @Test
+    fun onlyAnAutomaticSwitchWaitsAndOnlyWhileHeld() {
+        val free = UiState(layout = folders, pageId = "b")
+        assertEquals("a", free.onShowPage(ShowPage("a", force = false)).pageId)
+        val held = free.copy(holding = "talk")
+        // 別の指でページのボタンを押した
+        assertEquals("a", held.onShowPage(ShowPage("a", force = true)).pageId)
+        // 自動の切り替えがオフ・知らないページなら、離しても移らない
+        assertEquals("b", held.copy(autoPage = false).onShowPage(ShowPage("a", force = false)).released().pageId)
+        assertEquals("b", held.onShowPage(ShowPage("gone", force = false)).released().pageId)
     }
 
     // ---- ボタンに出す値(ButtonLive 0x55) ----
@@ -496,11 +690,12 @@ class PanelTest {
                 "monitor", "headphones", "chat", "mail", "calendar", "clock", "search", "copy", "paste",
                 "save", "undo", "refresh", "trash", "settings", "game", "record", "image", "music",
                 "bell", "bulb", "sun", "heart", "bolt",
+                "sound", "stop", "timer", "stopwatch", "plus", "minus", "shuffle", "back", "close",
             ),
             Glyphs.ICON_NAMES,
         )
         Glyphs.ICON_NAMES.forEach { assertNotNull(it, Glyphs.icon(it)) }
-        assertEquals(48, Glyphs.ICON_NAMES.map { Glyphs.icon(it) }.toSet().size)
+        assertEquals(57, Glyphs.ICON_NAMES.map { Glyphs.icon(it) }.toSet().size)
         assertNull(Glyphs.icon("rocket"))
         assertNull(Glyphs.icon("Play"))
         assertNull(Glyphs.icon(null))
@@ -510,7 +705,7 @@ class PanelTest {
     @Test
     fun iconShapesAreTheOnesThePcDraws() {
         val icons = Glyphs.ICON_NAMES.joinToString(",\n") { "    \"$it\": \"${lines(Glyphs.icon(it)!!)}\"" }
-        val now = "{\n  \"note\": \"ボタンの記号 48 個の線(24×24 の升、太さ 1.8、端は丸)。端末の Glyphs.kt から書き出した物で、PC の下絵もこれを描く\",\n  \"icons\": {\n$icons\n  }\n}\n"
+        val now = "{\n  \"note\": \"ボタンの記号 57 個の線(24×24 の升、太さ 1.8、端は丸)。端末の Glyphs.kt から書き出した物で、PC の下絵もこれを描く\",\n  \"icons\": {\n$icons\n  }\n}\n"
         val shared = File("../../docs/test-vectors/key-icons.json")
         if (!shared.exists() || shared.readText().replace("\r\n", "\n") != now) {
             File("build/key-icons.json").writeText(now)

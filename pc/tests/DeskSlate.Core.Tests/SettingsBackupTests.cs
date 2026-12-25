@@ -21,6 +21,7 @@ public sealed class SettingsBackupTests : IDisposable
         "SchemaVersion", "Port", "UsbEnabled", "LanEnabled", "AutoLaunchAndroidApp", "AdbPath", "Features",
         "AllowKeyActions", "AllowScriptActions", "AllowPowerActions", "AllowRemoteEnter", "AllowClipboardRead", "NowPlayingEnabled",
         "Panic", "PanicHotkey", "BlockedApps", "ScriptTimeoutSec", "MixerPollMs", "MixerAutoPreset", "SensorHostEnabled", "QuakeEnabled", "QuakeBannerSec", "PhotoDir", "StartWithWindows", "Language",
+        "Counters", // 数えている途中の数。並びを戻しても、今の数から続ける
     ];
 
     /// <summary>戻しも残しもせず、空にする物(今の音量が書き戻されて、戻した中身が消えるため)。</summary>
@@ -264,6 +265,7 @@ public sealed class SettingsBackupTests : IDisposable
         Features f => f with { Panel = !f.Panel },
         Panel => new Panel { Pages = [new PanelPageDef { Id = mark, Name = mark, Buttons = [Button(mark, new MediaAction())] }], PageRules = [new PageRule { Exe = mark, PageId = mark }] },
         Dashboard => new Dashboard { Pages = [new DashPageDef { Id = mark, Name = mark, Tiles = [new DashTileDef { Id = mark }] }] },
+        IReadOnlyDictionary<string, int> => new Dictionary<string, int> { [mark] = 1 },
         IReadOnlyList<string> => (string[])[mark],
         IReadOnlyList<MixerPreset> => (MixerPreset[])[new() { Id = mark, Name = mark, DeviceId = mark }],
         IReadOnlyList<MonitorDef> => (MonitorDef[])[new() { Id = mark, Name = mark }],

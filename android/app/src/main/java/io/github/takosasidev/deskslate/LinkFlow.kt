@@ -34,7 +34,7 @@ object LinkFlow {
     fun joined(st: UiState, pc: PcEntry): UiState =
         if (st.link == Link.LOST && st.shownPc?.pcInstanceId == pc.pcInstanceId) {
             st.copy(
-                shownPc = pc, live = emptyMap(), lit = emptySet(), dashMark = false,
+                shownPc = pc, live = emptyMap(), lit = emptySet(), levels = emptyMap(), dashMark = false,
                 nowPlaying = null, nowPlayingAt = 0, nowPlayingArt = null,
             )
         } else {
@@ -45,18 +45,19 @@ object LinkFlow {
     fun ready(st: UiState, f: Features, last: Tab?): UiState = st.copy(
         screen = Screen.TABS, link = Link.ON, busy = false, message = null,
         features = f, panic = f.panic, tab = Tabs.pick(Tabs.visible(f), st.tab ?: last),
-    )
+        // パネルを切った PC は値を送らなくなり(タイマーが止まったことも届かない)、入れ直すと、今ある値だけを送ってくる
+    ).let { if (f.panel) it else it.copy(live = emptyMap(), lit = emptySet(), levels = emptyMap(), ringing = emptyList()) }
 
     /** PC の物をすべて捨ててホームへ(切断・断られた・別の PC)。読み取りの履歴と、次に開くページは端末の物なので残す。 */
     fun cleared(st: UiState): UiState = settled(st, 0).copy(
         screen = Screen.HOME, link = Link.OFF, lostAt = 0, shownPc = null, features = null, tab = null, panic = false,
-        layout = null, live = emptyMap(), lit = emptySet(), buttonArt = emptyMap(), mixer = null,
+        layout = null, trail = emptyList(), live = emptyMap(), lit = emptySet(), levels = emptyMap(), buttonArt = emptyMap(), mixer = null,
         dashLayout = null, dashData = null, dashAt = 0, dashMark = false, trends = emptyMap(), trendAt = 0, nowPlaying = null, nowPlayingAt = 0, nowPlayingArt = null,
     )
 
-    /** セッションの終わりの片付け: 送っている途中だった物は「送れなかった」にし、押した結果・帯・返事待ち・PC のクリップボードの文を消し、曲の時計を止める。 */
+    /** セッションの終わりの片付け: 送っている途中だった物は「送れなかった」にし、押した結果・動かしかけのつまみ・帯・返事待ち・PC のクリップボードの文を消し、曲の時計を止める。 */
     private fun settled(st: UiState, now: Long): UiState = st.copy(
-        overlays = emptyMap(), waiting = emptySet(), holding = null, blockedBanner = false, mediaRefused = null, presetPending = null, presetRefused = null, clip = null,
+        overlays = emptyMap(), waiting = emptySet(), holding = null, laterPage = null, dials = emptyMap(), dialing = false, ringing = emptyList(), blockedBanner = false, mediaRefused = null, presetPending = null, presetRefused = null, clip = null,
         scanHistory = ScanLog.dropped(st.scanHistory),
         photo = st.photo?.let { if (it.state == ScanState.SENDING) it.copy(state = ScanState.FAILED, reason = ScanLog.SEND_FAILED) else it },
         textSend = st.textSend?.let { if (it.state == ScanState.SENDING) it.copy(state = ScanState.FAILED, reason = ScanLog.SEND_FAILED) else it },

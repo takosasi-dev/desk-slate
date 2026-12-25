@@ -29,7 +29,7 @@ public sealed class LanAndUnpairTests
 
         Assert.Null(DiscoveryProtocol.Reply(Encoding.UTF8.GetBytes("DESKSLATE-DISCOVER 1 端末"), _ => true, PcId, 47816));
 
-        var id512 = new string('a', DiscoveryProtocol.MaxDatagram - "DESKSLATE-DISCOVER 1 ".Length);
+        var id512 = new string('a', 512 - "DESKSLATE-DISCOVER 1 ".Length);
         Assert.NotNull(Reply("DESKSLATE-DISCOVER 1 " + id512, _ => true));
         Assert.Null(Reply("DESKSLATE-DISCOVER 1 " + id512 + "a", _ => true)); // 513 バイト
     }
@@ -323,6 +323,19 @@ public sealed class LanAndUnpairTests
         Assert.Single(Directory.GetFiles(Path.GetDirectoryName(fresh.FilePath)!, "identity*")); // 古い鍵の写しを残さない
     }
 
+    [Fact]
+    public async Task 鍵のファイルを消せなくても_待ち受けは続ける()
+    {
+        await using var h = Harness.Start();
+        using (new FileStream(h.Identity.FilePath, FileMode.Open, FileAccess.Read, FileShare.Read)) // ほかのアプリが開いていて消せない
+        {
+            await Assert.ThrowsAsync<IOException>(h.Server.ResetIdentityAsync);
+        }
+
+        await using var d = await h.ConnectAsync(); // 止まったままだと、起動し直すまで誰もつながらない
+        Assert.Equal(h.Identity.CertDer, d.CertDer);
+    }
+
     private static async Task<string?> AskAsync(UdpClient client, IPEndPoint to, string text)
     {
         await client.SendAsync(Encoding.ASCII.GetBytes(text), to);
@@ -348,6 +361,33 @@ public sealed class LanAndUnpairTests
     {
         using var probe = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
         return ((IPEndPoint)probe.Client.LocalEndPoint!).Port;
+    }
+
+    /// <summary>端末が送り続けていて、読むのが少し遅れても、Bye は届く(読み残したまま閉じると RST になり、送った Bye ごと捨てられる)。</summary>
+    [Fact]
+    public async Task The_goodbye_arrives_while_the_tablet_keeps_sending()
+    {
+        await using var h = Harness.Start();
+        var token = h.AddDevice("dev-1");
+        await using var d = await h.ConnectAsync();
+        await d.SendJsonAsync(MessageType.Hello, FakeDevice.Hello("dev-1", token));
+        Assert.True((await d.ReadJsonAsync<HelloAckMsg>(MessageType.HelloAck)).Ok);
+        using var stop = new CancellationTokenSource();
+        var sending = Task.Run(async () =>
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                await d.SendAsync(MessageType.PadInput, new byte[1024]);
+            }
+        });
+        await Task.Delay(50);
+        var closing = h.Server.DisconnectAsync();
+        await Task.Delay(200); // 間に adb が入る時や、端末が忙しい時
+        Assert.Equal("user", await ReadByeAsync(d));
+        await stop.CancelAsync();
+        await sending;
+        await d.DisposeAsync();
+        await closing.WaitAsync(TimeSpan.FromSeconds(5));
     }
 
     /// <summary>Ping を読み飛ばして Bye の reason を返す。Bye の前に閉じられたら null。</summary>

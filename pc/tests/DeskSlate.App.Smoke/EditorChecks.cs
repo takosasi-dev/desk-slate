@@ -104,6 +104,7 @@ internal static partial class Program
         ComboBox[] boxes =
         [
             ed.OpenKindBox, ed.Fields.MediaBox, ed.PageTargetBox, ed.AudioTargetBox, ed.AudioCommandBox, ed.AudioPresetBox, ed.AppCommandBox, ed.AppTabBox, ed.PowerCommandBox,
+            ed.Fields.SoundModeBox, ed.Fields.SoundOutputBox, ed.Fields.SoundOutput2Box, ed.Fields.AudioDeviceBox, ed.Fields.AudioDevice2Box,
             ed.LiveBox, ed.LiveMonitorBox, ed.LiveMuteBox, ed.PageProps.RowsBox, ed.PageProps.ColsBox, view.LanguageBox, view.MixerPage.QuickBox,
         ];
         foreach (var box in boxes)

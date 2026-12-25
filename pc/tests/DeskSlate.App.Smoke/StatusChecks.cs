@@ -63,6 +63,7 @@ internal static partial class Program
         CheckFit(paths, "ja");
         CheckRecentList(paths);
         CheckTablet(paths);
+        CheckPairingRefused(paths);
         CheckSettingsPage(paths);
         CheckBackupPage(paths);
         CheckMonitorDelete(paths);
@@ -474,6 +475,9 @@ internal static partial class Program
         /// <summary>届いた結果(ok か理由)。</summary>
         internal ConcurrentQueue<string> Results { get; } = new();
 
+        /// <summary>PC が開かせたページ(ShowPage)。</summary>
+        internal ConcurrentQueue<string> Pages { get; } = new();
+
         public void Dispose()
         {
             _stream?.Dispose();
@@ -481,6 +485,20 @@ internal static partial class Program
         }
 
         internal async Task ConnectAsync(int port)
+        {
+            await OpenAsync(port).ConfigureAwait(false);
+            await SendAsync(MessageType.Hello, Messages.ToJson(new HelloMsg(1, Messages.App, Id, Convert.ToBase64String(Token), DeviceName, "0.0.1", new ScreenInfo(1280, 800, 213)))).ConfigureAwait(false);
+            _ = Task.Run(AnswerAsync);
+        }
+
+        /// <summary>ペアリングを頼むだけ。返事は読まずに、閉じるまでつないだままにする。</summary>
+        internal async Task AskPairingAsync(int port, string deviceId)
+        {
+            await OpenAsync(port).ConfigureAwait(false);
+            await SendAsync(MessageType.PairRequest, Messages.ToJson(new PairRequestMsg(1, deviceId, deviceId, Convert.ToBase64String(new byte[16])))).ConfigureAwait(false);
+        }
+
+        private async Task OpenAsync(int port)
         {
             await _tcp.ConnectAsync(IPAddress.Loopback, port).ConfigureAwait(false);
             _stream = new SslStream(_tcp.GetStream());
@@ -490,8 +508,6 @@ internal static partial class Program
                 EnabledSslProtocols = SslProtocols.Tls12,
                 RemoteCertificateValidationCallback = (_, _, _, _) => true, // 相手はこの確かめの AppHost(自己署名)
             }).ConfigureAwait(false);
-            await SendAsync(MessageType.Hello, Messages.ToJson(new HelloMsg(1, Messages.App, Id, Convert.ToBase64String(Token), DeviceName, "0.0.1", new ScreenInfo(1280, 800, 213)))).ConfigureAwait(false);
-            _ = Task.Run(AnswerAsync);
         }
 
         internal Task PressAsync(string buttonId) => SendAsync(MessageType.ButtonPress, MessageJson.Serialize(new ButtonPressMsg(buttonId, ++_press)));
@@ -524,6 +540,10 @@ internal static partial class Program
                         var r = MessageJson.Deserialize<ButtonResultMsg>(f.Payload.Span);
                         Results.Enqueue(r.Ok ? RecentOps.Ok : r.Reason ?? "");
                     }
+                    else if (f.Type == (byte)MessageType.ShowPage)
+                    {
+                        Pages.Enqueue(MessageJson.Deserialize<ShowPageMsg>(f.Payload.Span).PageId);
+                    }
                 }
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
@@ -533,12 +553,85 @@ internal static partial class Program
         }
     }
 
+    /// <summary>「端末を追加」で要求を断った理由が、画面に出る(TabSpan の画面設計書 P3 と同じ)。LAN からの要求だけは、LAN に待ち受けを開かず、画面の受け口を直に呼ぶ。</summary>
+    private static void CheckPairingRefused(DataPaths paths)
+    {
+        DeviceStore.Save(paths.Devices, [.. Enumerable.Range(0, DeviceRegistry.MaxDevices).Select(i => new DeviceEntry($"dev-{i}", $"dtab {i}", new string('a', 64), DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch))]);
+        var port = FreePort();
+        WithHost(paths, new { schemaVersion = 1, port, usbEnabled = false }, new Fakes(), new FakeAdb(), host =>
+        {
+            var lines = new ConcurrentQueue<string>();
+            host.Log.Written += lines.Enqueue;
+            var view = new MainView();
+            view.Attach(host);
+            static bool Seen(UIElement e) => e.Visibility == Visibility.Visible;
+            FakeTablet Asked(string deviceId)
+            {
+                var t = new FakeTablet();
+                Await(t.AskPairingAsync(port, deviceId));
+                return t;
+            }
+
+            // 11 台目: 待っても足せないので、理由を出してそこで終わる
+            view.StartPairing();
+            using (Asked("dev-new"))
+            {
+                Check(WaitFor(() => view.PairText.Text == Strings.Get("Pair_Full")), $"11 台目の要求は、断った理由を画面に出す: {view.PairText.Text}");
+            }
+
+            Linger(600); // 残り時間の表示(250 ミリ秒ごと)で、理由を消さない
+            Check(view.PairText.Text == Strings.Get("Pair_Full") && view.PairGlyph.Text == Glyphs.Warning && Seen(view.PairGlyph) && !Seen(view.PairRing) && !Seen(view.PairButtons) && !Seen(view.PairRejectText)
+                && Seen(view.AddDeviceButton), "理由は印と文で残し、「端末を追加」を出し直す");
+            using (Asked("dev-0"))
+            {
+                Check(WaitFor(() => lines.Any(l => l.Contains("ペアリングを断った(not_accepting)", StringComparison.Ordinal))), "断って終わったら、受け付けも止めている");
+            }
+
+            view.ShowRejected("full");
+            view.ShowRejected("busy");
+            Check(view.PairText.Text == Strings.Get("Pair_Full") && !Seen(view.PairRejectText), "受け付けを閉じた後に届いた理由は出さない");
+
+            // LAN から頼まれた: 待つのは続ける(知らない相手に、ペアリングを止めさせない)
+            Await(host.UnpairAsync("dev-0"));
+            view.StartPairing();
+            var waiting = view.PairText.Text;
+            view.ShowRejected("usb_only");
+            Check(Seen(view.PairRejectText) && view.PairRejectText.Text == Strings.Get("Pair_UsbOnly") && view.PairText.Text == waiting && Seen(view.PairRing), $"LAN からの要求は、理由を下に足して待ち続ける: {view.PairRejectText.Text}");
+            Check(WaitFor(() => view.PairText.Text != waiting && view.PairText.Text != Strings.Get("Pair_Full")), $"残り時間は進む: {view.PairText.Text}");
+            view.ShowRejected("version");
+            Check(view.PairRejectText.Text == Strings.Get("Pair_UsbOnly"), "表に無い理由は出さない");
+
+            // 番号が出ている間に、別の端末から頼まれた: 番号とボタンの場所を動かさない
+            Point At(FrameworkElement e)
+            {
+                view.Measure(new Size(1024, 761));
+                view.Arrange(new Rect(0, 0, 1024, 761));
+                view.UpdateLayout();
+                return e.TranslatePoint(default, view.PairPanel);
+            }
+
+            using var first = Asked("dev-first");
+            Check(WaitFor(() => Seen(view.CodeCells)) && !Seen(view.PairRejectText), "要求が来たら番号を出し、前の理由は消す");
+            string Code() => string.Concat((string[])view.CodeCells.ItemsSource);
+            var before = (Code(), At(view.CodeCells), At(view.DenyButton), At(view.ApproveButton));
+            using var second = Asked("dev-second");
+            Check(WaitFor(() => Seen(view.PairRejectText)) && view.PairRejectText.Text == Strings.Get("Pair_Busy"), $"別の要求を断った理由を足す: {view.PairRejectText.Text}");
+            Check(Seen(view.CodeCells) && Seen(view.DenyButton) && Seen(view.ApproveButton) && before == (Code(), At(view.CodeCells), At(view.DenyButton), At(view.ApproveButton))
+                && At(view.PairRejectText).Y > At(view.ApproveButton).Y && At(view.ApproveButton).Y > 0, "番号と「拒否」「許可」は同じ場所のまま、その下に足す");
+            Check(At(view.PairRejectText).Y + view.PairRejectText.ActualHeight < view.PairPanel.ActualHeight, $"足した理由も枠の中に収まる: {At(view.PairRejectText).Y + view.PairRejectText.ActualHeight:0} / {view.PairPanel.ActualHeight:0}");
+            Click(view.DenyButton);
+            Check(WaitFor(() => view.PairText.Text == Strings.Get("Pair_Denied")) && !Seen(view.PairRejectText), "決めたら、足した理由は消す");
+            view.Detach();
+        });
+    }
+
     /// <summary>本物のセッションで: つながった・断られた・切れた が、理由つきで並ぶ。応答と時間の札。</summary>
     private static void CheckTablet(DataPaths paths)
     {
         DeviceStore.Save(paths.Devices, [FakeTablet.Entry]);
         var settings = new Settings { UsbEnabled = false, AllowScriptActions = true, Panel = SamplePanel(paths.DataDir) };
-        WithDesk(paths, new DeskAudio(Session("chrome.exe", 30)), new Fakes(), settings, (host, main) =>
+        var fakes = new Fakes();
+        WithDesk(paths, new DeskAudio(Session("chrome.exe", 30)), fakes, settings, (host, main) =>
         {
             var view = main.View;
             view.ShowSection(MainView.StatusSection);
@@ -570,6 +663,12 @@ internal static partial class Program
                 view.Refresh();
                 Layout(stage);
                 Check(FindAll<Button>(view.DeviceList).Single() == unpair, "同じ中身の描き直しで、端末の「解除」を作り直さない(押している最中に木から外れない)");
+
+                fakes.Foreground.Set("code.exe");
+                fakes.Foreground.Set("notepad.exe"); // 決まりに無い
+                fakes.Foreground.Set("game.exe");
+                Check(WaitFor(() => tablet.Pages.Count >= 2) && tablet.Pages.SequenceEqual(["page-work", "page-game"]), $"前面のアプリが変わると、決まりのあるアプリの時だけ、端末のページを 1 回ずつ切り替える: {string.Join(", ", tablet.Pages)}");
+                fakes.Foreground.Set("notepad.exe");
 
                 string Id(string label) => host.Settings.Panel.Pages[0].Buttons.Single(b => b.Label == label).Id;
                 Await(tablet.PressAsync(Id("デプロイ")));

@@ -135,8 +135,7 @@ public partial class DashboardView
 
         var shift = new TranslateTransform();
         item.RenderTransform = shift;
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        void Run(DependencyProperty p, double by) => shift.BeginAnimation(p, new DoubleAnimation(by, 0, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease });
+        void Run(DependencyProperty p, double by) => shift.BeginAnimation(p, new DoubleAnimation(by, 0, TimeSpan.FromMilliseconds(150)) { EasingFunction = Motion.Out });
         Run(TranslateTransform.XProperty, from.X - cell.Box.X);
         Run(TranslateTransform.YProperty, from.Y - cell.Box.Y);
     }

@@ -27,6 +27,7 @@ public sealed class BrokenDataTests : IDisposable
         (MessageType.ButtonPress, [("buttonId", "\"h1\""), ("pressId", "3")]),
         (MessageType.ButtonHold, [("buttonId", "\"h1\""), ("pressId", "4"), ("down", "true")]),
         (MessageType.ButtonHold, [("buttonId", "\"h1\""), ("pressId", "4"), ("down", "false")]),
+        (MessageType.DialSet, [("buttonId", "\"d1\""), ("volume", "40")]),
         (MessageType.MixerSet, [("key", "\"chrome.exe\""), ("volume", "40"), ("muted", "false")]),
         (MessageType.MixerSet, [("key", "\"master\""), ("volume", "70")]),
         (MessageType.MixerPreset, [("id", "\"p1\"")]),

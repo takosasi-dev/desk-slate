@@ -1,5 +1,5 @@
 // ソースと参照の決まり(DeskSlate の仕様書の番号): HTTP と WebSocket のクライアントは Monitors と Quake のフォルダの外に無い(AC-38・INV-8)、
-// DeskSlate.Link が DeskSlate.Platform を参照しない(AC-40 の後半・INV-14)。TabSpan の同じ名前のテストを DeskSlate の決まりに合わせて書き直した。
+// DeskSlate.Link が DeskSlate.Platform を参照しない(AC-40 の後半・INV-14)、音を開く部品と鳴らす部品を使うのは SoundPlayer.cs だけ(INV-8)。TabSpan の同じ名前のテストを DeskSlate の決まりに合わせて書き直した。
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 
@@ -9,6 +9,9 @@ public sealed partial class SourceRulesTests
 {
     [GeneratedRegex(@"\b(HttpClient|WebClient|HttpWebRequest|ClientWebSocket)\b")]
     private static partial Regex NetClients();
+
+    [GeneratedRegex(@"\b(MediaFoundationReader|StreamMediaFoundationReader|WasapiOut|WasapiPlayerBuilder)\b")]
+    private static partial Regex SoundParts();
 
     private static string SrcDir([CallerFilePath] string here = "") => Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here)!, "..", "..", "src"));
 
@@ -23,6 +26,15 @@ public sealed partial class SourceRulesTests
             .ToList();
         Assert.NotEmpty(files);
         Assert.DoesNotContain(files, f => NetClients().IsMatch(File.ReadAllText(f)));
+    }
+
+    [Fact]
+    public void INV8_音のファイルを開く部品と鳴らす部品を使うのは_SoundPlayer_だけ()
+    {
+        // 音を開く部品は URL も開ける。場所と中身を確かめてから渡す所を、1 つだけにしておく
+        var file = Assert.Single(Directory.EnumerateFiles(SrcDir(), "*.cs", SearchOption.AllDirectories),
+            f => !Under(f, "obj") && !Under(f, "bin") && SoundParts().IsMatch(File.ReadAllText(f)));
+        Assert.EndsWith(Path.Combine("DeskSlate.Platform", "SoundPlayer.cs"), file, StringComparison.Ordinal);
     }
 
     [Fact]

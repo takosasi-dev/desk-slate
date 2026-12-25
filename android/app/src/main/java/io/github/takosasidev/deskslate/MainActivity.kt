@@ -28,6 +28,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -62,7 +63,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -282,7 +282,7 @@ private fun StatusPanel(tone: Tone, label: String?, detail: String) {
 private val Wide = Modifier.fillMaxWidth()
 
 @Composable
-private fun HomeScreen(ui: UiState, connector: Connector) {
+internal fun HomeScreen(ui: UiState, connector: Connector) {
     val tone = toneOf(ui)
     Page(ui.fullScreen, header = {
         ScreenHeader(stringResource(R.string.app_name), R.string.btn_settings, logo = true, icon = Glyphs.Tune) { connector.openSettings() }
@@ -341,7 +341,7 @@ private fun PcSummary(pc: PcEntry) {
 }
 
 @Composable
-private fun PairingScreen(ui: UiState, connector: Connector) {
+internal fun PairingScreen(ui: UiState, connector: Connector) {
     Page(ui.fullScreen, header = { ScreenHeader(stringResource(R.string.pair_title)) }) {
         val code = ui.pairCode
         if (code != null) {
@@ -378,38 +378,44 @@ private fun PairingScreen(ui: UiState, connector: Connector) {
     }
 }
 
-/** 6 桁の升: 3 桁ずつに分け、出た時に左から順に浮かび上がる(1 桁 35ms ずらし、各 180ms)。升の場所は先に取っておく。 */
+/** 6 桁の升(72x96dp)が、間も入れて並ぶ幅。 */
+private const val CODE_WIDTH = 6 * 72 + 4 * 8 + 38f
+
+/** 6 桁の升: 3 桁ずつに分け、出た時に左から順に浮かび上がる(1 桁 35ms ずらし、各 180ms)。升の場所は先に取っておく。狭い画面(電話の縦)では、6 桁とも見えるまで全体を縮める。 */
 @Composable
 private fun CodeDigits(code: String) {
     val shown = remember(code) { MutableTransitionState(false).apply { targetState = true } }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        code.forEachIndexed { i, digit ->
-            if (i > 0) {
-                if (i == code.length / 2) {
-                    Box(Modifier.padding(horizontal = 12.dp).size(width = 14.dp, height = 4.dp).background(Palette.Border, RoundedCornerShape(2.dp)))
-                } else {
-                    Spacer(Modifier.width(8.dp))
+    BoxWithConstraints(contentAlignment = Alignment.Center) {
+        val k = minOf(1f, maxWidth.value / CODE_WIDTH)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            code.forEachIndexed { i, digit ->
+                if (i > 0) {
+                    if (i == code.length / 2) {
+                        Box(Modifier.padding(horizontal = 12.dp * k).size(width = 14.dp * k, height = 4.dp * k).background(Palette.Border, RoundedCornerShape(2.dp)))
+                    } else {
+                        Spacer(Modifier.width(8.dp * k))
+                    }
                 }
+                DigitSlot(digit, shown, delay = i * 35, k)
             }
-            DigitSlot(digit, shown, delay = i * 35)
         }
     }
 }
 
-/** 升の場所(72x96dp)を先に取り、中の升を [delay] ms 遅れて浮かび上がらせる。 */
+/** 升の場所を先に取り、中の升を [delay] ms 遅れて浮かび上がらせる。 */
 @Composable
-private fun DigitSlot(digit: Char, shown: MutableTransitionState<Boolean>, delay: Int) {
-    Box(Modifier.size(width = 72.dp, height = 96.dp)) {
+private fun DigitSlot(digit: Char, shown: MutableTransitionState<Boolean>, delay: Int, k: Float) {
+    Box(Modifier.size(width = 72.dp * k, height = 96.dp * k)) {
         AnimatedVisibility(
             visibleState = shown,
             enter = fadeIn(tween(180, delayMillis = delay)) + slideInVertically(tween(180, delayMillis = delay)) { it / 5 },
-        ) { DigitCell(digit) }
+        ) { DigitCell(digit, k) }
     }
 }
 
 /** 1 桁の升: 暗い窓に Accent の等幅の数字(機材の表示窓のように、上の縁を暗く、下の縁を明るく)。 */
 @Composable
-private fun DigitCell(digit: Char) {
+private fun DigitCell(digit: Char, k: Float) {
     val shape = MaterialTheme.shapes.medium
     Box(
         Modifier.fillMaxSize()
@@ -417,12 +423,12 @@ private fun DigitCell(digit: Char) {
             .border(1.dp, Palette.Accent.copy(alpha = 0.45f), shape)
             .drawBehind {
                 // 窓のくぼみ: 上に影、下に照り返し
-                val k = 12.dp.toPx()
-                drawLine(Palette.KeyShade, Offset(k, 3.dp.toPx()), Offset(size.width - k, 3.dp.toPx()), 3.dp.toPx())
-                drawLine(Palette.KeyEdge.copy(alpha = 0.6f), Offset(k, size.height - 2.dp.toPx()), Offset(size.width - k, size.height - 2.dp.toPx()), 1.dp.toPx())
+                val side = 12.dp.toPx()
+                drawLine(Palette.KeyShade, Offset(side, 3.dp.toPx()), Offset(size.width - side, 3.dp.toPx()), 3.dp.toPx())
+                drawLine(Palette.KeyEdge.copy(alpha = 0.6f), Offset(side, size.height - 2.dp.toPx()), Offset(size.width - side, size.height - 2.dp.toPx()), 1.dp.toPx())
             },
         contentAlignment = Alignment.Center,
     ) {
-        Text(digit.toString(), fontSize = 52.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, color = Palette.Accent)
+        Text(digit.toString(), fontSize = dpSp(52f * k), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, color = Palette.Accent)
     }
 }

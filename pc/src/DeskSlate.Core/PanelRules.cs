@@ -129,6 +129,9 @@ public static partial class PanelRules
         AudioAction a => CheckAudio(a),
         AppAction a => CheckApp(a),
         PowerAction p => CheckPower(p),
+        SoundAction s => CheckSound(s),
+        TimerAction t => CheckTimer(t),
+        CloseAction c => !IsExeName(c.Exe) ? "close_exe" : c.Exe == "applicationframehost.exe" ? "close_store" : null, // ストアのアプリはどれも同じ名前なので、1 つを閉じるつもりが全部閉じる
         _ => "bad_kind",
     };
 
@@ -139,7 +142,33 @@ public static partial class PanelRules
         : action.Text.Count(c => c is '\n' or '\t') > TextAction.MaxKeys ? "text_too_many_keys"
         : null;
 
-    /// <summary>「トグル」: A・B にトグルとマルチを入れない(toggle_nested)、押している間だけ押すキーも入れない(hold_nested)。A・B はその種類の判定、B の見た目はラベル・色・記号の判定も通す。</summary>
+    /// <summary>
+    /// 「音を鳴らす」: sound_command(play・stopAll)・network_path・sound_path(手元のドライブの絶対パスでない。URL も)・sound_type(選べる形のファイルでない)・sound_mode・sound_volume(1〜100)。
+    /// 全部止める(stopAll)は、ほかの項目を見ない。
+    /// </summary>
+    public static string? CheckSound(SoundAction action) => action.Command switch
+    {
+        "stopAll" => null,
+        "play" => CheckSoundFile(action.Path) ?? (!SoundAction.Modes.Contains(action.Mode) ? "sound_mode" : action.Volume is < 1 or > 100 ? "sound_volume" : null),
+        _ => "sound_command",
+    };
+
+    /// <summary>鳴らせるファイルの場所か(中身は、鳴らす直前に SoundAction.LooksLikeSound で見る)。Platform の SoundPlayer も同じ判定で見直す(音の部品は URL も開く。INV-8)。</summary>
+    public static string? CheckSoundFile(string? path) =>
+        path is null || !LocalDrivePath().IsMatch(path) ? (path is not null && IsNetworkPath(path) ? "network_path" : "sound_path")
+        : IsNetworkPath(path) ? "network_path"
+        : SoundAction.Extensions.Contains(Path.GetExtension(path).ToLowerInvariant()) ? null : "sound_type";
+
+    /// <summary>「タイマー」: timer_kind(countdown・stopwatch・counter)・timer_length(1 秒〜23:59:59)・timer_step(0 以外の -100〜100)と、終わりに鳴らす音の場所の判定。</summary>
+    public static string? CheckTimer(TimerAction action) => action.Kind switch
+    {
+        "countdown" => action.Seconds is < 1 or > TimerAction.MaxSeconds ? "timer_length" : action.Sound is null ? null : CheckSoundFile(action.Sound),
+        "stopwatch" => null,
+        "counter" => action.Step is 0 or < -TimerAction.MaxStep or > TimerAction.MaxStep ? "timer_step" : null,
+        _ => "timer_kind",
+    };
+
+    /// <summary>「トグル」: A・B にトグルとマルチを入れない(toggle_nested)、押している間だけの動作(hold_nested)とタイマー(timer_nested)も入れない。A・B はその種類の判定、B の見た目はラベル・色・記号の判定も通す。</summary>
     public static string? CheckToggle(ToggleAction action, Panel? panel = null)
     {
         if (action.A is ToggleAction or MultiAction || action.B is ToggleAction or MultiAction)
@@ -147,16 +176,21 @@ public static partial class PanelRules
             return "toggle_nested";
         }
 
-        if (action.A is KeysAction { Hold: true } || action.B is KeysAction { Hold: true })
+        if (action.A.WhileHeld || action.B.WhileHeld)
         {
             return "hold_nested";
+        }
+
+        if (action.A is TimerAction || action.B is TimerAction)
+        {
+            return "timer_nested";
         }
 
         return CheckAction(action.A, panel) ?? CheckAction(action.B, panel)
             ?? CheckLooksOf(action.LabelB ?? "", action.ColorB ?? PanelLimits.Colors[0], action.IconB);
     }
 
-    /// <summary>「マルチアクション」: multi_empty・multi_too_many・multi_nested・hold_nested・multi_delay と、各ステップの種類の判定。</summary>
+    /// <summary>「マルチアクション」(どれか 1 つを実行する物も): multi_empty・multi_too_many・multi_nested・hold_nested・timer_nested・multi_delay と、各ステップの種類の判定。</summary>
     public static string? CheckMulti(MultiAction action, Panel? panel = null)
     {
         var steps = action.Steps ?? [];
@@ -177,9 +211,14 @@ public static partial class PanelRules
                 return "multi_nested";
             }
 
-            if (step.Action is KeysAction { Hold: true })
+            if (step.Action.WhileHeld)
             {
                 return "hold_nested";
+            }
+
+            if (step.Action is TimerAction)
+            {
+                return "timer_nested";
             }
 
             if (step.DelayMs is < 0 or > MultiAction.MaxDelayMs)
@@ -197,29 +236,40 @@ public static partial class PanelRules
     }
 
     /// <summary>
-    /// 「長く押した時の動作」(無ければ null): long_hold(押している間だけ押すキーは、普段の動作でも長く押した時の動作でも一緒に使えない)・
-    /// long_toggle(トグルの側はボタンに 1 つだけ覚える)と、その種類の判定。
+    /// 「長く押した時の動作」(無ければ null): long_timer(タイマーは、長く押すと初めに戻す。タイマーを長く押した時の動作にもできない)・
+    /// long_hold(押している間だけの動作は、普段の動作でも長く押した時の動作でも一緒に使えない)・long_dial(音量のつまみも同じ)・long_toggle(トグルの側はボタンに 1 つだけ覚える)と、その種類の判定。
     /// </summary>
-    public static string? CheckLong(PanelButtonDef button, Panel? panel = null) => button.LongAction switch
+    public static string? CheckLong(PanelButtonDef button, Panel? panel = null) =>
+        button is { LongOnly: false, LongAction: null } ? null
+        : (LongClash(button.Action) ?? (button.LongAction is { } a ? LongClash(a) ?? (a is ToggleAction ? "long_toggle" : CheckAction(a, panel)) : null));
+
+    // 長く押すことに自分の意味がある動作(ButtonAction.OwnTouch)
+    private static string? LongClash(ButtonAction a) => a switch
     {
-        _ when button is { LongOnly: true, NeedsLongPress: false } => "long_hold",
-        null => null,
-        KeysAction { Hold: true } => "long_hold",
-        _ when button.Action is KeysAction { Hold: true } => "long_hold",
-        ToggleAction => "long_toggle",
-        var a => CheckAction(a, panel),
+        TimerAction => "long_timer",
+        { WhileHeld: true } => "long_hold",
+        AudioAction { Dial: true } => "long_dial",
+        _ => null,
     };
 
     /// <summary>「ページへ移る」: page_missing(空。panel を渡せば、そのパネルに無いページも)。</summary>
     public static string? CheckPage(PageAction action, Panel? panel = null) =>
         string.IsNullOrEmpty(action.PageId) || (panel is not null && !panel.Pages.Any(p => p.Id == action.PageId)) ? "page_missing" : null;
 
-    /// <summary>「音量とマイク」: audio_target(master・mic・exe 名)・audio_command(mic は toggleMute だけ)・audio_step(up・down の量 1〜25)。</summary>
+    /// <summary>
+    /// 「音量とマイク」: audio_target(master・mic・exe 名)・audio_command(mic は toggleMute と hold だけ、hold は mic だけ)・audio_step(up・down の量 1〜25)・
+    /// audio_level(set の音量 0〜100)・audio_preset・audio_device(output の切り替える先が無い)。
+    /// </summary>
     public static string? CheckAudio(AudioAction action)
     {
         if (action.Command == "preset")
         {
             return string.IsNullOrEmpty(action.Preset) ? "audio_preset" : null; // あるかは設定を見て PanelRunner が決める(消したら not_found)
+        }
+
+        if (action.Command == "output")
+        {
+            return action.Device is null ? "audio_device" : null; // つながっているかは押した時に見る
         }
 
         var target = action.Target ?? "";
@@ -228,12 +278,17 @@ public static partial class PanelRules
             return "audio_target";
         }
 
-        if (action.Command is not ("toggleMute" or "up" or "down") || (target == "mic" && action.Command != "toggleMute"))
+        if (target == "mic" ? action.Command is not ("toggleMute" or "hold") : action.Command is not ("toggleMute" or "up" or "down" or "set" or "dial"))
         {
             return "audio_command";
         }
 
-        return action.Command != "toggleMute" && action.Step is < 1 or > 25 ? "audio_step" : null;
+        return action.Command switch
+        {
+            "up" or "down" when action.Step is < 1 or > 25 => "audio_step",
+            "set" when action.Level is not (>= 0 and <= 100) => "audio_level",
+            _ => null,
+        };
     }
 
     /// <summary>「DeskSlate 自身」: app_command(openTab・panic)・app_tab(openTab のタブが panel・mixer・dashboard・scan・pad でない)。</summary>
@@ -248,7 +303,7 @@ public static partial class PanelRules
     public static string? CheckPower(PowerAction action) => action.Command is "lock" or "sleep" ? null : "power_command";
 
     /// <summary>
-    /// ボタンに出す値: live_source(clock・cpu・memory・media・monitor:&lt;ID&gt;・mute:&lt;master|mic|exe 名&gt;・running:&lt;exe 名&gt;)。監視の ID があるかは見ない(設定が要る)。
+    /// ボタンに出す値: live_source(clock・cpu・memory・media・output・monitor:&lt;ID&gt;・mute:&lt;master|mic|exe 名&gt;・running:&lt;exe 名&gt;)。監視の ID があるかは見ない(設定が要る)。
     /// </summary>
     public static string? CheckLive(string? live)
     {

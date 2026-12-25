@@ -1,7 +1,7 @@
 // serve の偽の実行器: 何も開かず、注入せず、起動しない。呼ばれたら RUN で始まる 1 行を出すだけ(中身の文字は出さない。INV-11)。
-// --sample-panel の見本のパネル(4 ページ。開く・キー・メディア・スクリプト、3 ページ目に 2026-11-26 の 7 種とボタンに出す値、
-// 4 ページ目に 2026-11-29 の状態で点くボタン・再生中の曲・アプリのアイコン、pageRules に code.exe)と、
-// Phase 3〜5 の偽の音・クリップボード、偽の電源(RUN power lock)・マイク(RUN mic muted=true)、偽の再生中の曲(Sample Song)・アイコン・窓を前へ出す口もここに置く。
+// --sample-panel の見本のパネル(5 ページとフォルダ 2 つ。開く・キー・メディア・スクリプト、3 ページ目に 2026-11-26 の 7 種とボタンに出す値、
+// 4 ページ目に 2026-11-29 の状態で点くボタン・再生中の曲・アプリのアイコン、5 ページ目に 2026-12-24 のつまみ・タイマー・音・ランダム・閉じる、pageRules に code.exe)と、
+// Phase 3〜5 の偽の音・クリップボード、偽の音の部品(RUN sound start。鳴らさない)、偽の電源(RUN power lock)・マイク(RUN mic muted=true)、偽の再生中の曲(Sample Song)・アイコン・窓を前へ出す口もここに置く。
 // ロック・スリープ・ミュート・前面の切り替えは本物を呼ばない。
 using System.Globalization;
 using DeskSlate.Core;
@@ -183,6 +183,43 @@ internal sealed class ServeAudio(Action<string> output, int apps = 2) : IAudioDe
         + (muted is { } m ? " muted=" + (m ? "true" : "false") : "");
 }
 
+/// <summary>偽の音の部品: 鳴らさず、RUN sound の行だけを出す。どのファイルも 1 回 4 秒とみなし、終われば ended を呼ぶ(くり返しは止めるまで続く)。</summary>
+internal sealed class ServeSounds(Action<string> output) : ISoundPlayer
+{
+    private static readonly TimeSpan Length = TimeSpan.FromSeconds(4);
+
+    public ISoundVoice? Play(SoundRequest request, Action ended)
+    {
+        output($"RUN sound start volume={((int)Math.Round(request.Gain * 100, MidpointRounding.AwayFromZero)).ToString(CultureInfo.InvariantCulture)} loop={(request.Loop ? "true" : "false")} device={request.DeviceId ?? "default"}");
+        return new Voice(output, request.Loop, ended);
+    }
+
+    private sealed class Voice : ISoundVoice
+    {
+        private readonly Action<string> _output;
+        private readonly long _start = Environment.TickCount64;
+        private readonly Timer? _end;
+        private int _stopped;
+
+        public Voice(Action<string> output, bool loop, Action ended)
+        {
+            _output = output;
+            _end = loop ? null : new Timer(_ => ended(), null, Length, Timeout.InfiniteTimeSpan);
+        }
+
+        public TimeSpan Left => TimeSpan.FromMilliseconds(Math.Max(0, Length.TotalMilliseconds - (Environment.TickCount64 - _start)));
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _stopped, 1) == 0)
+            {
+                _end?.Dispose();
+                _output("RUN sound stop");
+            }
+        }
+    }
+}
+
 /// <summary>偽のクリップボード: 書かずに、長さだけを RUN の 1 行で出す(中身は出さない。INV-11)。</summary>
 internal sealed class ServeClipboard(Action<string> output) : IClipboard
 {
@@ -282,6 +319,12 @@ internal sealed class ServeFocus(Action<string> output) : IWindowFocus
         output("RUN focus");
         return true;
     }
+
+    public bool? Close(string exe)
+    {
+        output("RUN close");
+        return true;
+    }
 }
 
 /// <summary>偽の電源: ロックもスリープもせず、RUN power の 1 行を出して成功を返す。</summary>
@@ -351,13 +394,16 @@ internal sealed class LateRunner(Func<IActionRunner> runner) : IActionRunner
 internal static class SamplePanel
 {
     public const string ScriptName = "sample.ps1";
+    public const string SoundName = "sample.wav";
 
-    /// <summary>dataDir に sample.ps1(exit 0 だけ)を作って承認し、見本のパネルを返す。</summary>
+    /// <summary>dataDir に sample.ps1(exit 0 だけ)を作って承認し、sample.wav(中身の無い印だけ。鳴らさない)も置いて、見本のパネルを返す。</summary>
     public static Panel Create(string dataDir, DateTimeOffset now)
     {
         var path = Path.Combine(dataDir, ScriptName);
         File.WriteAllText(path, "exit 0\n");
         var script = ScriptApproval.Approve(new ScriptAction { Path = path }, ScriptApproval.Inspect(path)!, now);
+        var sound = new SoundAction { Path = Path.Combine(dataDir, SoundName) };
+        File.WriteAllBytes(sound.Path, "RIFF\0\0\0\0WAVE"u8.ToArray());
 
         static PanelButtonDef B(string id, int row, int col, string label, string color, string? icon, ButtonAction action) =>
             new() { Id = id, Row = row, Col = col, Label = label, Color = color, Icon = icon, Action = action };
@@ -430,6 +476,56 @@ internal static class SamplePanel
                         B("s-notepad", 0, 2, "notepad", "gray", PanelLimits.ExeIcon,
                             new OpenAction { Kind = "app", Target = @"C:\Windows\System32\notepad.exe", FocusIfRunning = true }) with { Live = "running:notepad.exe" },
                     ],
+                },
+                new PanelPageDef
+                {
+                    Id = "sample-p5", Name = "机",
+                    Buttons =
+                    [
+                        // なぞる音量のつまみ(3 つ目は、いつも居ないアプリ = 動かせない)と、出力先・せき払い
+                        B("s-dial", 0, 0, "全体", "teal", "sound", new AudioAction { Command = "dial" }),
+                        B("s-dial-app", 0, 1, "ブラウザ", "blue", "web", new AudioAction { Command = "dial", Target = "browser.exe" }),
+                        B("s-dial-gone", 0, 2, "居ないアプリ", "purple", "game", new AudioAction { Command = "dial", Target = "no-such-app.exe" }),
+                        B("s-output", 0, 3, "ヘッドホン", "gray", "headphones", new AudioAction
+                        {
+                            Command = "output", Device = new DeviceRef { Id = "serve-speakers", Name = "Speakers" }, Device2 = new DeviceRef { Id = "serve-headphones", Name = "Headphones" },
+                        }),
+                        B("s-cough", 0, 4, "せき払い", "red", "micOff", new AudioAction { Target = "mic", Command = "hold" }),
+
+                        // タイマー(短い方は、終わると音も鳴る)・ストップウォッチ・カウンター・決めた音量
+                        B("s-tea", 1, 0, "お茶", "green", "timer", new TimerAction { Kind = "countdown", Seconds = 5, Sound = sound.Path }),
+                        B("s-noodle", 1, 1, "カップ麺", "orange", "timer", new TimerAction { Kind = "countdown", Seconds = 180 }),
+                        B("s-watch", 1, 2, "作業時間", "teal", "stopwatch", new TimerAction { Kind = "stopwatch" }),
+                        B("s-count", 1, 3, "倒した数", "yellow", "plus", new TimerAction { Kind = "counter" }),
+                        B("s-set", 1, 4, "30 にする", "gray", "volumeDown", new AudioAction { Command = "set", Level = 30 }),
+
+                        B("s-sound", 2, 0, "拍手", "orange", "sound", sound),
+                        B("s-loop", 2, 1, "待機の曲", "purple", "music", sound with { Mode = "loop", Volume = 40 }),
+                        B("s-random", 2, 2, "ランダム", "gray", "shuffle", new MultiAction
+                        {
+                            Random = true,
+                            Steps = [new MultiStep { Action = new MediaAction { Command = "next" } }, new MultiStep { Action = new MediaAction { Command = "prev" } }],
+                        }),
+                        B("s-folder", 2, 3, "効果音", "orange", "folder", new PageAction { PageId = "sample-f1" }),
+                        B("s-close", 2, 4, "メモ帳を閉じる", "red", "close", new CloseAction { Exe = "notepad.exe" }),
+                    ],
+                },
+                new PanelPageDef
+                {
+                    Id = "sample-f1", Name = "効果音", Rows = 2, Cols = 3, Folder = true,
+                    Buttons =
+                    [
+                        B("s-fx1", 0, 0, "正解", "yellow", "sound", sound),
+                        B("s-fx2", 0, 1, "不正解", "purple", "sound", sound with { Mode = "restart" }),
+                        B("s-fx3", 0, 2, "太鼓", "orange", "sound", sound with { Mode = "overlap" }),
+                        B("s-stop", 1, 0, "音を止める", "red", "stop", new SoundAction { Command = "stopAll" }),
+                        B("s-deep", 1, 2, "もっと", "gray", "folder", new PageAction { PageId = "sample-f2" }),
+                    ],
+                },
+                new PanelPageDef
+                {
+                    Id = "sample-f2", Name = "もっと", Rows = 1, Cols = 2, Folder = true,
+                    Buttons = [B("s-fx4", 0, 0, "雷", "blue", "sound", sound), B("s-home", 0, 1, "作業へ", "teal", "home", new PageAction { PageId = "sample-p1" })],
                 },
             ],
             PageRules = [new PageRule { Exe = "code.exe", PageId = "sample-p2" }],

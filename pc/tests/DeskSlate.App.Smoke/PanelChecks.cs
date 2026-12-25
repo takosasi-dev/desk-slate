@@ -20,7 +20,7 @@ internal static partial class Program
         public FakeClipboard Clipboard { get; } = new();
         public FakeMetrics Metrics { get; } = new();
         public FakeProbes Probes { get; } = new();
-        public FakeSensors Sensors { get; } = new();
+        public ISensorClient Sensors { get; init; } = new FakeSensors();
         public FakeSensorTask SensorTask { get; } = new();
         public FakeQuake Quake { get; } = new();
         public FakeResume Resume { get; } = new();
@@ -29,6 +29,7 @@ internal static partial class Program
         public FakeNowPlaying NowPlaying { get; } = new();
         public FakeIcons Icons { get; } = new();
         public FakeFocus Focus { get; } = new();
+        public FakeSounds Sounds { get; } = new();
 
         public IReadOnlyList<string> Running() => ["code.exe", "explorer.exe", "game.exe", "notepad.exe"];
 
@@ -39,11 +40,11 @@ internal static partial class Program
              new("discord.exe", "Discord", @"C:\SampleApps\Discord\discord.exe")];
     }
 
-    /// <summary>AppHost は必ずここで作る(電源とマイク・再生中の曲・アイコン・窓を前へ出す口も偽。null を渡すと本物のロック・スリープ・マイク・依頼者の曲になる)。</summary>
+    /// <summary>AppHost は必ずここで作る(電源とマイク・再生中の曲・アイコン・窓を前へ出す口・音を鳴らす口も偽。null を渡すと本物のロック・スリープ・マイク・依頼者の曲・音になる)。</summary>
     private static AppHost NewHost(Fakes f, FakeRunKey? runKey = null, FakeAdb? adb = null, FakeHotKeys? hotKeys = null, IClock? clock = null) =>
         new(runKey ?? new FakeRunKey(), adb ?? new FakeAdb(), (hotKeys ?? new FakeHotKeys()).Register, clock, f.Opener, f.Keys, f.Scripts, f.Foreground, f.Running,
             f.Audio, f.Clipboard, f.Metrics, f.Probes, f.Sensors, f.SensorTask, f.Quake, f.Resume.Watch, f.Power, f.Mic, f.Windows,
-            f.NowPlaying, f.Icons, f.Focus);
+            f.NowPlaying, f.Icons, f.Focus, f.Sounds);
 
     /// <summary>単色の小さな絵(偽の口の絵。依頼者のジャケットやアイコンではない)。</summary>
     private static byte[] SolidImage(System.Windows.Media.Imaging.BitmapEncoder encoder, int size)
@@ -94,6 +95,12 @@ internal static partial class Program
         {
             Calls++;
             return Result;
+        }
+
+        public bool? Close(string exe)
+        {
+            Calls++;
+            return Result ? true : null;
         }
     }
 

@@ -18,6 +18,19 @@ public class MessagesTests
             Json(new PhotoResultMsg(7, true, FileName: "DeskSlate_20261124_100000.jpg")));
     }
 
+    /// <summary>ほかの試験は定数と比べるので、端末に届く文字そのものは、ここで見る。</summary>
+    [Fact]
+    public void 断る理由の文字は仕様書の表のとおり()
+    {
+        string[] table = ["disabled", "panic", "blocked_app", "unknown_button", "not_found", "not_approved", "busy", "timeout", "exit_code", "launch_failed",
+            "not_typable", "too_long", "not_jpeg", "too_large", "hash_mismatch", "write_failed", "unknown_key"];
+        string[] later = ["full", "empty", "long_press"]; // 後から足した物
+        var fields = typeof(Reasons).GetFields().Select(f => (f.Name, Value: (string)f.GetRawConstantValue()!)).ToList();
+
+        Assert.Equal([.. table, .. later], fields.Select(f => f.Value));
+        Assert.All(fields, f => Assert.Equal(f.Name, f.Value.Replace("_", "", StringComparison.Ordinal), ignoreCase: true)); // 名前と文字の取り違えも無い
+    }
+
     [Fact]
     public void 値の無い項目は書かない()
     {

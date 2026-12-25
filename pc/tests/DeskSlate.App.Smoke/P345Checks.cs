@@ -45,7 +45,10 @@ internal static partial class Program
 
         public void SetSession(string id, float? volume, bool? muted) => Sets.Add(id);
 
-        public IReadOnlyList<AudioOutput> Outputs() => Devices;
+        /// <summary>今つながっている再生デバイス(抜き差しの確かめで入れ替える。ミキサーのスレッドも読むので、中身は書き換えない)。</summary>
+        public AudioOutput[] Plugged { get; set; } = Devices;
+
+        public IReadOnlyList<AudioOutput> Outputs() => Plugged;
 
         public bool SetDefault(string deviceId)
         {

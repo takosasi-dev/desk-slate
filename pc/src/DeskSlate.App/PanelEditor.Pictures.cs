@@ -69,10 +69,13 @@ public partial class PanelEditor
 
     // ===== 選ぶ・落とす =====
 
-    /// <summary>落とそうとしている物が画像のファイル 1 つだけなら、その場所。</summary>
-    internal static string? PictureIn(IDataObject data) =>
+    /// <summary>落とそうとしている物がファイル 1 つだけで、拡張子が extensions のどれかなら、その場所。</summary>
+    internal static string? FileIn(IDataObject data, IReadOnlyList<string> extensions) =>
         data.GetDataPresent(DataFormats.FileDrop) && data.GetData(DataFormats.FileDrop) is string[] { Length: 1 } files
-        && PictureFile.Extensions.Contains(Path.GetExtension(files[0]), StringComparer.OrdinalIgnoreCase) ? files[0] : null;
+        && extensions.Contains(Path.GetExtension(files[0]), StringComparer.OrdinalIgnoreCase) ? files[0] : null;
+
+    /// <summary>落とそうとしている物が画像のファイル 1 つだけなら、その場所。</summary>
+    internal static string? PictureIn(IDataObject data) => FileIn(data, PictureFile.Extensions);
 
     /// <summary>「画像を選ぶ…」。sideB はトグルの B の側の記号。</summary>
     internal void PickPicture(bool sideB)

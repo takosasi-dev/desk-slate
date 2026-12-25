@@ -42,7 +42,7 @@
         </Style>
     </UserControl.Resources>
     <StackPanel>
-        <TextBlock Text="{local:Str Multi_Note}" Style="{StaticResource NoteText}" Margin="0,0,0,10" />
+        <TextBlock x:Name="Note" Style="{StaticResource NoteText}" Margin="0,0,0,10" />
         <Grid x:Name="Host" Background="Transparent" PreviewKeyDown="OnKey">
             <Border x:Name="Open" Margin="10,0,0,10" Padding="11,8,0,4" BorderThickness="2,0,0,0" BorderBrush="{DynamicResource AccentLineBrush}">
                 <StackPanel>
@@ -58,8 +58,10 @@
                         <TextBlock x:Name="PartCaption" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
                     </DockPanel>
                     <local:ActionFields x:Name="Fields" ForInner="True" />
-                    <TextBlock Text="{local:Str Multi_Delay}" Style="{StaticResource FieldCaption}" Margin="0,12,0,5" />
-                    <TextBox x:Name="DelayBox" Width="110" HorizontalAlignment="Left" FontFamily="{DynamicResource MonoFont}" AutomationProperties.Name="{local:Str Multi_Delay}" LostFocus="OnDelayLeft" KeyDown="OnDelayEnter" />
+                    <StackPanel x:Name="DelayPart">
+                        <TextBlock Text="{local:Str Multi_Delay}" Style="{StaticResource FieldCaption}" Margin="0,12,0,5" />
+                        <TextBox x:Name="DelayBox" Width="110" HorizontalAlignment="Left" FontFamily="{DynamicResource MonoFont}" AutomationProperties.Name="{local:Str Multi_Delay}" LostFocus="OnDelayLeft" KeyDown="OnDelayEnter" />
+                    </StackPanel>
                 </StackPanel>
             </Border>
         </Grid>

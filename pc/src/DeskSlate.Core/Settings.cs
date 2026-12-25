@@ -44,6 +44,9 @@ public sealed record Settings
     public string PanicHotkey { get; init; } = "Ctrl+Alt+P";
     public IReadOnlyList<string> BlockedApps { get; init; } = [];
     public Panel Panel { get; init; } = new();
+
+    /// <summary>カウンターのボタンの今の数(ボタンの ID → 数。2026-12-24)。起動し直しても続く。ボタンが無くなったら消す。</summary>
+    public IReadOnlyDictionary<string, int> Counters { get; init; } = new Dictionary<string, int>();
     public int ScriptTimeoutSec { get; init; } = 60;
     public int MixerPollMs { get; init; } = 500;
     public IReadOnlyList<string> MixerPinned { get; init; } = [];
@@ -96,6 +99,7 @@ public sealed record Settings
             MixerPresets = presets,
             MixerCurrentPreset = presets.Any(p => p.Id == MixerCurrentPreset) ? MixerCurrentPreset! : "", // 消したプリセットは指さない
             Panel = (Panel ?? d.Panel).Normalize(),
+            Counters = TimerAction.Normal(Counters),
             Dashboard = (Dashboard ?? d.Dashboard).Normalize(),
             Monitors = NormalizeMonitors((Monitors ?? []).Where(m => m is not null).ToList()),
             PhotoDir = PhotoDir ?? d.PhotoDir,

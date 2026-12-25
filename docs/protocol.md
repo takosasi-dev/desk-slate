@@ -66,7 +66,8 @@ PC 側の実装は `pc\src\DeskSlate.Core`(`FrameCodec.cs` `LinkMessages.cs` `Me
 - `protocolVersion` が 1 でない、または `app` が無い・`"deskslate"` でない `Hello` には、トークンを見る前に `HelloAck(ok=false, reason=version)` を返す(認証の失敗には数えない)。
 - トークンが合わなければ `HelloAck(ok=false, reason=auth)`。PC はトークンの SHA-256 だけを台帳(`devices.json`、10 台まで)に持つ。
 - 認証が済むまで、PC は `HelloAck` `Pair*` `Bye` のほかを送らず、機能のメッセージを 1 つも実行しない。
-- 認証の後、PC は 1 秒ごとに `Ping` を送り、5 秒の間 `Pong` もほかのメッセージも来なければ切る。
+- 認証の後、PC は 1 秒ごとに `Ping` を送り、5 秒の間 `Pong` もほかのメッセージも来なければ切る。端末も、5 秒の間 PC から何も届かなければ切ってつなぎ直す。
+- PC は `Bye` を送った後、端末が閉じるのを 1 秒まで待つ(その間に届いた枠は読み捨てる。読み残したまま閉じると、送った `Bye` も捨てられるため)。
 
 ### ペアリング
 
@@ -81,17 +82,19 @@ PC 側の実装は `pc\src\DeskSlate.Core`(`FrameCodec.cs` `LinkMessages.cs` `Me
 |---|---|---|---|
 | 0x41 | Reject | PC → 端末 | `{ forType, reason }`。`forType` は断ったメッセージの type の番号(10 進の数) |
 | 0x50 | Features | PC → 端末 | `{ panel, mixer, dashboard, scan, pad, panic, typeText?, typeEnter?, clipRead? }`(すべて真偽)。後ろの 3 つは真の時だけ書く(下の「端末で打つ」) |
-| 0x51 | PanelLayout | PC → 端末 | `{ pages: [ { id, name, rows, cols, buttons: [ { id, row, col, label, color, icon?, hold?, onLabel?, onColor?, onIcon?, art?, long? } ] } ] }`。`hold` は押している間だけ押すキーのボタン、`long` は長く押した時の動作のあるボタンで、どちらも真の時だけ書く。`on*` は状態が真の間の見た目、`art` はボタンの絵の印(下の「パネル」) |
+| 0x51 | PanelLayout | PC → 端末 | `{ pages: [ { id, name, rows, cols, folder?, buttons: [ { id, row, col, label, color, icon?, hold?, onLabel?, onColor?, onIcon?, art?, long?, dial? } ] } ] }`。`hold` は押している間だけ効くボタン(キーと、マイクを切る)、`long` は長く押した時の動作のあるボタン、`dial` は音量のつまみ、`folder` はフォルダのページで、どれも真の時だけ書く。`on*` は状態が真の間の見た目、`art` はボタンの絵の印(下の「パネル」) |
 | 0x52 | ButtonPress | 端末 → PC | `{ buttonId, pressId, long? }`。`long` は長く押した時で、真の時だけ書く(下の「パネル」) |
 | 0x53 | ButtonResult | PC → 端末 | `{ pressId, ok, reason?, detail? }` |
 | 0x54 | ShowPage | PC → 端末 | `{ pageId, force? }`。`force` が真なら「ページへ移る」のボタンからの物 |
-| 0x55 | ButtonLive | PC → 端末 | `{ values: { "<ボタンの ID>": "<短い文字>" }, states?: { "<ボタンの ID>": 真偽 } }`。ボタンに出す値と状態(真 = 点いている)。変わったボタンだけを載せる。`values` はいつも書く(変わった値が無ければ `{}`) |
+| 0x55 | ButtonLive | PC → 端末 | `{ values: { "<ボタンの ID>": "<短い文字>" }, states?: { "<ボタンの ID>": 真偽 }, levels?: { "<ボタンの ID>": 数 } }`。ボタンに出す値と状態(真 = 点いている)と、量(つまみの音量 0〜100、タイマーの残り 1〜100 %。−1 = 無い)。変わったボタンだけを載せる。`values` はいつも書く(変わった値が無ければ `{}`) |
 | 0x56 | ShowTab | PC → 端末 | `{ tab }`。`panel` `mixer` `dashboard` `scan` `pad` のどれか |
-| 0x57 | ButtonHold | 端末 → PC | `{ buttonId, pressId, down }`。押している間だけ押すキーのボタン(下の「パネル」) |
+| 0x57 | ButtonHold | 端末 → PC | `{ buttonId, pressId, down }`。押している間だけ効くボタン(下の「パネル」) |
 | 0x58 | NowPlaying | PC → 端末 | `{ title, artist, playing, positionMs?, durationMs?, artId?, canSeek? }`。`canSeek` は位置を移せる曲の時だけ `true`。再生中の曲。再生の情報が無い時は `title` が `""`(下の「再生中の曲」) |
 | 0x59 | NowPlayingArt | PC → 端末 | バイナリ(下の 6)。ジャケットの絵 |
 | 0x5A | MediaCommand | 端末 → PC | `{ command, positionMs? }`。`playPause` `next` `prev` `seek` のどれか。`seek` だけが `positionMs`(0 以上。移る先)を持つ |
 | 0x5B | ButtonArt | PC → 端末 | バイナリ(下の 6)。ボタンの絵(exe のアイコンか、PC で選んだ画像) |
+| 0x5C | TimerDone | PC → 端末 | `{ buttonId }`。そのタイマーの時間になった(下の「タイマー・つまみ・フォルダ」) |
+| 0x5D | DialSet | 端末 → PC | `{ buttonId, volume }`。つまみをなぞって決めた音量(0〜100 の整数。差ではなく値そのもの) |
 | 0x60 | MixerState | PC → 端末 | `{ master: { volume, muted }, rows: [ { key, name, volume, muted, active, art? } ], noDevice, device?, presets?: [ { id, name, device } ], currentPreset?, canUndo?, canSave?, outputs?: [ { id, name } ], output?, mic?: { muted } }` |
 | 0x61 | MixerSet | 端末 → PC | `{ key, volume?, muted? }` |
 | 0x62 | MixerPreset | 端末 → PC | `{ id }`。音量プリセットを当てる |
@@ -134,16 +137,16 @@ PC 側の実装は `pc\src\DeskSlate.Core`(`FrameCodec.cs` `LinkMessages.cs` `Me
 | `bytes` | 写真の全体の長さ(バイト) |
 | `sha256` | 小文字の 16 進 64 文字 |
 | `color` | `gray` `red` `orange` `yellow` `green` `teal` `blue` `purple` |
-| `icon` `onIcon` | 記号の名前。`play` `pause` `next` `prev` `volumeUp` `volumeDown` `mute` `mic` `folder` `file` `web` `terminal` `code` `keyboard` `camera` `star` `home` `power` `micOff` `lock` `sleep` `pages` `text` `toggle` `layers` `monitor` `headphones` `chat` `mail` `calendar` `clock` `search` `copy` `paste` `save` `undo` `refresh` `trash` `settings` `game` `record` `image` `music` `bell` `bulb` `sun` `heart` `bolt`。知らない名前は記号なしで出す。無ければ書かない(PC の設定の特別な値 `exe` と `img:<印>` は送らず、代わりに `art`・`onArt`) |
+| `icon` `onIcon` | 記号の名前。`play` `pause` `next` `prev` `volumeUp` `volumeDown` `mute` `mic` `folder` `file` `web` `terminal` `code` `keyboard` `camera` `star` `home` `power` `micOff` `lock` `sleep` `pages` `text` `toggle` `layers` `monitor` `headphones` `chat` `mail` `calendar` `clock` `search` `copy` `paste` `save` `undo` `refresh` `trash` `settings` `game` `record` `image` `music` `bell` `bulb` `sun` `heart` `bolt` `sound` `stop` `timer` `stopwatch` `plus` `minus` `shuffle` `back` `close`。知らない名前は記号なしで出す。無ければ書かない(PC の設定の特別な値 `exe` と `img:<印>` は送らず、代わりに `art`・`onArt`) |
 | `values`(ButtonLive) | 1 つ 20 文字まで。取れない値は `—`。空の文字 `""` は「このボタンの値を消す」 |
 | `format` | ZXing の `BarcodeFormat` の名前(`EAN_13` `EAN_8` `UPC_A` `UPC_E` `CODE_128` `CODE_39` `ITF` `QR_CODE`) |
 | `state`(DashData) | `ok` `warn` `bad` `unknown` `unavailable` |
 | `kind`(DashAlert) | `monitor`(監視の状態が変わった)・`quake`(緊急地震速報(警報)を受けた) |
 | `kind`(DashLayout のタイル) | `clock` `cpu` `memory` `disk` `net` `battery` `gpu` `cpuTemp` `gpuTemp` `fan` `monitor` `quakeList` `quakeBanner` `media` `ext` |
 
-PC が受ける JSON は、必須の項目が無い物と、null を入れた物を読まずに捨てる。既にあるメッセージに足した項目(`typeText` `typeEnter` `clipRead` `on*` `art` `states`)は、どれも無くてよい項目で、偽・無しの時は書かない(古い端末と同じ形のまま)。
+PC が受ける JSON は、必須の項目が無い物と、null を入れた物を読まずに捨てる。既にあるメッセージに足した項目(`typeText` `typeEnter` `clipRead` `on*` `art` `states` `levels` `folder` `dial`)は、どれも無くてよい項目で、偽・無しの時は書かない(古い端末と同じ形のまま)。
 
-`PanelLayout` に、ボタンの動作の種類と中身(開く対象・キー・打つ文字・スクリプトの場所・SHA-256・マルチアクションのステップ・exe の場所)は入らない。端末は押されたボタンの ID を返すだけで、PC が自分の設定から動作を引く。`ButtonLive` に載るのは表示する値と状態だけで、値の出どころ(どの監視か・どのアプリか)は載らない。端末へ送る物を増やしたのは 3 つだけ: ボタンの絵(exe のアイコンか、PC で選んだ画像の PNG)、再生中の曲(題・歌手・ジャケットの絵)、求められた時のクリップボードの文。
+`PanelLayout` に、ボタンの動作の種類と中身(開く対象・キー・打つ文字・スクリプトの場所・SHA-256・マルチアクションのステップ・exe の場所・音のファイル・デバイス)は入らない。端末は押されたボタンの ID を返すだけで、PC が自分の設定から動作を引く。`ButtonLive` に載るのは表示する値と状態だけで、値の出どころ(どの監視か・どのアプリか)は載らない。ラベルと値のほかに送るのは、ボタンの絵(exe のアイコンか、PC で選んだ画像の PNG)、再生中の曲(題・歌手・ジャケットの絵)、求められた時のクリップボードの文と、見せ方に要る印(`hold` `long` `dial` `folder`)と量(`levels`)。
 
 ## 5. 断るときの決まり
 
@@ -257,7 +260,7 @@ PC が受ける JSON は、必須の項目が無い物と、null を入れた物
 - 前面のアプリが変わり、ページの切り替えの決まりに当たれば `ShowPage` を送る。当たらなければ何も送らない。端末は「自動で切り替える」がオフなら、この `ShowPage` を無視する。
 - 「ページへ移る」のボタンでは、PC は何も実行せず `ShowPage(force=true)` を送る。端末は「自動で切り替える」がオフでも移る。
 - 「端末のタブを開く」のボタンでは `ShowTab` を送る。
-- 押している間だけ押すキーのボタン(`PanelLayout` の `hold` が真)は、`ButtonPress` の代わりに `ButtonHold` を送る。`pressId` は `ButtonPress` と同じ連番で、押している間の送り直しと離す時は同じ番号。
+- 押している間だけ効くボタン(`PanelLayout` の `hold` が真。キーを押したままにする物と、マイクを切る物)は、`ButtonPress` の代わりに `ButtonHold` を送る。`pressId` は `ButtonPress` と同じ連番で、押している間の送り直しと離す時は同じ番号。
 
 | 端末がする事 | 送る物 |
 |---|---|
@@ -282,6 +285,14 @@ PC が受ける JSON は、必須の項目が無い物と、null を入れた物
 - PC の設定で「長く押した時だけ動かす」にしたボタン(押し間違いを防ぐ)も、`PanelLayout` の `long` が真になる。短く押した `ButtonPress` には、PC は何も実行せずに `long_press` を返す(`long` を送らない古い端末からは動かせない)。
 - PC のログは、最初の `down=true` の結果だけを `button hold ok` か `button hold <理由>` で 1 行、見張りで離した時は `button hold released (timeout)`。
 - 機能「パネル」がオンの間、PC は 1 秒ごとにボタンに出す値と状態を作り、前に送った物から変わったボタンだけを `ButtonLive` で送る(つないだ直後とパネルをオンに戻した直後は全部)。値を出すのをやめたボタンには `""` を、状態を出すのをやめたボタンには偽を 1 回送る。何も変わらなければ送らない。
+
+#### タイマー・つまみ・フォルダ
+
+- タイマーは PC で計る。端末は `ButtonLive` の文字(`m:ss`、1 時間からは `h:mm:ss`)を出すだけで、自分では計らない。`levels` は、走っている間と途中で止めている間だけ、残りの割合。
+- 時間になると PC は `TimerDone` を送り、1 分の間 `states` を点滅させる。端末は、どのタブにいても帯で知らせる。どこかでそのボタンが押される(`ButtonPress`)か 1 分たつと終わる。鳴っている間につなぎ直したら、`TimerDone` をもう一度送る。同じ `buttonId` の 2 つ目は、同じ知らせとして扱う。
+- タイマー・ストップウォッチ・カウンターの `long` は真で、`ButtonPress(long=true)` は初めに戻す。
+- つまみ(`dial` が真)は、押すと消音の切り替え(`ButtonPress`)、なぞると `DialSet`。続けて送る時は、`MixerSet` と同じ間隔に間引き、最後の値は必ず送る。PC は、断る時だけ `Reject(forType = 0x5D)` を返す(同じ理由では 1 秒に 1 回まで)。うまくいった時は返さず、値は次の `ButtonLive` で届く。`states` の真は消音中、`levels` の −1 は動かせない(アプリが音を出していない・デバイスが無い)。
+- フォルダ(`folder` が真)のページは、端末のページの並びに出さない。「ページへ移る」のボタンと同じ `ShowPage(force=true)` で開き、端末の「戻る」で元のページへ戻る(戻る時は何も送らない)。
 
 #### 状態で点くボタン
 
@@ -314,8 +325,12 @@ PC が受ける JSON は、必須の項目が無い物と、null を入れた物
 | 文字を打つ | 1,000 文字まで。改行とタブは合わせて 20 個まで。改行は Enter、タブは Tab で送り、ほかは Unicode の文字として送る。打つ間隔は `scanKeyIntervalMs`。門番は 1 文字ごとに見直し、断られたら(非常停止・機能のオフ・動作のオフ・入力を送らないアプリ)そこで止める |
 | トグル | 押すたびに A と B を交互に実行する。うまくいったときだけ側を移して設定に保存する(起動し直しても続く)。B の側の間は、`PanelLayout` のボタンの見た目を B の物(無い項目は A の物)にする。A・B にトグルとマルチアクションは入れられない |
 | マルチアクション | 8 ステップまで。各ステップの後に 0〜5,000 ms の待ちを置ける(最後のステップの後には待たない)。入れ子とくり返しは無い。各ステップの前に門番を見直し、断られたら押したままのキーとボタンを離してそこで止める。ステップが失敗してもそこで止める。`ButtonResult` は 1 つで、全部うまくいけば成功、止めたときは止めたステップの理由 |
+| どれか 1 つ | マルチアクションと同じ登録(8 つまで)から、押すたびに 1 つだけを選んで実行する。前と同じ物は選ばない。待ちは使わない |
 | ページへ移る | PC では何も実行しない(上の `ShowPage(force=true)`) |
-| 音量とマイク | 対象は `master`・`mic`・exe 名。`master` と exe はミュートの切り替えと上げ下げ(1〜25 の段)、`mic`(既定の録音デバイス)はミュートの切り替えだけ |
+| 音量とマイク | 対象は `master`・`mic`・exe 名。`master` と exe はミュートの切り替え・上げ下げ(1〜25 の段)・決まった値(0〜100)・つまみ。`mic`(既定の録音デバイス)はミュートの切り替えと、押している間だけ切る(離すと、押す前に戻す)。ほかに、既定の再生デバイスの切り替え(2 つなら行き来する) |
+| 音を鳴らす | 登録した音のファイル(`.wav` `.mp3` `.m4a` `.aac` `.flac`、PC のドライブの絶対の場所だけ)。開く前に先頭の形を確かめる。同時に 8 つまで。非常停止・機能「パネル」のオフ・端末が切れた時・そのボタンが変わるか消えた時に止める |
+| タイマー・ストップウォッチ・カウンター | 時間になっても知らせるだけで、ほかの動作は実行しない(知らせの音は長くても 1 分) |
+| アプリを閉じる | 登録した exe 名の窓すべてに「閉じる」(`WM_CLOSE`)を頼む。プロセスは終わらせない。窓が無ければ `not_found` |
 | DeskSlate の操作 | 端末のタブを開く(`ShowTab`)か、非常停止を入れる。非常停止を解く動作は無い |
 | 電源 | 画面のロックとスリープだけ。`allowPowerActions`(既定 偽)の間は `disabled`。実行の直前にも見直す |
 
@@ -428,7 +443,7 @@ PC が受ける JSON は、必須の項目が無い物と、null を入れた物
 |---|---|
 | `frames.json` | メッセージごとの payload と、枠に入れた後のバイト列(16 進)。`Hello` から `PadInput` まで(目玉の 4 機能の `NowPlaying` `NowPlayingArt` `MediaCommand` `ButtonArt` `TextSend` `TextResult` `ClipboardGet` `ClipboardText` と、`Features` `PanelLayout` `ButtonLive` の新しい項目、位置を移せる曲と `seek` の例も)、知らない type も含む |
 | `pairing.json` | 証明書の DER・`deviceId`・2 つのノンスから出す 6 桁 |
-| `gate.json` | 入力の門番の判定の表。操作の種類 19(ボタンの動作 11 種・音量・打つ・クリップボード・写真・パッド・端末で打つ文の 3 種)× 状態 4(通常・非常停止・入力を送らないアプリが前面・前面が不明) |
+| `gate.json` | 入力の門番の判定の表。操作の種類 22(ボタンの動作 14 種・音量・打つ・クリップボード・写真・パッド・端末で打つ文の 3 種)× 状態 4(通常・非常停止・入力を送らないアプリが前面・前面が不明) |
 | `monitors.json` | 監視の状態の移り変わり(不明・正常・異常)と、知らせとタイルの文 |
 | `dash-packing.json` | ダッシュボードの升目の置き方(`place`: 列の数とタイルから、置き場所と行の数)と、列の数の決め方(`choose`: 画面の大きさとタイルから) |
 | `ext-tiles.json` | 外部タイルのファイルの検査(通る例と、通らない理由)。読むのは PC の単体テストだけ |

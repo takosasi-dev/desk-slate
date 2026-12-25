@@ -10,7 +10,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -27,8 +26,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,6 +56,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -72,18 +70,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -103,6 +107,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
@@ -384,6 +389,11 @@ fun rememberPages(ids: List<String>, index: Int, onSettled: (String) -> Unit): P
         }
     }
     LaunchedEffect(index, ids.size) { if (pager.currentPage != index) pager.animateScrollToPage(index) }
+    val deck = LocalDeck.current
+    DisposableEffect(pager, deck) {
+        deck?.pager = pager
+        onDispose { if (deck?.pager === pager) deck.pager = null }
+    }
     return pager
 }
 
@@ -408,12 +418,12 @@ fun rememberFaderPos(value: Int): FaderPos {
 
 /**
  * フェーダーの面。なぞった分だけ値が動き(溝の長さ = 100。触れただけでは跳ばない)、離したら [onRelease]。[vertical] でない時は左右になぞる。
- * [knob] はつまみの長さ。描くのは [draw](今の位置 0〜100 をもらう。動いている間は描き直しだけ)。読み上げでは 0〜100 の進み具合として扱える。
+ * [knob] はつまみの長さ、[travel] は 0〜100 をなぞる長さ(無ければ溝の長さ)。描くのは [draw](今の位置 0〜100 をもらう。動いている間は描き直しだけ)。読み上げでは 0〜100 の進み具合として扱える。
  */
 @Composable
 fun FaderArea(
     name: String, value: Int, pos: FaderPos, enabled: Boolean, vertical: Boolean, knob: Dp,
-    onMove: (Int) -> Unit, onRelease: () -> Unit, modifier: Modifier, draw: DrawScope.(Float) -> Unit,
+    onMove: (Int) -> Unit, onRelease: () -> Unit, modifier: Modifier, travel: Dp? = null, draw: DrawScope.(Float) -> Unit,
 ) {
     val current by rememberUpdatedState(value)
     val move by rememberUpdatedState(onMove)
@@ -449,7 +459,7 @@ fun FaderArea(
                 fun drag(change: PointerInputChange, up: Float) {
                     change.consume()
                     total += up
-                    val track = maxOf(1f, (if (vertical) size.height else size.width) - knob.toPx())
+                    val track = travel?.toPx() ?: maxOf(1f, (if (vertical) size.height else size.width) - knob.toPx())
                     val v = (start + total / track * 100f).roundToInt().coerceIn(0, 100)
                     if (v != last) {
                         last = v
@@ -479,16 +489,26 @@ fun DrawScope.knob(topLeft: Offset, size: Size) {
     drawRoundRect(Palette.SurfaceAlt, topLeft + Offset(0f, e), Size(size.width, size.height - e), k)
 }
 
-/** 鍵の色: 面・上の縁・側面・文字・枠(無ければ null)と、枠の太さ。 */
-private class KeyColors(val face: Color, val edge: Color, val side: Color, val ink: Color, val rim: Color?, val rimWidth: Dp = 1.dp)
+/** 鍵の色: 面・上の縁・側面・文字・枠(無ければ null)と、枠の太さ。[light] は押した所に広がる光。 */
+internal class KeyColors(val face: Color, val edge: Color, val side: Color, val ink: Color, val rim: Color?, val rimWidth: Dp = 1.dp, val light: Color = ink)
+
+/** [off] から [on] へ点いていく途中の色([t] は 0〜1)。 */
+internal fun lerp(off: KeyColors, on: KeyColors, t: Float): KeyColors = when {
+    t <= 0f -> off
+    t >= 1f -> on
+    else -> KeyColors(
+        lerp(off.face, on.face, t), lerp(off.edge, on.edge, t), lerp(off.side, on.side, t), lerp(off.ink, on.ink, t),
+        lerp(off.rim ?: off.edge, on.rim ?: on.edge, t), lerp(off.rimWidth, on.rimWidth, t), lerp(off.light, on.light, t),
+    )
+}
 
 /**
- * 操作卓の鍵のようなボタン。面の下に側面(厚み [KEY_DEPTH])が見え、上の縁が明るい。押している間は面が沈んで側面が隠れる(90ms)。
+ * 操作卓の鍵のようなボタン。面の下に側面(厚み [KEY_DEPTH])が見え、上の縁が明るい。押している間は面が沈んで側面が隠れる。
  * 外の [modifier] の幅に従う(fillMaxWidth なら幅いっぱい、無ければ中身の幅)。
  */
 @Composable
 private fun DeckKey(label: String, colors: KeyColors, modifier: Modifier, icon: ImageVector?, enabled: Boolean = true, onClick: () -> Unit) {
-    KeyCap(colors, modifier.alpha(if (enabled) 1f else 0.4f), enabled, onClick = onClick) {
+    KeyCap({ colors }, modifier.alpha(if (enabled) 1f else 0.4f), enabled, onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             icon?.let {
                 Icon(it, contentDescription = null, tint = colors.ink, modifier = Modifier.size(22.dp))
@@ -500,13 +520,13 @@ private fun DeckKey(label: String, colors: KeyColors, modifier: Modifier, icon: 
 }
 
 /**
- * 鍵の形(面・側面・上の縁と、押すと沈む動き)に [content] を載せる。[enabled] が偽なら押せず、沈まない。
+ * 鍵の形(面・側面・上の縁と、押すと沈む動き)に [content] を載せる。[enabled] が偽なら押せず、沈まない。[colors] は描く時に読む(点く・消える途中の色を渡せる)。
  * [padding] は面の左右の余白。[onLongClick] があれば、長く押した時(端末の「長押しと判断する時間」)に、離すのを待たずに 1 回呼ぶ([onClick] は呼ばない)。
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun KeyCap(
-    colors: KeyColors,
+internal fun KeyCap(
+    colors: () -> KeyColors,
     modifier: Modifier,
     enabled: Boolean = true,
     padding: Dp = 24.dp,
@@ -515,22 +535,28 @@ private fun KeyCap(
     onLongClick: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
-    val press = if (onLongClick == null) {
-        Modifier.clickable(interactionSource = source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
+    val press = rememberPress()
+    val input = if (onLongClick == null) {
+        Modifier.press(press, enabled).clickable(null, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
     } else {
-        Modifier.combinedClickable(
-            interactionSource = source, indication = null, enabled = enabled, role = Role.Button, onLongClickLabel = longLabel, onLongClick = onLongClick, onClick = onClick,
+        Modifier.press(press, enabled, LocalViewConfiguration.current.longPressTimeoutMillis).combinedClickable(
+            null, indication = null, enabled = enabled, role = Role.Button, onLongClickLabel = longLabel,
+            onLongClick = {
+                press.up(fired = true) // 働いた所で戻す(まだ指が触れていても、もう離してよいと分かるように)
+                onLongClick()
+            },
+            onClick = onClick,
         )
     }
-    KeyBody(colors, pressed && enabled, modifier, press, padding, content)
+    KeyBody(colors, press, modifier, input, padding, content)
 }
 
-/** 鍵の見た目だけ([sunk] の間は面が沈む)。押す仕組みは [input] で渡す。 */
+/** 長押しの線は、この割合まで進んでから出す(ふつうに押した時には見せない)。 */
+private const val HOLD_FROM = 0.25f
+
+/** 鍵の見た目だけ。沈み具合・触れた所の光・長押しの進み具合は [press] から描く時に読む。押す仕組みは [input] で渡す。 */
 @Composable
-private fun KeyBody(colors: KeyColors, sunk: Boolean, modifier: Modifier, input: Modifier, padding: Dp, content: @Composable () -> Unit) {
-    val sink by animateFloatAsState(if (sunk) 1f else 0f, tween(90), label = "keySink")
+internal fun KeyBody(colors: () -> KeyColors, press: Press, modifier: Modifier, input: Modifier, padding: Dp, content: @Composable () -> Unit) {
     val radius = 12.dp
     Box(
         modifier
@@ -539,26 +565,40 @@ private fun KeyBody(colors: KeyColors, sunk: Boolean, modifier: Modifier, input:
             .drawBehind {
                 // 側面: 面より厚みの分だけ下にずらした角丸
                 val d = KEY_DEPTH.toPx()
-                drawRoundRect(colors.side, Offset(0f, d), Size(size.width, size.height - d), CornerRadius(radius.toPx()))
+                drawRoundRect(colors().side, Offset(0f, d), Size(size.width, size.height - d), CornerRadius(radius.toPx()))
             }
             .padding(bottom = KEY_DEPTH),
         propagateMinConstraints = true,
     ) {
         Box(
             Modifier
-                .graphicsLayer { translationY = sink * KEY_DEPTH.toPx() }
-                .drawBehind {
+                .graphicsLayer { translationY = press.sink.value * KEY_DEPTH.toPx() }
+                .drawWithCache {
                     val k = CornerRadius(radius.toPx())
                     val e = 1.5.dp.toPx()
-                    // 上の縁(光の当たる側)を残して面を塗る
-                    drawRoundRect(colors.edge, cornerRadius = k)
-                    drawRoundRect(colors.face, Offset(0f, e), Size(size.width, size.height - e), k)
-                    colors.rim?.let {
-                        val w = colors.rimWidth.toPx()
-                        drawRoundRect(it, Offset(w / 2, w / 2), Size(size.width - w, size.height - w), CornerRadius(radius.toPx() - w / 2), Stroke(w))
+                    val light = if (press.at.isSpecified) Brush.radialGradient(listOf(colors().light, colors().light.copy(alpha = 0f)), press.at, 80.dp.toPx()) else null
+                    onDrawWithContent {
+                        val c = colors()
+                        // 上の縁(光の当たる側)を残して面を塗る
+                        drawRoundRect(c.edge, cornerRadius = k)
+                        drawRoundRect(c.face, Offset(0f, e), Size(size.width, size.height - e), k)
+                        c.rim?.let {
+                            val w = c.rimWidth.toPx()
+                            drawRoundRect(it, Offset(w / 2, w / 2), Size(size.width - w, size.height - w), CornerRadius(radius.toPx() - w / 2), Stroke(w))
+                        }
+                        // 押している間は面を少し暗くし、触れた所から光を広げる
+                        val sink = press.sink.value
+                        if (sink > 0f) {
+                            drawRoundRect(Palette.KeyShade.copy(alpha = 0.18f * sink), cornerRadius = k)
+                            light?.let { drawRoundRect(it, cornerRadius = k, alpha = 0.34f * sink) }
+                        }
+                        drawContent()
+                        val hold = press.hold.value
+                        if (hold > HOLD_FROM && hold < 1f) {
+                            val side = 12.dp.toPx()
+                            levelLine(Offset(side, size.height - 8.dp.toPx()), size.width - 2 * side, (hold - HOLD_FROM) / (1f - HOLD_FROM), Palette.Text)
+                        }
                     }
-                    // 押している間は面を少し暗くする
-                    if (sink > 0f) drawRoundRect(Palette.KeyShade.copy(alpha = 0.18f * sink), cornerRadius = k)
                 }
                 .padding(horizontal = padding),
             contentAlignment = Alignment.Center,
@@ -566,23 +606,19 @@ private fun KeyBody(colors: KeyColors, sunk: Boolean, modifier: Modifier, input:
     }
 }
 
-/**
- * パネルのボタンの鍵: 面に [color] をうっすら混ぜ、上の縁と枠をその色にする(色つきの二番目のボタンと同じ作り)。
- * [lit] は点いている間: 面の色を濃く、枠を太くする(鍵と一緒に沈む)。中身(記号とラベル)は呼ぶ側が置く。[onLongClick] は長く押した時の別の動作(無ければ null)。
- */
-@Composable
-fun TintedKey(
-    color: Color, modifier: Modifier = Modifier, lit: Boolean = false, enabled: Boolean = true, onClick: () -> Unit,
-    longLabel: String? = null, onLongClick: (() -> Unit)? = null, content: @Composable () -> Unit,
-) {
-    KeyCap(tinted(color, lit), modifier, enabled, padding = 8.dp, onClick = onClick, longLabel = longLabel, onLongClick = onLongClick, content = content)
+/** 鍵の下の縁の細い線(高さ 3dp)。[fraction] は 0〜1。 */
+internal fun DrawScope.levelLine(at: Offset, width: Float, fraction: Float, color: Color) {
+    val h = 3.dp.toPx()
+    val r = CornerRadius(h / 2)
+    drawRoundRect(Palette.KeyShade, at, Size(width, h), r)
+    if (fraction > 0f) drawRoundRect(color, at, Size(maxOf(width * fraction, h), h), r)
 }
 
 /** 記号だけの四角い鍵(再生の操作・閉じる・消音)。[color] があれば色つき。押せないときは薄くする。 */
 @Composable
 fun GlyphKey(glyph: ImageVector, contentDescription: String, enabled: Boolean, color: Color? = null, onClick: () -> Unit) {
-    val colors = if (color == null) darkKey() else tinted(color)
-    KeyCap(colors, Modifier.size(BUTTON_HEIGHT).alpha(if (enabled) 1f else 0.35f), enabled, padding = 0.dp, onClick = onClick) {
+    val colors = if (color == null) DARK_KEY else tinted(color)
+    KeyCap({ colors }, Modifier.size(BUTTON_HEIGHT).alpha(if (enabled) 1f else 0.35f), enabled, padding = 0.dp, onClick = onClick) {
         Icon(glyph, contentDescription = contentDescription, tint = colors.ink, modifier = Modifier.size(24.dp))
     }
 }
@@ -590,8 +626,8 @@ fun GlyphKey(glyph: ImageVector, contentDescription: String, enabled: Boolean, c
 /** 字だけの鍵(テンキー)。[color] があれば色つき、無ければ暗い鍵。中身の幅に頼らず [modifier] の大きさに従う。 */
 @Composable
 fun TextKey(text: String, modifier: Modifier, style: TextStyle, color: Color? = null, enabled: Boolean = true, onClick: () -> Unit) {
-    val colors = if (color == null) darkKey() else tinted(color)
-    KeyCap(colors, modifier, enabled, padding = 0.dp, onClick = onClick) {
+    val colors = if (color == null) DARK_KEY else tinted(color)
+    KeyCap({ colors }, modifier, enabled, padding = 0.dp, onClick = onClick) {
         Text(text, style = style, color = colors.ink, maxLines = 1)
     }
 }
@@ -599,86 +635,82 @@ fun TextKey(text: String, modifier: Modifier, style: TextStyle, color: Color? = 
 /** 中身を呼ぶ側が置く鍵(プリセットの名前とデバイス名の 2 行など)。[color] があれば色つき、無ければ暗い鍵。 */
 @Composable
 fun ContentKey(modifier: Modifier, color: Color? = null, enabled: Boolean = true, onClick: () -> Unit, content: @Composable () -> Unit) {
-    KeyCap(if (color == null) darkKey() else tinted(color), modifier, enabled, padding = 12.dp, onClick = onClick, content = content)
+    val colors = if (color == null) DARK_KEY else tinted(color)
+    KeyCap({ colors }, modifier, enabled, padding = 12.dp, onClick = onClick, content = content)
 }
 
 /**
- * 押している間だけ効く鍵(パッドの「左」「右」)。指が触れたら [onDown]、離れた・外へ出た・取り消された・押せなくなったら [onUp]
- * (どの終わり方でも 1 回)。押したままの見た目で沈む。
+ * 押している間だけ効く鍵の、指の見方: 触れたら [onDown]、離れた・外へ出た・取り消された・押せなくなった・画面から外れたら [onUp](どの終わり方でも 1 回)。
  */
 @Composable
-fun HoldKey(label: String, modifier: Modifier, enabled: Boolean, onDown: () -> Unit, onUp: () -> Unit) {
-    var pressed by remember { mutableStateOf(false) }
+private fun holdInput(press: Press, enabled: Boolean, onDown: () -> Unit, onUp: () -> Unit): Modifier {
     val down by rememberUpdatedState(onDown)
     val up by rememberUpdatedState(onUp)
-    val input = Modifier.semantics { role = Role.Button }.pointerInput(enabled) {
+    return Modifier.pointerInput(press, enabled) {
         if (!enabled) return@pointerInput
         awaitEachGesture {
-            awaitFirstDown().consume()
-            pressed = true
+            val touch = awaitFirstDown()
+            touch.consume()
+            press.at = touch.position
             down()
             try {
                 waitForUpOrCancellation()?.consume()
             } finally {
-                pressed = false
                 up()
             }
         }
     }
-    val colors = darkKey()
-    KeyBody(colors, pressed, modifier.alpha(if (enabled) 1f else 0.5f), input, 24.dp) {
-        Text(label, style = MaterialTheme.typography.titleMedium, color = colors.ink)
+}
+
+/** 押している間だけ効く鍵(パッドの「左」「右」)。押したままの見た目で沈む。 */
+@Composable
+fun HoldKey(label: String, modifier: Modifier, enabled: Boolean, onDown: () -> Unit, onUp: () -> Unit) {
+    val press = rememberPress()
+    val input = holdInput(
+        press, enabled,
+        onDown = {
+            press.down()
+            onDown()
+        },
+        onUp = {
+            press.up()
+            onUp()
+        },
+    )
+    KeyBody({ DARK_KEY }, press, modifier.alpha(if (enabled) 1f else 0.5f).semantics { role = Role.Button }, input, 24.dp) {
+        Text(label, style = MaterialTheme.typography.titleMedium, color = DARK_KEY.ink)
     }
 }
 
 /**
- * パネルの押している間だけ効く鍵(色は [TintedKey] と同じ)。触れる・離すは [HoldKey] と同じ決まり(ページをなぞった時は取り消し)。
+ * パネルの押している間だけ効く鍵。触れる・離すは [HoldKey] と同じ決まり(ページをなぞった時は取り消し)。
  * 沈むのは [sunk] の間(押せたか・断られたかは呼ぶ側が決める)。読み上げには [stateDescription] を添える。
  */
 @Composable
-fun TintedHoldKey(
-    color: Color,
-    sunk: Boolean,
-    stateDescription: String,
-    modifier: Modifier = Modifier,
-    lit: Boolean = false,
-    enabled: Boolean = true,
-    onDown: () -> Unit,
-    onUp: () -> Unit,
-    content: @Composable () -> Unit,
+internal fun PanelHoldKey(
+    colors: () -> KeyColors, sunk: Boolean, stateDescription: String, modifier: Modifier, enabled: Boolean, onDown: () -> Unit, onUp: () -> Unit, content: @Composable () -> Unit,
 ) {
-    val down by rememberUpdatedState(onDown)
-    val up by rememberUpdatedState(onUp)
-    val input = Modifier.semantics(mergeDescendants = true) {
+    val press = rememberPress()
+    LaunchedEffect(sunk && enabled) { if (sunk && enabled) press.down() else press.up() }
+    val spoken = modifier.semantics(mergeDescendants = true) {
         role = Role.Button
         this.stateDescription = stateDescription
-    }.pointerInput(enabled) {
-        if (!enabled) return@pointerInput
-        awaitEachGesture {
-            awaitFirstDown().consume()
-            down()
-            try {
-                waitForUpOrCancellation()?.consume()
-            } finally {
-                // 画面から外れた(タブ・ページ・並びが変わった)時も、取り消しとしてここを通る
-                up()
-            }
-        }
     }
-    KeyBody(tinted(color, lit), sunk && enabled, modifier, input, 8.dp, content)
+    KeyBody(colors, press, spoken, holdInput(press, enabled, onDown, onUp), 8.dp, content)
 }
 
-private fun darkKey() = KeyColors(Palette.SurfaceAlt, Palette.KeyEdge, Palette.KeyShade, Palette.Text, Palette.TextMuted.copy(alpha = 0.35f))
+private val DARK_KEY = KeyColors(Palette.SurfaceAlt, Palette.KeyEdge, Palette.KeyShade, Palette.Text, Palette.TextMuted.copy(alpha = 0.35f))
 
-private fun tinted(color: Color, lit: Boolean = false) = KeyColors(
-    color.copy(alpha = if (lit) 0.36f else 0.14f).compositeOn(Palette.SurfaceAlt), color.copy(alpha = if (lit) 0.9f else 0.5f), Palette.KeyShade, color,
+/** 色つきの鍵: 面に [color] をうっすら混ぜ、上の縁と枠をその色にする。[lit] は点いている間: 面の色を濃く、枠を太くする。 */
+internal fun tinted(color: Color, lit: Boolean = false) = KeyColors(
+    color.copy(alpha = if (lit) 0.36f else 0.14f).compositeOver(Palette.SurfaceAlt), color.copy(alpha = if (lit) 0.9f else 0.5f), Palette.KeyShade, color,
     if (lit) color else color.copy(alpha = 0.55f), if (lit) 3.dp else 1.dp,
 )
 
 /** 主のボタン(Accent の鍵)。押せない([enabled] が偽)ときは薄くする。 */
 @Composable
 fun PrimaryButton(label: String, modifier: Modifier = Modifier, icon: ImageVector? = null, enabled: Boolean = true, onClick: () -> Unit) {
-    DeckKey(label, KeyColors(Palette.Accent, Palette.AccentHover, Palette.AccentShade, Palette.OnAccent, null), modifier, icon, enabled, onClick)
+    DeckKey(label, KeyColors(Palette.Accent, Palette.AccentHover, Palette.AccentShade, Palette.OnAccent, null, light = Palette.Text), modifier, icon, enabled, onClick)
 }
 
 /** 二番目のボタン(暗い鍵)。[color] は文字と枠の色(切断・解除など。既定は本文の色と、補足の色を薄めた枠)。押せないときは薄くする。 */
@@ -686,15 +718,8 @@ fun PrimaryButton(label: String, modifier: Modifier = Modifier, icon: ImageVecto
 fun SecondaryButton(
     label: String, modifier: Modifier = Modifier, color: Color? = null, icon: ImageVector? = null, enabled: Boolean = true, onClick: () -> Unit,
 ) {
-    DeckKey(label, if (color == null) darkKey() else tinted(color), modifier, icon, enabled, onClick)
+    DeckKey(label, if (color == null) DARK_KEY else tinted(color), modifier, icon, enabled, onClick)
 }
-
-/** 半透明の色を不透明な地に重ねた色(鍵の面を 1 回で塗るため)。 */
-private fun Color.compositeOn(bg: Color): Color = Color(
-    red = red * alpha + bg.red * (1 - alpha),
-    green = green * alpha + bg.green * (1 - alpha),
-    blue = blue * alpha + bg.blue * (1 - alpha),
-)
 
 /** 文言の中の引数(アドレス・日付・版の数字)だけを等幅にする。 */
 @Composable

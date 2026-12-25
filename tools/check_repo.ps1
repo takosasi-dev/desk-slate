@@ -1,7 +1,7 @@
 ﻿# リポジトリの検査(仕様書 AC-43 の一部)。違えば終了コード 1。直さずに並べるだけ。
 # - exe と apk(aab も)が、今の木にも、これまでのどのコミット(全部の枝)にも入っていない
 # - git log --format="%an <%ae>" の全行が GitHub公開ルール §0 のアドレス
-# FR-33 の 9 つのファイルが揃っているかは見ない(文書の担当)。
+# - FR-33 の 9 つのファイルがある(中身は見ない)
 # Windows PowerShell 5.1 で動く書き方にする(このファイルは BOM 付き)。
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -15,7 +15,13 @@ function Invoke-Git {
     $out
 }
 
-$tree = @(Invoke-Git ls-files | Where-Object { $_ -match $binary })
+$files = @(Invoke-Git ls-files)
+$docs = 'README.md', 'README.en.md', 'LICENSE', 'THIRD-PARTY-NOTICES.md', 'CHANGELOG.md', 'docs/setup.ja.md', 'docs/setup.en.md', 'docs/security.ja.md', 'docs/security.en.md'
+$absent = @($docs | Where-Object { $files -cnotcontains $_ })
+foreach ($f in $absent) { $bad += "FR-33 のファイルが無い: $f" }
+if ($absent.Count -eq 0) { Write-Host "OK  FR-33 の $($docs.Count) 個のファイルがある" }
+
+$tree = @($files | Where-Object { $_ -match $binary })
 $history = @(Invoke-Git log --all --diff-filter=A --name-only --format= | Where-Object { $_ -match $binary } | Sort-Object -Unique)
 foreach ($f in $tree) { $bad += "今の木に入っている: $f" }
 foreach ($f in $history | Where-Object { $tree -notcontains $_ }) { $bad += "過去のコミットに入っている: $f" }

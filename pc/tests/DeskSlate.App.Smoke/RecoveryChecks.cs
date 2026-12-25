@@ -1,8 +1,11 @@
 // 使えなかった物が後から使えるようになった時の確かめ: adb・待ち受けのポート・設定と台帳の保存・復帰の直後の知らせ・ペアリングの 2 回目・起動できない時。
 // それぞれ自分の AppHost を作る(偽の口だけ)。やり直しの間隔は RetryEvery を短くして待つ。
+using System.Collections.Concurrent;
 using System.IO;
+using System.IO.Pipes;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
@@ -28,6 +31,7 @@ internal static partial class Program
             CheckUnpairUnsaved(paths);
             CheckUnreadableAction(paths);
             CheckSurvives(paths);
+            CheckSensorPipe(paths);
         }
         finally
         {
@@ -35,8 +39,26 @@ internal static partial class Program
         }
 
         var told = new List<string>();
-        Check(App.TryCreateHost(() => throw new IOException("握られている(偽)"), told.Add) is null && told.SequenceEqual([Strings.Get("Start_Failed")]),
+        var lines = new ConcurrentQueue<string>();
+        var log = new FileLog(paths.LogDir, SystemClock.Instance);
+        log.Written += lines.Enqueue;
+        Check(App.TryCreateHost(() => throw new IOException("ひみつの場所"), () => log, told.Add) is null && told.SequenceEqual([Strings.Get("Start_Failed")]),
             "データのファイルを読めなければ、落ちずに知らせて終わる(既定値では始めない)");
+        Check(lines.Count == 1 && lines.Single() is { } line && line.Contains("始められない: IOException", StringComparison.Ordinal) && !line.Contains("ひみつ", StringComparison.Ordinal),
+            $"始められなかった理由は、型と起きた所だけをログに残す: {string.Join(" | ", lines)}");
+        CheckCrashLog(paths);
+    }
+
+    /// <summary>思わぬ例外で落ちる前に、理由をログに残す(本物の起動で付ける物を、そのまま付けて確かめる)。待っていない処理の失敗は、Smoke そのものが見張っている。</summary>
+    private static void CheckCrashLog(DataPaths paths)
+    {
+        var lines = new ConcurrentQueue<string>();
+        var log = new FileLog(paths.LogDir, SystemClock.Instance);
+        log.Written += lines.Enqueue;
+        App.LogCrashes(() => log);
+        ExceptionHandling.RaiseAppDomainUnhandledExceptionEvent(new IOException("ひみつの場所"));
+        Check(lines.Count == 1 && lines.Single() is { } line && line.Contains("落ちた: IOException", StringComparison.Ordinal) && !line.Contains("ひみつ", StringComparison.Ordinal),
+            $"落ちる時に、型と起きた所だけをログに残す: {string.Join(" | ", lines)}");
     }
 
     private sealed class StoppedClock : IClock
@@ -83,6 +105,25 @@ internal static partial class Program
         {
             Check(host.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(30)), "思わぬ例外の確かめの AppHost を 30 秒以内に閉じる");
         }
+    }
+
+    /// <summary>センサーの exe が書く 1 行が、本体のタイルの値になる(パイプは試験だけの名前。センサーの exe は動かさない)。</summary>
+    private static void CheckSensorPipe(DataPaths paths)
+    {
+        var name = "DeskSlate.Smoke." + Guid.NewGuid().ToString("N");
+        using var pipe = new NamedPipeServerStream(name, PipeDirection.Out, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        var settings = new Settings
+        {
+            Port = FreePort(), UsbEnabled = false, SensorHostEnabled = true,
+            Dashboard = new Dashboard { Pages = [new DashPageDef { Id = "d", Name = "d", Tiles = [new DashTileDef { Id = "ct", Kind = "cpuTemp" }] }] },
+        };
+        WithHost(paths, settings, new Fakes { Sensors = new SensorPipeClient(name, TimeSpan.FromMilliseconds(100)) }, new FakeAdb(), host =>
+        {
+            Check(pipe.WaitForConnectionAsync().Wait(TimeSpan.FromSeconds(10)), "センサーの取得がオンなら、本体がパイプへ読みに行く");
+            pipe.Write("""{ "at": "2026-11-24T10:00:00+09:00", "driver": "ok", "sensors": [ { "id": "cpuTemp", "value": 52.0 }, { "id": "gpuTemp", "value": 48.0 }, { "id": "fan:1", "value": 820 } ] }"""u8);
+            pipe.WriteByte((byte)'\n');
+            Check(WaitFor(() => host.Dashboard.Snapshot().Tiles["ct"] is { State: "ok", Value: 52.0 }), $"パイプの 1 行が、CPU の温度のタイルに出る: {host.Dashboard.Snapshot().Tiles["ct"]}");
+        });
     }
 
     /// <summary>設定を書いて AppHost を作り、確かめて、閉じる。</summary>

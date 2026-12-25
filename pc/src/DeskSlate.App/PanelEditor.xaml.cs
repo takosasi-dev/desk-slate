@@ -223,10 +223,13 @@ public partial class PanelEditor : UserControl
         var look = KeyLook.Of(saved, Board.Lit, icon => ArtOf(saved, icon)) with
         {
             Marks = string.Concat(marks.Select(m => m.Glyph)),
-            Kind = ActionCatalog.Of(shown.Action)?.Glyph ?? Glyphs.KindOf(shown.Action),
+            Kind = ActionCatalog.Of(shown.Action, s.Panel)?.Glyph ?? Glyphs.KindOf(shown.Action),
         };
-        var how = shown.LongOnly ? Strings.Get("Long_Only") : shown.LongAction is { } l ? Strings.Format("Long_Mark", ActionCatalog.NameOf(l)) : "";
-        return new(saved.Id, look, saved.Label.Length > 0 ? saved.Label : Strings.Get("Btn_NoLabel"), ActionCatalog.NameOf(shown.Action), how, string.Join(" / ", marks.Select(m => m.Word)));
+        var how = shown.Action is TimerAction ? Strings.Format("Long_Mark", Strings.Get("Long_Reset"))
+            : shown.LongOnly ? Strings.Get("Long_Only")
+            : shown.LongAction is { } l ? Strings.Format("Long_Mark", ActionCatalog.NameOf(l))
+            : "";
+        return new(saved.Id, look, saved.Label.Length > 0 ? saved.Label : Strings.Get("Btn_NoLabel"), ActionCatalog.NameOf(shown.Action, s.Panel), how, string.Join(" / ", marks.Select(m => m.Word)));
     }
 
     /// <summary>右の欄: ボタン、空のマス(ここに作る)、何も選んでいない(ページの設定)。</summary>
@@ -254,7 +257,7 @@ public partial class PanelEditor : UserControl
             return;
         }
 
-        PageProps.Show(page, s.Panel.PageRules, s.Panel.Pages);
+        PageProps.Show(page, s.Panel);
         SlotAt.Text = _slot is { } at ? Strings.Format("Cell_At", at.Row + 1, at.Col + 1) : "";
         Gallery.Show(s);
     }

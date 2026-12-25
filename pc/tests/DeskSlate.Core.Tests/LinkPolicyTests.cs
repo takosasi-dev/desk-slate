@@ -1,6 +1,7 @@
 // 時間で決まる判断(AuthThrottle)、SessionMachine の受けてよい type、DeviceRegistry、LatencyStats。
 // 時計は 0 から始まる偽物で進める。
 // TabSpan のテスト(takosasi-dev/tab-span b656208)から写した(仕様書 D-2・§8.9)。映像とタッチの分は除いた。
+using System.Net;
 using System.Security.Cryptography;
 
 namespace DeskSlate.Core.Tests;
@@ -10,6 +11,16 @@ internal sealed class FakeClock : IClock
     public long NowUs { get; set; }
 
     public DateTimeOffset UtcNow { get; set; } = new(2026, 11, 24, 0, 0, 0, TimeSpan.Zero);
+}
+
+public class ListenPlannerTests
+{
+    [Fact]
+    public void LAN_が偽なら_127_0_0_1_の_TCP_だけで_真なら_0_0_0_0_と_UDP()
+    {
+        Assert.Equal(new ListenPlan(IPAddress.Loopback, false), ListenPlanner.For(false));
+        Assert.Equal(new ListenPlan(IPAddress.Any, true), ListenPlanner.For(true));
+    }
 }
 
 public class AuthThrottleTests
@@ -66,7 +77,7 @@ public class SessionMachineTests
     [InlineData(SessionState.Pairing, new[] { MessageType.Bye })]
     [InlineData(SessionState.Streaming, new[]
     {
-        MessageType.ButtonPress, MessageType.ButtonHold, MessageType.MixerSet, MessageType.MixerPreset, MessageType.MixerUndo, MessageType.MixerPresetSave, MessageType.MixerOutput, MessageType.MixerWatch, MessageType.ScanText, MessageType.PhotoBegin, MessageType.PhotoChunk, MessageType.PhotoEnd,
+        MessageType.ButtonPress, MessageType.ButtonHold, MessageType.DialSet, MessageType.MixerSet, MessageType.MixerPreset, MessageType.MixerUndo, MessageType.MixerPresetSave, MessageType.MixerOutput, MessageType.MixerWatch, MessageType.ScanText, MessageType.PhotoBegin, MessageType.PhotoChunk, MessageType.PhotoEnd,
         MessageType.PadInput, MessageType.MediaCommand, MessageType.TextSend, MessageType.ClipboardGet, MessageType.Pong, MessageType.Bye,
     })]
     [InlineData(SessionState.Closed, new MessageType[0])]
@@ -81,11 +92,11 @@ public class SessionMachineTests
         }
 
         Assert.Equal(state, m.State);
-        // 接続の 10 個 + DeskSlate の 36 個(仕様書 §9.3、2026-11-26 に PC から端末へ送る ButtonLive・ShowTab、2026-11-27 に端末から送る ButtonHold、
+        // 接続の 10 個 + DeskSlate の 38 個(仕様書 §9.3、2026-11-26 に PC から端末へ送る ButtonLive・ShowTab、2026-11-27 に端末から送る ButtonHold、
         // 2026-11-29 に PC から端末へ送る NowPlaying・NowPlayingArt・ButtonArt・TextResult・ClipboardText と端末から送る MediaCommand・TextSend・ClipboardGet、
         // 2026-12-05 に端末から送る MixerPreset、2026-12-07 に MixerUndo・MixerPresetSave、
-        // 2026-12-22 に PC から端末へ送る MixerLevels と端末から送る MixerOutput・MixerWatch を足した)
-        Assert.Equal(46, All.Length);
+        // 2026-12-22 に PC から端末へ送る MixerLevels と端末から送る MixerOutput・MixerWatch、2026-12-24 に PC から端末へ送る TimerDone と端末から送る DialSet を足した)
+        Assert.Equal(48, All.Length);
         foreach (var t in All)
         {
             Assert.True(accepted.Contains(t) == m.Accepts(t), $"{state} で {t}");

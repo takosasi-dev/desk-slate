@@ -23,6 +23,22 @@ internal sealed class FakeAudio : IAudioDevice
 
     public void SetSession(string id, float? volume, bool? muted) => SessionSets.Add((id, volume, muted));
 
+    /// <summary>つながっている再生デバイス。SetDefault は、この中の物なら既定をそれにする。</summary>
+    public List<AudioOutput> Devices { get; } = [];
+
+    public IReadOnlyList<AudioOutput> Outputs() => [.. Devices];
+
+    public bool SetDefault(string deviceId)
+    {
+        if (Devices.Find(d => d.Id == deviceId) is not { } to)
+        {
+            return false;
+        }
+
+        Snapshot = Snapshot with { HasDevice = true, DeviceId = to.Id, DeviceName = to.Name };
+        return true;
+    }
+
     public static AudioSessionInfo S(string id, string? exe, float volume = 1f, bool muted = false, bool active = false, bool system = false) =>
         new(id, exe, system, volume, muted, active);
 

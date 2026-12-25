@@ -41,6 +41,7 @@ class LinkFlowTest {
         nowPlaying = NowPlaying("曲", "歌手", playing = true, positionMs = 10_000, durationMs = 200_000), nowPlayingAt = 1_000,
         mediaRefused = "not_found", textSend = TextSendState(2, TextSend.TYPE, ScanState.SENDING), clip = ClipState(1, ScanState.OK, "文"),
         presetPending = "x", presetRefused = "busy",
+        trail = listOf("p0"), laterPage = "p2", levels = mapOf("b5" to 45), dials = mapOf("b5" to 60), dialing = true, ringing = listOf(Ring("b6", 99)),
     )
 
     @Test
@@ -85,6 +86,8 @@ class LinkFlowTest {
         assertEquals(before.buttonArt, st.buttonArt)
         assertEquals(before.live, st.live)
         assertEquals(before.lit, st.lit)
+        assertEquals(before.levels, st.levels)
+        assertEquals("開いているフォルダの戻り道", before.trail, st.trail)
         // 「つながっている PC」には数えない
         assertNull(st.connectedPc)
         assertFalse(st.usable)
@@ -92,6 +95,9 @@ class LinkFlowTest {
         assertTrue(st.overlays.isEmpty())
         assertTrue(st.waiting.isEmpty())
         assertNull(st.holding)
+        assertNull("離すのを待っていたページの切り替え", st.laterPage)
+        assertTrue("動かしかけのつまみ", st.dials.isEmpty() && !st.dialing)
+        assertTrue("鳴っているタイマーの帯", st.ringing.isEmpty())
         assertFalse(st.blockedBanner)
         assertNull(st.mediaRefused)
         assertNull(st.presetPending)
@@ -143,6 +149,8 @@ class LinkFlowTest {
         // PC が変わった分だけ送ってくる値は、つながるたびに空から
         assertTrue(st.live.isEmpty())
         assertTrue(st.lit.isEmpty())
+        assertTrue(st.levels.isEmpty())
+        assertEquals(lost.trail, st.trail)
         assertNull(st.nowPlaying)
         assertNull(st.nowPlayingArt)
         assertFalse(st.dashMark)
@@ -159,6 +167,8 @@ class LinkFlowTest {
         assertNull(st.dashLayout)
         assertNull(st.dashData)
         assertTrue("別の PC の折れ線を混ぜない", st.trends.isEmpty())
+        assertTrue(st.levels.isEmpty())
+        assertTrue(st.trail.isEmpty())
         assertTrue(st.buttonArt.isEmpty())
         assertTrue("つなぐ途中", st.busy)
     }
@@ -182,6 +192,24 @@ class LinkFlowTest {
         val first = LinkFlow.ready(LinkFlow.joined(UiState(busy = true), home), all, Tab.PAD)
         assertEquals(Tab.PAD, first.tab)
         assertEquals(Screen.TABS, first.screen)
+    }
+
+    /** PC はパネルを切っている間ボタンの値を送らず、入れ直した時は、今ある値だけを送る。前の値を残すと、消えた物が残り続ける。 */
+    @Test
+    fun turningThePanelOffForgetsTheValuesOfButtons() {
+        val on = inUse()
+        val off = LinkFlow.ready(on, all.copy(panel = false), null)
+        assertEquals(Triple(emptyMap<String, String>(), emptySet<String>(), emptyMap<String, Int>()), Triple(off.live, off.lit, off.levels))
+        val still = LinkFlow.ready(on, all.copy(mixer = false), null)
+        assertEquals(Triple(on.live, on.lit, on.levels), Triple(still.live, still.lit, still.levels))
+    }
+
+    /** 鳴っている間に PC がパネルを切ると、止まったことを知らせる値も来なくなるので、帯もここで消す。 */
+    @Test
+    fun turningThePanelOffEndsTheTimerBand() {
+        val on = inUse()
+        assertEquals(on.ringing, LinkFlow.ready(on, all.copy(mixer = false), null).ringing)
+        assertTrue(LinkFlow.ready(on, all.copy(panel = false), null).ringing.isEmpty())
     }
 
     @Test

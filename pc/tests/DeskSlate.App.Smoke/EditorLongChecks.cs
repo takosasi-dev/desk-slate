@@ -53,7 +53,7 @@ internal static partial class Program
             && !new UIElement[] { root, side.LongMulti, side.LongNote, side.LongError, ed.TryLongButton }.Any(Shown), "長く押した時は「なし」から始まる(欄も「長い方を試す」も鍵の印も無い)");
 
         Check(HandGoes(view, () => LongPick(ed, LongMode.Action)) == root.Gallery.FilterBox && LongShown(ed) == LongMode.Action && HandState(host) == first && !ed.CanUndo, "「別の動作」を押すと、一覧が開いて絞り込みの欄へ(選ぶまでは何も変えない)");
-        Check(root.Gallery.Rows.Select(r => r.Item.Key).Order().SequenceEqual(ActionCatalog.All.Select(i => i.Key).Except(["toggle", "hold"]).Order()) && Shown(root.Gallery.LongNote), "一覧には、トグルと押している間だけ押すキーが無く、その断りがある");
+        Check(root.Gallery.Rows.Select(r => r.Item.Key).Order().SequenceEqual(ActionCatalog.All.Select(i => i.Key).Except(["toggle", "hold", "micHold", "timer", "stopwatch", "counter", "volDial", "folder"]).Order()) && Shown(root.Gallery.LongNote), "一覧には、トグル・押し方に自分の意味がある物・フォルダが無く、その断りがある");
         ed.Refresh(force: true);
         ed.UpdateLayout();
         Check(Shown(root.Gallery) && LongShown(ed) == LongMode.Action, "選んでいる間に描き直しても、一覧は閉じない");
@@ -100,7 +100,7 @@ internal static partial class Program
         Check(!Shown(root.Gallery) && LongShown(ed) == LongMode.None, "選んでいる途中で元に戻すと、一覧は閉じる");
     }
 
-    /// <summary>押している間だけ押すキーとの組み合わせ: 無ければ札を押せない。あるまま替えたら、黙って消さずに書きかけに残し、「なし」で直せる。</summary>
+    /// <summary>押している間だけ押すキーとの組み合わせ: 無ければ札の代わりに理由を出す。あるまま替えたら、黙って消さずに書きかけに残し、「なし」で直せる。</summary>
     private static void CheckLongHold(AppHost host, MainView view, PanelEditor ed)
     {
         var side = ed.Inspector;
@@ -108,20 +108,24 @@ internal static partial class Program
         ed.SelectButton("c");
         Layout(view);
         ed.SetKind("hold");
-        Check(C().Action is KeysAction { Hold: true } && !side.LongModes.IsEnabled && Shown(side.LongNote) && side.LongNote.Text == Strings.Get("Err_long_hold") && !Shown(side.LongError), "押している間だけ押すキーのボタンでは、札を押せず、理由が出る");
+        ed.UpdateLayout();
+        Check(C().Action is KeysAction { Hold: true } && !Shown(side.LongModes) && Shown(side.LongNote) && side.LongNote.Text == Strings.Get("Err_long_hold") && !Shown(side.LongError), "押している間だけ押すキーのボタンでは、札の代わりに理由が出る");
         ed.Undo();
-        Check(side.LongModes.IsEnabled && !Shown(side.LongNote), "戻せば、また選べる");
+        ed.UpdateLayout();
+        Check(Shown(side.LongModes) && !Shown(side.LongNote), "戻せば、また選べる");
 
         foreach (var mode in new[] { LongMode.Action, LongMode.Only })
         {
             ed.Apply(d => d with { LongAction = mode == LongMode.Action ? new MediaAction { Command = "next" } : null, LongOnly = mode == LongMode.Only });
             var kept = HandState(host);
             ed.SetKind("hold");
-            Check(HandState(host) == kept && ed.Draft?.Action is KeysAction { Hold: true } && HandCell(ed, 1, 2).Unsaved && Shown(ed.DraftNote) && Shown(side.LongError) && side.LongError.Text == Strings.Get("Err_long_hold") && side.LongModes.IsEnabled && LongShown(ed) == mode,
+            Check(HandState(host) == kept && ed.Draft?.Action is KeysAction { Hold: true } && HandCell(ed, 1, 2).Unsaved && Shown(ed.DraftNote) && Shown(side.LongError) && side.LongError.Text == Strings.Get("Err_long_hold") && Shown(side.LongModes) && LongShown(ed) == mode,
                 $"{mode}: あるまま押している間だけにすると、赤い文を出して書きかけに残す(長い方を黙って消さない)");
             Check(HandGoes(view, () => Click(ed.DraftFix)) == LongTab(ed, mode), $"{mode}: 「直す所へ」で札へ");
+            FocusOn(LongTab(ed, LongMode.None));
             LongPick(ed, LongMode.None);
-            Check(C() is { Action: KeysAction { Hold: true }, LongAction: null, LongOnly: false } && !HandCell(ed, 1, 2).Unsaved && !Shown(side.LongError) && !side.LongModes.IsEnabled, $"{mode}: 「なし」を選ぶと、そのまま保存する");
+            Check(HandFocus(view) == side.Root.ChangeButton, $"{mode}: 「なし」を選ぶと札が畳まれるので、フォーカスは「変える」へ");
+            Check(C() is { Action: KeysAction { Hold: true }, LongAction: null, LongOnly: false } && !HandCell(ed, 1, 2).Unsaved && !Shown(side.LongError) && !Shown(side.LongModes), $"{mode}: 「なし」を選ぶと、そのまま保存する");
             ed.Undo();
             ed.Undo();
             ed.Undo();
@@ -133,7 +137,7 @@ internal static partial class Program
         var choosing = Shown(side.LongRoot.GalleryBox);
         ed.SetKind("hold");
         side.Root.AddStep(new KeyStep { Mods = [], Key = "F9" });
-        Check(choosing && !Shown(side.LongRoot) && LongShown(ed) == LongMode.None && !side.LongModes.IsEnabled && Saved(host, "a")?.Action is KeysAction { Hold: true }, "選んでいる途中で普段の動作をそのキーにすると、一覧は閉じる");
+        Check(choosing && !Shown(side.LongRoot) && LongShown(ed) == LongMode.None && !Shown(side.LongModes) && Saved(host, "a")?.Action is KeysAction { Hold: true }, "選んでいる途中で普段の動作をそのキーにすると、一覧は閉じる");
         ed.SelectButton("c");
         Check(LongChoose(view, ed, "keys") == side.LongRoot.CaptureButton && Shown(side.LongRoot.KeysFields) && !Shown(side.LongRoot.HoldCheck), "長い方のキーには、押している間だけの入切が無い(キーの登録へ進む)");
         side.LongRoot.AddStep(new KeyStep { Mods = ["ctrl"], Key = "V" });
@@ -469,7 +473,7 @@ internal static partial class Program
         void Named(string what)
         {
             Layout(view);
-            var bad = FindAll<Control>(ed.Inspector).Where(c => c is TextBox or ComboBox or ButtonBase && c.TemplatedParent is null && Shown(c) && NameOf(c).Length == 0 && (c as ContentControl)?.Content is not string)
+            var bad = FindAll<Control>(ed.Inspector).Where(c => c is TextBox or ComboBox or Slider or ButtonBase && c.TemplatedParent is null && Shown(c) && NameOf(c).Length == 0 && (c as ContentControl)?.Content is not string)
                 .Select(c => $"{c.GetType().Name} {c.Name}").ToList();
             Check(bad.Count == 0, $"{what}: 読み上げの名前の無い部品: {string.Join(", ", bad)}");
         }

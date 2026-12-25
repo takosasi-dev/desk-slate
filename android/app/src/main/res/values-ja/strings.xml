@@ -59,6 +59,10 @@
     <string name="tabs_none">PC 側で機能がすべて切られています</string>
     <string name="banner_panic">PC 側で操作を止めています</string>
     <string name="banner_blocked_app">このアプリにはキーとマウスを送りません</string>
+    <string name="timer_done">「%1$s」の時間です</string>
+    <string name="timer_done_more">「%1$s」の時間です(ほか %2$d 件)</string>
+    <string name="timer_unnamed">タイマー</string>
+    <string name="timer_stop">止める</string>
 
     <string name="panel_waiting">PC からパネルを待っています…</string>
     <string name="panel_no_pages">PC 側の『パネル』でページを作ってください</string>
@@ -78,7 +82,7 @@
     <string name="result_disabled">PC でオフです</string>
     <string name="result_unknown_button">並びが変わりました</string>
     <string name="result_no_response">応答なし</string>
-    <string name="result_launch_failed">起動できません</string>
+    <string name="result_launch_failed">実行できません</string>
     <string name="result_failed">失敗しました</string>
     <string name="result_long_press">長く押すと\n動きます</string>
 

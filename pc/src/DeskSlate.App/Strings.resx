@@ -45,6 +45,9 @@
   <data name="Devices_Add" xml:space="preserve"><value>端末を追加</value></data>
   <data name="Pair_Waiting" xml:space="preserve"><value>端末を USB でつなぎ、端末の DeskSlate で「PC を追加」を押してください(残り {0})</value></data>
   <data name="Pair_Request" xml:space="preserve"><value>{0} から要求が来ました。端末に出ている番号と同じか確かめてください</value></data>
+  <data name="Pair_Full" xml:space="preserve"><value>登録できる端末は 10 台までです。使わない端末を解除してください</value></data>
+  <data name="Pair_UsbOnly" xml:space="preserve"><value>ペアリングは USB でつないだときだけできます</value></data>
+  <data name="Pair_Busy" xml:space="preserve"><value>別の端末の要求を処理しています</value></data>
   <data name="Pair_Approve" xml:space="preserve"><value>許可</value></data>
   <data name="Pair_Deny" xml:space="preserve"><value>拒否</value></data>
   <data name="Pair_Cancel" xml:space="preserve"><value>やめる</value></data>
@@ -125,7 +128,7 @@
   <data name="Recent_button_unknown" xml:space="preserve"><value>ボタン</value></data>
   <data name="Recent_Why_disabled" xml:space="preserve"><value>PC でオフです</value></data>
   <data name="Recent_Why_blocked_app" xml:space="preserve"><value>このアプリには送りません</value></data>
-  <data name="Recent_Why_launch_failed" xml:space="preserve"><value>起動できません</value></data>
+  <data name="Recent_Why_launch_failed" xml:space="preserve"><value>実行できません</value></data>
   <data name="Recent_Why_unknown_key" xml:space="preserve"><value>知らないキーです</value></data>
   <data name="Recent_Why_not_typable" xml:space="preserve"><value>打てない文字があるか、文が空です</value></data>
   <data name="Recent_Why_not_typable_scan" xml:space="preserve"><value>打てない文字</value></data>
@@ -157,6 +160,10 @@
   <data name="Recent_Hint_exit_code" xml:space="preserve"><value>出力は「安全」の「実行の記録」で見られます</value></data>
   <data name="Recent_Hint_button" xml:space="preserve"><value>「パネル」でこのボタンの動作を確かめてください</value></data>
   <data name="Recent_Hint_not_found_app" xml:space="preserve"><value>アプリが閉じたか、音を出していません</value></data>
+  <data name="Recent_Hint_not_found_button_sound" xml:space="preserve"><value>音のファイルか、選んだ出す先が、今はありません</value></data>
+  <data name="Recent_Hint_not_found_button_audio" xml:space="preserve"><value>対象のアプリ・再生デバイス・マイクのどれかが、今はありません</value></data>
+  <data name="Recent_Hint_not_found_button_close" xml:space="preserve"><value>そのアプリの窓が開いていません</value></data>
+  <data name="Recent_Hint_launch_failed_button_sound" xml:space="preserve"><value>このファイルは鳴らせないか、出す先が使えません</value></data>
   <data name="Recent_Hint_full" xml:space="preserve"><value>「ミキサー」で 1 つ消すと保存できます</value></data>
   <data name="Settings_Sub" xml:space="preserve"><value>つなぎ方・常駐・言語・設定の控え</value></data>
   <data name="Set_Version" xml:space="preserve"><value>版</value></data>
@@ -250,6 +257,9 @@
   <data name="Act_openUrl" xml:space="preserve"><value>Web ページを開く</value></data>
   <data name="ActLine_openUrl" xml:space="preserve"><value>http か https のアドレスをブラウザーで開く</value></data>
   <data name="ActYomi_openUrl" xml:space="preserve"><value>うぇぶ ぺーじ ひらく さいと あどれす url ぶらうざ りんく</value></data>
+  <data name="Act_close" xml:space="preserve"><value>アプリを閉じる</value></data>
+  <data name="ActLine_close" xml:space="preserve"><value>窓の × を押すのと同じ。保存を聞かれることがある</value></data>
+  <data name="ActYomi_close" xml:space="preserve"><value>あぷり とじる しゅうりょう おわる まど</value></data>
   <data name="Act_keys" xml:space="preserve"><value>キーを押す</value></data>
   <data name="ActLine_keys" xml:space="preserve"><value>Ctrl+C などの組み合わせ。4 つまで続けて</value></data>
   <data name="ActYomi_keys" xml:space="preserve"><value>きー おす しょーとかっときー ほっときー くみあわせ</value></data>
@@ -268,12 +278,30 @@
   <data name="Act_volDown" xml:space="preserve"><value>音量を下げる</value></data>
   <data name="ActLine_volDown" xml:space="preserve"><value>全体かアプリ 1 つの音量を下げる</value></data>
   <data name="ActYomi_volDown" xml:space="preserve"><value>おんりょう さげる おと ぼりゅーむ</value></data>
+  <data name="Act_volDial" xml:space="preserve"><value>音量のつまみ</value></data>
+  <data name="ActLine_volDial" xml:space="preserve"><value>上下になぞって音量、軽く押してミュート</value></data>
+  <data name="ActYomi_volDial" xml:space="preserve"><value>おんりょう つまみ だいやる のぶ なぞる</value></data>
+  <data name="Act_volSet" xml:space="preserve"><value>音量を決まった値に</value></data>
+  <data name="ActLine_volSet" xml:space="preserve"><value>全体かアプリ 1 つを、決めた音量にする</value></data>
+  <data name="ActYomi_volSet" xml:space="preserve"><value>おんりょう きまった してい ぱーせんと</value></data>
+  <data name="Act_output" xml:space="preserve"><value>出力先を切り替える</value></data>
+  <data name="ActLine_output" xml:space="preserve"><value>スピーカーとヘッドホンなどを行き来する</value></data>
+  <data name="ActYomi_output" xml:space="preserve"><value>しゅつりょくさき きりかえ さいせいでばいす すぴーかー へっどほん いやほん</value></data>
   <data name="Act_mic" xml:space="preserve"><value>マイクのミュート</value></data>
   <data name="ActLine_mic" xml:space="preserve"><value>既定のマイクを切る・戻す</value></data>
   <data name="ActYomi_mic" xml:space="preserve"><value>まいく みゅーと きる ろくおん</value></data>
+  <data name="Act_micHold" xml:space="preserve"><value>押す間マイクを切る</value></data>
+  <data name="ActLine_micHold" xml:space="preserve"><value>押している間だけ切り、離すと戻す。咳の時などに</value></data>
+  <data name="ActYomi_micHold" xml:space="preserve"><value>おすあいだ まいく きる みゅーと せき こふぼたん</value></data>
   <data name="Act_preset" xml:space="preserve"><value>音量プリセット</value></data>
   <data name="ActLine_preset" xml:space="preserve"><value>保存した音量の組を当てる</value></data>
   <data name="ActYomi_preset" xml:space="preserve"><value>おんりょう ぷりせっと みきさー くみ</value></data>
+  <data name="Act_sound" xml:space="preserve"><value>音を鳴らす</value></data>
+  <data name="ActLine_sound" xml:space="preserve"><value>効果音や曲のファイルを、この PC で鳴らす</value></data>
+  <data name="ActYomi_sound" xml:space="preserve"><value>おと ならす さうんどぼーど こうかおん SE じんぐる きょく mp3 wav</value></data>
+  <data name="Act_soundStop" xml:space="preserve"><value>音を全部止める</value></data>
+  <data name="ActLine_soundStop" xml:space="preserve"><value>ボタンで鳴らしている音を全部止める</value></data>
+  <data name="ActYomi_soundStop" xml:space="preserve"><value>おと とめる ぜんぶ ていし</value></data>
   <data name="Act_playPause" xml:space="preserve"><value>再生/一時停止</value></data>
   <data name="ActLine_playPause" xml:space="preserve"><value>今の曲や動画を止める・続ける</value></data>
   <data name="ActYomi_playPause" xml:space="preserve"><value>さいせい いちじていし とめる おんがく どうが</value></data>
@@ -286,12 +314,24 @@
   <data name="Act_page" xml:space="preserve"><value>ページへ移る</value></data>
   <data name="ActLine_page" xml:space="preserve"><value>端末に出すページを切り替える</value></data>
   <data name="ActYomi_page" xml:space="preserve"><value>ぺーじ うつる きりかえ いどう</value></data>
+  <data name="Act_folder" xml:space="preserve"><value>フォルダ</value></data>
+  <data name="ActLine_folder" xml:space="preserve"><value>ボタンをまとめる、もう 1 枚のページ</value></data>
+  <data name="ActYomi_folder" xml:space="preserve"><value>ふぉるだ まとめる かいそう ぐるーぷ</value></data>
   <data name="Act_tab" xml:space="preserve"><value>端末のタブを開く</value></data>
   <data name="ActLine_tab" xml:space="preserve"><value>ミキサーやダッシュボードを出す</value></data>
   <data name="ActYomi_tab" xml:space="preserve"><value>たんまつ たぶ みきさー だっしゅぼーど ぱっど よみとり</value></data>
   <data name="Act_panic" xml:space="preserve"><value>非常停止を入れる</value></data>
   <data name="ActLine_panic" xml:space="preserve"><value>端末からの操作を全部止める</value></data>
   <data name="ActYomi_panic" xml:space="preserve"><value>ひじょうていし とめる すとっぷ あんぜん</value></data>
+  <data name="Act_timer" xml:space="preserve"><value>タイマー</value></data>
+  <data name="ActLine_timer" xml:space="preserve"><value>決めた時間が来たら知らせる</value></data>
+  <data name="ActYomi_timer" xml:space="preserve"><value>たいまー じかん かうんとだうん ぽもどーろ きっちんたいまー</value></data>
+  <data name="Act_stopwatch" xml:space="preserve"><value>ストップウォッチ</value></data>
+  <data name="ActLine_stopwatch" xml:space="preserve"><value>押すと計り始め、もう一度押すと止まる</value></data>
+  <data name="ActYomi_stopwatch" xml:space="preserve"><value>すとっぷうぉっち じかん はかる けいそく</value></data>
+  <data name="Act_counter" xml:space="preserve"><value>カウンター</value></data>
+  <data name="ActLine_counter" xml:space="preserve"><value>押すたびに数を足す。減らすこともできる</value></data>
+  <data name="ActYomi_counter" xml:space="preserve"><value>かうんたー かず かぞえる たす へらす かいすう</value></data>
   <data name="Act_script" xml:space="preserve"><value>スクリプトを動かす</value></data>
   <data name="ActLine_script" xml:space="preserve"><value>.ps1 .bat .cmd .exe。承認した物だけ動く</value></data>
   <data name="ActYomi_script" xml:space="preserve"><value>すくりぷと うごかす じっこう ばっち ぱわーしぇる</value></data>
@@ -307,15 +347,21 @@
   <data name="Act_multi" xml:space="preserve"><value>マルチアクション</value></data>
   <data name="ActLine_multi" xml:space="preserve"><value>1 回で 8 つまで順に動かす</value></data>
   <data name="ActYomi_multi" xml:space="preserve"><value>まるちあくしょん まとめて じゅんばん まくろ</value></data>
+  <data name="Act_random" xml:space="preserve"><value>どれか 1 つ</value></data>
+  <data name="ActLine_random" xml:space="preserve"><value>登録した動作から、毎回 1 つだけ選ぶ</value></data>
+  <data name="ActYomi_random" xml:space="preserve"><value>どれかひとつ らんだむ くじ るーれっと ちゅうせん</value></data>
   <data name="ActGroup_open" xml:space="preserve"><value>開く</value></data>
   <data name="ActGroup_input" xml:space="preserve"><value>キーと文字</value></data>
   <data name="ActGroup_audio" xml:space="preserve"><value>音とマイク</value></data>
+  <data name="ActGroup_sound" xml:space="preserve"><value>音を鳴らす</value></data>
   <data name="ActGroup_media" xml:space="preserve"><value>再生</value></data>
   <data name="ActGroup_screen" xml:space="preserve"><value>画面とページ</value></data>
+  <data name="ActGroup_time" xml:space="preserve"><value>時間と数</value></data>
   <data name="ActGroup_script" xml:space="preserve"><value>スクリプト</value></data>
   <data name="ActGroup_power" xml:space="preserve"><value>電源</value></data>
   <data name="ActGroup_combo" xml:space="preserve"><value>組み合わせ</value></data>
   <data name="Live_SampleSong" xml:space="preserve"><value>曲の題</value></data>
+  <data name="Live_SampleOutput" xml:space="preserve"><value>スピーカー</value></data>
   <data name="Look_Header" xml:space="preserve"><value>見た目</value></data>
   <data name="Look_Off" xml:space="preserve"><value>消えている時</value></data>
   <data name="Look_Lit" xml:space="preserve"><value>点いている時</value></data>
@@ -339,6 +385,13 @@
   <data name="Page_Deleted" xml:space="preserve"><value>「{0}」を消しました</value></data>
   <data name="Page_AppsMore" xml:space="preserve"><value>{0} ほか {1}</value></data>
   <data name="Page_Auto" xml:space="preserve"><value>前に来たら出すアプリ: {0}</value></data>
+  <data name="Page_Folder" xml:space="preserve"><value>フォルダにする</value></data>
+  <data name="Page_FolderNote" xml:space="preserve"><value>端末では並びに出ず、ボタンからだけ開きます</value></data>
+  <data name="Page_FolderMark" xml:space="preserve"><value>フォルダ(ボタンから開きます)</value></data>
+  <data name="Page_FolderLast" xml:space="preserve"><value>普段のページが 1 枚は要るので、このページはフォルダにできません</value></data>
+  <data name="Page_FolderLost" xml:space="preserve"><value>このフォルダを開くボタンがありません。ほかのページに「ページへ移る」を置いて、移る先にこのフォルダを選んでください</value></data>
+  <data name="Page_FolderLostShort" xml:space="preserve"><value>開くボタンなし</value></data>
+  <data name="Page_FolderRules" xml:space="preserve"><value>フォルダは、アプリが前に来ても出ません</value></data>
   <data name="Page_Settings" xml:space="preserve"><value>ページの設定</value></data>
   <data name="Field_PageName" xml:space="preserve"><value>名前</value></data>
   <data name="Undo_Short" xml:space="preserve"><value>元に戻す</value></data>
@@ -368,8 +421,9 @@
   <data name="Long_Action" xml:space="preserve"><value>別の動作</value></data>
   <data name="Long_Only" xml:space="preserve"><value>長く押した時だけ</value></data>
   <data name="Long_OnlyNote" xml:space="preserve"><value>短く押しても動きません。押し間違いを防ぎます</value></data>
-  <data name="Long_Choices" xml:space="preserve"><value>トグルと、押している間だけ押すキーは選べません</value></data>
+  <data name="Long_Choices" xml:space="preserve"><value>トグル・フォルダと、押している間だけの動作・つまみ・タイマーは選べません</value></data>
   <data name="Long_Mark" xml:space="preserve"><value>長く押すと: {0}</value></data>
+  <data name="Long_Reset" xml:space="preserve"><value>初めに戻す</value></data>
   <data name="Btn_TryLong" xml:space="preserve"><value>長い方を試す</value></data>
   <data name="Try_Short" xml:space="preserve"><value>押した時: {0}</value></data>
   <data name="Try_Long" xml:space="preserve"><value>長く押した時: {0}</value></data>
@@ -383,6 +437,7 @@
   <data name="Picture_Missing" xml:space="preserve"><value>画像のファイルが見つかりません</value></data>
   <data name="Drop_AsSymbol" xml:space="preserve"><value>記号にする</value></data>
   <data name="Drop_AsButton" xml:space="preserve"><value>ボタンを作る</value></data>
+  <data name="Drop_AsSound" xml:space="preserve"><value>この音にする</value></data>
   <data name="Import_Press" xml:space="preserve"><value>押した時</value></data>
   <data name="Import_Long" xml:space="preserve"><value>長く押した時</value></data>
   <data name="Import_Lost" xml:space="preserve"><value>なくなる動作</value></data>
@@ -449,6 +504,7 @@
   <data name="Rules_Pick" xml:space="preserve"><value>アプリから選ぶ</value></data>
   <data name="Rules_PickTitle" xml:space="preserve"><value>今動いているゲームやソフト</value></data>
   <data name="Rules_PickNone" xml:space="preserve"><value>窓を出しているアプリが見つかりません</value></data>
+  <data name="Rules_PickClose" xml:space="preserve"><value>一覧を閉じる</value></data>
   <data name="Rules_PickNote" xml:space="preserve"><value>押すと exe の名前が欄に入ります。窓を閉じてトレイにいるアプリは出ないので、名前を打ち込んでください</value></data>
   <data name="Err_bad_kind" xml:space="preserve"><value>開く物の種類を選んでください</value></data>
   <data name="Err_empty_target" xml:space="preserve"><value>開く物を入れてください</value></data>
@@ -460,7 +516,7 @@
   <data name="Err_forbidden_combo" xml:space="preserve"><value>この組み合わせは登録できません</value></data>
   <data name="Err_bad_extension" xml:space="preserve"><value>この場所のスクリプトは登録できません(拡張子は .ps1 .bat .cmd .exe)</value></data>
   <data name="Err_not_absolute" xml:space="preserve"><value>この場所のスクリプトは登録できません(ドライブから始まる場所)</value></data>
-  <data name="Err_network_path" xml:space="preserve"><value>この場所のスクリプトは登録できません(ネットワークの場所)</value></data>
+  <data name="Err_network_path" xml:space="preserve"><value>ネットワークの場所のファイルは使えません。この PC のドライブに置いてください</value></data>
   <data name="Err_bat_chars" xml:space="preserve"><value>この場所のスクリプトは登録できません(使えない文字)</value></data>
   <data name="Err_bat_args" xml:space="preserve"><value>.bat と .cmd には引数を付けられません</value></data>
   <data name="Err_label_too_long" xml:space="preserve"><value>20 文字までです</value></data>
@@ -477,7 +533,8 @@
   <data name="Result_panic" xml:space="preserve"><value>止まっています</value></data>
   <data name="Result_disabled" xml:space="preserve"><value>この種類の動作は切られています</value></data>
   <data name="Result_unknown_button" xml:space="preserve"><value>並びが変わりました</value></data>
-  <data name="Result_launch_failed" xml:space="preserve"><value>起動できませんでした</value></data>
+  <data name="Result_launch_failed" xml:space="preserve"><value>実行できませんでした</value></data>
+  <data name="Result_write_failed" xml:space="preserve"><value>再生デバイスを切り替えられませんでした</value></data>
   <data name="Result_long_press" xml:space="preserve"><value>長く押すと動きます</value></data>
   <data name="Result_Other" xml:space="preserve"><value>失敗しました({0})</value></data>
   <data name="Page_New" xml:space="preserve"><value>ページ {0}</value></data>
@@ -613,6 +670,7 @@
   <data name="Pad_ScrollInvert" xml:space="preserve"><value>スクロールの向きを逆にする</value></data>
   <data name="Notify_Panic" xml:space="preserve"><value>端末からの操作を止めました({0} で戻せます)</value></data>
   <data name="Notify_NotApproved" xml:space="preserve"><value>「{0}」は承認が要ります</value></data>
+  <data name="Notify_Timer" xml:space="preserve"><value>「{0}」の時間になりました</value></data>
   <data name="Notify_PhotoSaved" xml:space="preserve"><value>写真を保存しました({0})</value></data>
   <data name="Notify_Trouble" xml:space="preserve"><value>画面の処理で問題が起きました。端末からの操作は続けて使えます。画面の動きがおかしい時は、トレイの「終了」で終えてから開き直してください</value></data>
   <data name="Nav_Dashboard" xml:space="preserve"><value>ダッシュボード</value></data>
@@ -791,6 +849,9 @@
   <data name="Kind_audio" xml:space="preserve"><value>音量とマイク</value></data>
   <data name="Kind_app" xml:space="preserve"><value>DeskSlate の操作</value></data>
   <data name="Kind_power" xml:space="preserve"><value>電源</value></data>
+  <data name="Kind_sound" xml:space="preserve"><value>音を鳴らす</value></data>
+  <data name="Kind_timer" xml:space="preserve"><value>タイマーとカウンター</value></data>
+  <data name="Kind_close" xml:space="preserve"><value>アプリを閉じる</value></data>
   <data name="Icon_micOff" xml:space="preserve"><value>マイクを切る</value></data>
   <data name="Icon_lock" xml:space="preserve"><value>ロック</value></data>
   <data name="Icon_sleep" xml:space="preserve"><value>スリープ</value></data>
@@ -821,6 +882,15 @@
   <data name="Icon_sun" xml:space="preserve"><value>明るさ</value></data>
   <data name="Icon_heart" xml:space="preserve"><value>ハート</value></data>
   <data name="Icon_bolt" xml:space="preserve"><value>稲妻</value></data>
+  <data name="Icon_sound" xml:space="preserve"><value>音</value></data>
+  <data name="Icon_stop" xml:space="preserve"><value>止める</value></data>
+  <data name="Icon_timer" xml:space="preserve"><value>タイマー</value></data>
+  <data name="Icon_stopwatch" xml:space="preserve"><value>ストップウォッチ</value></data>
+  <data name="Icon_plus" xml:space="preserve"><value>プラス</value></data>
+  <data name="Icon_minus" xml:space="preserve"><value>マイナス</value></data>
+  <data name="Icon_shuffle" xml:space="preserve"><value>シャッフル</value></data>
+  <data name="Icon_back" xml:space="preserve"><value>戻る</value></data>
+  <data name="Icon_close" xml:space="preserve"><value>閉じる</value></data>
   <data name="Err_text_too_many_keys" xml:space="preserve"><value>改行とタブは合わせて 20 個までです</value></data>
   <data name="Banner_PanicBroken" xml:space="preserve"><value>設定ファイルを読めなかったので、既定の設定で、端末からの操作を止めて始めました(元のファイルは settings.broken-日時.json)</value></data>
   <data name="Err_text_too_long" xml:space="preserve"><value>1000 文字までです</value></data>
@@ -832,9 +902,22 @@
   <data name="Err_multi_delay" xml:space="preserve"><value>待ちは 0〜5000 の数字(ms)を入れてください</value></data>
   <data name="Err_page_missing" xml:space="preserve"><value>そのページはありません。移るページを選んでください</value></data>
   <data name="Err_audio_target" xml:space="preserve"><value>対象を選ぶか、exe 名を入れてください</value></data>
-  <data name="Err_audio_command" xml:space="preserve"><value>この対象には使えない操作です(マイクはミュートの切り替えだけです)</value></data>
+  <data name="Err_audio_command" xml:space="preserve"><value>この対象には使えない操作です(マイクは、ミュートの切り替えと、押す間だけ切る事だけです)</value></data>
   <data name="Err_audio_step" xml:space="preserve"><value>量は 1〜25 の数字を入れてください</value></data>
   <data name="Err_audio_preset" xml:space="preserve"><value>当てる音量プリセットを選んでください</value></data>
+  <data name="Err_audio_device" xml:space="preserve"><value>切り替える先の再生デバイスを選んでください</value></data>
+  <data name="Err_audio_level" xml:space="preserve"><value>音量は 0〜100 の数字を入れてください</value></data>
+  <data name="Err_sound_command" xml:space="preserve"><value>鳴らすか、全部止めるかを選んでください</value></data>
+  <data name="Err_sound_path" xml:space="preserve"><value>鳴らすファイルを選んでください。使えるのは、この PC のドライブ(C:\ など)にある物だけです</value></data>
+  <data name="Err_sound_type" xml:space="preserve"><value>この種類のファイルは鳴らせません。wav・mp3・m4a・aac・flac のどれかを選んでください</value></data>
+  <data name="Err_sound_mode" xml:space="preserve"><value>もう一度押した時に何をするかを選んでください</value></data>
+  <data name="Err_sound_volume" xml:space="preserve"><value>音の大きさは 1〜100 の数字を入れてください</value></data>
+  <data name="Err_timer_kind" xml:space="preserve"><value>タイマー・ストップウォッチ・カウンターのどれかを選んでください</value></data>
+  <data name="Err_timer_length" xml:space="preserve"><value>長さは、1 秒から 1439 分 59 秒(24 時間未満)までで入れてください</value></data>
+  <data name="Err_timer_step" xml:space="preserve"><value>1 回に足す数は、-100〜100 の、0 でない数を入れてください</value></data>
+  <data name="Err_timer_nested" xml:space="preserve"><value>タイマーとカウンターは、ほかの動作の中に入れられません。1 つのボタンにしてください</value></data>
+  <data name="Err_close_exe" xml:space="preserve"><value>閉じるアプリを選ぶか、exe 名(例: notepad.exe)を入れてください</value></data>
+  <data name="Err_close_store" xml:space="preserve"><value>ストアのアプリは、どれも同じ exe の窓に出るので、1 つだけを選んで閉じられません。代わりに「キーを押す」で Alt+F4 を登録すると、前に出ているアプリを閉じられます</value></data>
   <data name="Err_app_command" xml:space="preserve"><value>操作を選んでください</value></data>
   <data name="Err_app_tab" xml:space="preserve"><value>開くタブを選んでください</value></data>
   <data name="Err_power_command" xml:space="preserve"><value>ロックかスリープを選んでください</value></data>
@@ -849,11 +932,14 @@
   <data name="Field_SideAction" xml:space="preserve"><value>{0} の動作</value></data>
   <data name="Multi_Step" xml:space="preserve"><value>ステップ {0}</value></data>
   <data name="Multi_Note" xml:space="preserve"><value>1 回押すと、上から順に 1 回ずつ実行します(8 つまで)。途中で断られたら、そこで止まります</value></data>
+  <data name="Multi_RandomNote" xml:space="preserve"><value>1 回押すと、この中から 1 つだけを選んで実行します(8 つまで)。同じ物は続けて選びません</value></data>
   <data name="Multi_Add" xml:space="preserve"><value>ステップを足す</value></data>
   <data name="Multi_Remove" xml:space="preserve"><value>消す</value></data>
   <data name="Multi_Delay" xml:space="preserve"><value>このステップの後の待ち(0〜5000 ms)</value></data>
   <data name="Field_Page" xml:space="preserve"><value>移るページ</value></data>
   <data name="Page_Note" xml:space="preserve"><value>端末のパネルをこのページに切り替えます(「自動で切り替える」がオフでも移ります)。PC では何も実行しません</value></data>
+  <data name="Page_FolderTargetNote" xml:space="preserve"><value>端末でこのフォルダを開きます。中のボタンは「中を開く」から置けます。端末では、左上の「戻る」で元のページへ戻ります</value></data>
+  <data name="Page_OpenFolder" xml:space="preserve"><value>中を開く</value></data>
   <data name="Page_Same" xml:space="preserve"><value>行き先が、このボタンのあるページです。押しても何も起きません</value></data>
   <data name="Field_AudioTarget" xml:space="preserve"><value>対象</value></data>
   <data name="Audio_master" xml:space="preserve"><value>全体の音量</value></data>
@@ -870,6 +956,42 @@
   <data name="Audio_PresetSummary" xml:space="preserve"><value>プリセット: {0}</value></data>
   <data name="Field_AudioStep" xml:space="preserve"><value>量(1〜25)</value></data>
   <data name="Audio_Note" xml:space="preserve"><value>キーを送らないので、入力を送らないアプリが前面でも動きます。非常停止の間は動きません</value></data>
+  <data name="Field_AudioLevel" xml:space="preserve"><value>音量(0〜100)</value></data>
+  <data name="Field_OutputDevice" xml:space="preserve"><value>切り替える先</value></data>
+  <data name="Field_OutputDevice2" xml:space="preserve"><value>もう 1 つの先</value></data>
+  <data name="Audio_OutputNote" xml:space="preserve"><value>もう 1 つの先を選ぶと、押すたびに 2 つを行き来します。使わなければ、押すといつも「切り替える先」になります</value></data>
+  <data name="Audio_HoldNote" xml:space="preserve"><value>端末のボタンを押している間だけ、既定のマイクを切ります。離すと、押す前の状態に戻ります</value></data>
+  <data name="Audio_DialNote" xml:space="preserve"><value>端末でボタンを上下になぞると音量が動きます。軽く押すと、ミュートを切り替えます</value></data>
+  <data name="Field_SoundFile" xml:space="preserve"><value>音のファイル</value></data>
+  <data name="Sound_DropNote" xml:space="preserve"><value>エクスプローラーから、この欄に落としても入ります</value></data>
+  <data name="Field_SoundMode" xml:space="preserve"><value>もう一度押した時</value></data>
+  <data name="Sound_toggle" xml:space="preserve"><value>止める</value></data>
+  <data name="Sound_restart" xml:space="preserve"><value>最初から鳴らす</value></data>
+  <data name="Sound_overlap" xml:space="preserve"><value>重ねて鳴らす</value></data>
+  <data name="Sound_loop" xml:space="preserve"><value>止める(それまで、くり返し鳴らす)</value></data>
+  <data name="Field_SoundVolume" xml:space="preserve"><value>この音の大きさ(1〜100)</value></data>
+  <data name="Field_SoundOutput" xml:space="preserve"><value>音を出す先</value></data>
+  <data name="Field_SoundOutput2" xml:space="preserve"><value>もう 1 つの出す先</value></data>
+  <data name="Sound_Output2Note" xml:space="preserve"><value>仮想の音声ケーブルを選ぶと、通話の相手にも聞こえます</value></data>
+  <data name="Device_Default" xml:space="preserve"><value>既定の再生デバイス</value></data>
+  <data name="Device_None" xml:space="preserve"><value>使わない</value></data>
+  <data name="Device_Gone" xml:space="preserve"><value>(つながっていません) {0}</value></data>
+  <data name="Sound_StopNote" xml:space="preserve"><value>「音を鳴らす」のボタンで鳴っている音を、全部止めます。ほかのアプリの音は止めません</value></data>
+  <data name="Field_TimerLength" xml:space="preserve"><value>長さ</value></data>
+  <data name="Field_TimerMin" xml:space="preserve"><value>長さ(分)</value></data>
+  <data name="Field_TimerSec" xml:space="preserve"><value>長さ(秒)</value></data>
+  <data name="Timer_Min" xml:space="preserve"><value>分</value></data>
+  <data name="Timer_Sec" xml:space="preserve"><value>秒</value></data>
+  <data name="Timer_Minutes" xml:space="preserve"><value>{0} 分</value></data>
+  <data name="Field_TimerSound" xml:space="preserve"><value>終わりに鳴らす音(空なら鳴らさない)</value></data>
+  <data name="Field_TimerStep" xml:space="preserve"><value>1 回に足す数(負の数なら減らす)</value></data>
+  <data name="Timer_Note_countdown" xml:space="preserve"><value>押すと始まり、もう一度押すと止まります。長く押すと、初めに戻ります。時間になると、ボタンが 1 分間点滅します</value></data>
+  <data name="Timer_Note_stopwatch" xml:space="preserve"><value>押すと計り始め、もう一度押すと止まります。長く押すと、初めに戻ります</value></data>
+  <data name="Timer_Note_counter" xml:space="preserve"><value>押すたびに数が変わり、ボタンに出ます。長く押すと、0 に戻ります</value></data>
+  <data name="Field_CloseExe" xml:space="preserve"><value>閉じるアプリの exe 名(例: notepad.exe)</value></data>
+  <data name="Close_Label" xml:space="preserve"><value>{0}を閉じる</value></data>
+  <data name="Close_Note" xml:space="preserve"><value>窓の × を押すのと同じです。保存していない物があれば、アプリが保存するかを聞きます。無理には終わらせません</value></data>
+  <data name="Close_PickNote" xml:space="preserve"><value>押すと、そのアプリを閉じるボタンになります</value></data>
   <data name="App_openTab" xml:space="preserve"><value>端末のタブを開く</value></data>
   <data name="App_panic" xml:space="preserve"><value>非常停止を入れる</value></data>
   <data name="Field_Tab" xml:space="preserve"><value>タブ</value></data>
@@ -881,14 +1003,17 @@
   <data name="Live_none" xml:space="preserve"><value>なし</value></data>
   <data name="Live_mute" xml:space="preserve"><value>消音の状態</value></data>
   <data name="Live_Note" xml:space="preserve"><value>端末のボタンのラベルの下に、1 秒ごとに小さく出します</value></data>
+  <data name="Live_OwnNote" xml:space="preserve"><value>この動作は、自分の値(残り時間・数・音量)を出します</value></data>
   <data name="Safety_AllowPower" xml:space="preserve"><value>電源の動作を使う</value></data>
   <data name="Safety_AllowPowerNote" xml:space="preserve"><value>オフの間、ロックとスリープのボタンを押しても何もしません</value></data>
   <data name="Allow_PowerBody" xml:space="preserve"><value>端末のボタンから、この PC をロック・スリープできるようになります。オンにしますか</value></data>
   <data name="Keys_Hold" xml:space="preserve"><value>押している間だけ押す</value></data>
   <data name="Keys_HoldNote" xml:space="preserve"><value>端末のボタンを押している間、このキーを押したままにします(Discord のプッシュトゥトークなど)。キーは 1 つだけです</value></data>
   <data name="Err_hold_steps" xml:space="preserve"><value>押している間だけ押すときは、キーを 1 つだけ登録してください</value></data>
-  <data name="Err_hold_nested" xml:space="preserve"><value>押している間だけ押すキーは、トグルとマルチアクションの中に入れられません</value></data>
-  <data name="Err_long_hold" xml:space="preserve"><value>押している間だけ押すキーと、長く押した時の動作は、1 つのボタンで一緒に使えません</value></data>
+  <data name="Err_hold_nested" xml:space="preserve"><value>押している間だけ効く動作は、ほかの動作の中に入れられません。1 つのボタンにしてください</value></data>
+  <data name="Err_long_hold" xml:space="preserve"><value>押している間だけ効く動作です。長く押した時の動作とは一緒に使えません</value></data>
+  <data name="Err_long_dial" xml:space="preserve"><value>音量のつまみは、上下になぞって使います。長く押した時の動作とは一緒に使えません</value></data>
+  <data name="Err_long_timer" xml:space="preserve"><value>タイマーとカウンターは、長く押すと初めに戻ります。長く押した時の動作とは一緒に使えません</value></data>
   <data name="Err_long_toggle" xml:space="preserve"><value>トグルは、長く押した時の動作にできません</value></data>
   <data name="Panel_FromTemplate" xml:space="preserve"><value>ひな形から足す</value></data>
   <data name="Template_discord" xml:space="preserve"><value>Discord</value></data>
@@ -901,6 +1026,7 @@
   <data name="Tpl_DiscordMute" xml:space="preserve"><value>Discord 消音</value></data>
   <data name="Live_running" xml:space="preserve"><value>アプリが動いている</value></data>
   <data name="Live_media" xml:space="preserve"><value>再生中の曲</value></data>
+  <data name="Live_output" xml:space="preserve"><value>今の出力先</value></data>
   <data name="Live_StateNote" xml:space="preserve"><value>点いている間は、端末のボタンの枠が光ります。トグルのボタンは B の見た目になります</value></data>
   <data name="Live_RunningNote" xml:space="preserve"><value>その exe のプロセスがある間、ボタンが点きます(値の文字は出しません)</value></data>
   <data name="Live_RunningExe" xml:space="preserve"><value>exe 名(例: discord.exe)</value></data>

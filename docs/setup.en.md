@@ -211,24 +211,33 @@ You can also drop files and folders from Explorer, or an address (`http://` or `
 | Press keys | Sends up to 4 steps, each a set of modifiers (Ctrl, Shift, Alt, Win) and one main key. Ctrl+Alt+Delete and Win+L cannot be registered | **Off** |
 | Hold a key | Holds the set (only one) down for as long as the tablet button is held ("Try" on the PC presses and releases it once) | **Off** |
 | Type text | Types the registered text (up to 1,000 characters, with at most 20 line breaks and tabs in total) into the app in front. Line breaks are sent as Enter and tabs as Tab. The interval is "Typing interval" on the Scan and pad page | **Off** (on with "Use key actions") |
+| Close an app | Asks every window of that exe to close (the same as pressing the window's ×). If something is not saved, the app asks you. It never forces an app to end. Microsoft Store apps cannot be chosen | Available |
 | Mute, Volume up, Volume down | Toggles mute and raises or lowers (by 1 to 25) the master volume or an exe's volume | Available |
+| Volume dial | Slide up or down on the tablet button to change the master volume or an exe's volume. A tap toggles mute | Available |
+| Set the volume | Sets the master volume or an exe's volume to a fixed value (0 to 100) | Available |
+| Switch output | Switches where sound comes out (the default playback device). With two devices chosen, each press switches between them | Available |
 | Mute mic | Toggles mute of the microphone (default recording device) | Available |
+| Hold to mute mic | Mutes the microphone only while the button is held, then puts it back as it was (for a cough, for example) | Available |
+| Play a sound, Stop all sounds | Plays a sound file on the PC (see "Playing sounds" below) | Available |
+| Timer, Stopwatch, Counter | Counts time or numbers on the button (see "Timer, stopwatch and counter" below) | Available |
 | Volume preset | Applies a saved volume preset ([§10](#10-mixer)) | Available |
 | Play/pause, Next track, Previous track | The same as the media keys of a keyboard | Available |
 | Go to page | Moves the tablet's panel to another page (even when "Switch panel pages to match the app in front" is off on the tablet) | Available |
+| Folder | Keeps another page inside this button (see "Folders" below) | Available |
 | Open a tab | Shows the mixer, dashboard and so on on the tablet | Available |
 | Emergency stop | Stops operations from the tablet (only the PC can resume; this button works even while stopped) | Available |
 | Run script | Runs a registered and approved `.ps1`, `.bat`, `.cmd` or `.exe` | **Off** |
 | Lock screen, Sleep | Locks this PC or puts it to sleep (not hibernate). There is no shutdown, restart or sign-out | **Off** |
 | Toggle | Runs two actions, A and B, in turn on each press. It moves to the other side only when the action succeeds, and the tablet button shows the current side's look (you can set B's label, color and symbol). A and B cannot be toggles or multi actions | Depends on the actions inside |
 | Multi action | Runs the registered actions once each, top to bottom (up to 8, with a 0 to 5,000 ms wait after each step). Cannot be nested. Stops at the first step that is refused or fails | Depends on the actions inside |
+| Pick one | Runs just one of the registered actions (up to 8), chosen at random on each press. The same one never comes up twice in a row | Depends on the actions inside |
 
 Key, type-text, script and power (lock and sleep) actions do nothing until you turn on "Use key actions", "Use script actions" and "Use power actions" on the Safety page (the tablet shows "Off on the PC", and the list of actions shows "Off on this PC"). Actions inside toggles and multi actions follow the switch for their own kind.
 
 ### Setting the look
 
 - A label can have up to 20 characters. There are 8 colors.
-- Press "Change" to choose a symbol from the list (48 of them). "Find a symbol" searches by name.
+- Press "Change" to choose a symbol from the list (57 of them). "Find a symbol" searches by name.
 - "Choose picture…" uses your own picture as the symbol (png, jpg, webp, gif, bmp, ico or tif, up to 32 MB). Dropping a picture from Explorer on a button of the board does the same. DeskSlate keeps a small copy (up to 192×192), so you can delete the original file.
 - A button that opens an app can also use the app's own icon (see "App icon buttons" below).
 - With an empty label and no value, the tablet shows the symbol or picture large.
@@ -236,9 +245,33 @@ Key, type-text, script and power (lock and sleep) actions do nothing until you t
 
 ### Showing a value on a button
 
-- With "Show a value on the button", the tablet shows the time, CPU, memory, the now-playing title, a monitor's state (`OK` / `NG`) or a mute state (`MUTE` / `ON`) under the button's label, updated every second. It can be added to a button of any kind.
+- With "Show a value on the button", the tablet shows the time, CPU, memory, the now-playing title, a monitor's state (`OK` / `NG`) or a mute state (`MUTE` / `ON`) on the button, updated every second. It can be added to a button of any kind.
 - Some values also light up: mute state (while muted), monitor (while failing), now playing (while playing) and "App is running" (while a process of that exe exists). While lit, the button's frame glows on the tablet. On a toggle button, these values make the tablet show the B look while lit and the A look while unlit, and the side run on a press also follows the current state (B while lit). Example: a recording toggle with "App is running" set to `obs64.exe`.
 - For "App is running", type the exe name (for example `discord.exe`) or use "Pick from apps" to choose from apps that have a window. It shows no value text; it only lights up.
+
+### Playing sounds
+
+1. Choose "Play a sound" from the list of actions, or drop a sound file from Explorer on an empty slot. You can use wav, mp3, m4a, aac and flac files on a drive of this PC.
+2. Choose what pressing the button again does while the sound plays: stop it, start it over, play it on top, or repeat it until you press again.
+3. The loudness is for that sound only. The volume of the PC and of apps does not change.
+4. Sound normally comes out of the Windows default playback device. If you add a second output, it plays from both at once.
+
+While a sound plays, the button is lit and shows the time left. Up to 8 sounds play at once (beyond that, the one pressed earliest stops). Sounds stop with "Stop all sounds", and also on emergency stop, when the tablet disconnects, when the button is changed and when DeskSlate exits.
+
+To let the people on a call hear a sound too, install a virtual audio cable yourself, choose it as the second output, and choose the same cable as the microphone in the calling app. DeskSlate does not include one.
+
+### Timer, stopwatch and counter
+
+- Press to start and press again to stop. A counter goes up (or down) by the number you set on each press. A long press returns it to the start.
+- A timer can run from 1 second to 23:59:59. A line along the edge of the button shows how much is left.
+- When time is up, the button blinks for 1 minute and a band appears at the top of the tablet on every tab. The PC shows a notification too. If you chose a sound file, it plays (for at most 1 minute). Press the button or the band to stop it.
+- A counter keeps its number after DeskSlate exits. Timers and stopwatches return to the start.
+
+### Folders
+
+Placing a "Folder" button also makes the page inside it. Use "Open the folder" to put buttons there. To turn a page you already have into a folder, use "Make this page a folder" in the page settings.
+
+On the tablet, pressing the button opens the folder, and "Back" at the top left (or Android's back) returns to the page you came from. Folder pages do not appear in the tablet's row of pages.
 
 ### Long press
 
@@ -249,7 +282,7 @@ A button can have another action for a long press. Choose it under "When held do
 
 A long press runs once, before you lift your finger (the usual action does not run). How long to hold is the same as the long-press time in the tablet's Android settings. Buttons that can be held have a "…" mark at the top right on the tablet. On the PC, check it with "Try long press".
 
-Toggles and "Hold a key" cannot be the action for a long press, and a "Hold a key" button cannot have one.
+Toggles and "Hold a key" cannot be the action for a long press, and a "Hold a key" button cannot have one. Timers, stopwatches and counters (where a long press returns to the start), volume dials and "Hold to mute mic" cannot have one either.
 
 ### Moving, copying and undoing
 

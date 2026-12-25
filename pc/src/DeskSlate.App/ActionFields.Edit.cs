@@ -1,8 +1,9 @@
-// 動作 1 つの欄の、直す側: 文字の欄・選び・開く・スクリプト・キーの登録。直した物は Edit で外へ出し(登録できない長さや数も。書きかけに残って赤い文が出る)、動作に入れられない物は Refuse で文だけを出す。
+// 動作 1 つの欄の、直す側: 文字と数の欄・大きさの棒・音・再生デバイス・閉じるアプリ・選び・開く・スクリプト・キーの登録。直した物は Edit で外へ出し(登録できない長さや数も。書きかけに残って赤い文が出る)、動作に入れられない物は Refuse で文だけを出す。
 // 見せる側と、一覧の開け閉めは ActionFields.xaml.cs。
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using DeskSlate.Core;
 using static DeskSlate.App.FieldKit;
@@ -31,7 +32,7 @@ public partial class ActionFields
         }
 
         var text = box.Text.Trim();
-        if (box == TargetBox || box == ScriptPathBox)
+        if (box == TargetBox || box == ScriptPathBox || box == SoundPathBox)
         {
             text = text.Trim('"'); // エクスプローラーの「パスのコピー」は " で囲んである
             if (box.Text != text)
@@ -60,11 +61,34 @@ public partial class ActionFields
             case AudioAction a when box == AudioExeBox && PanelEditor.NormalizeExe(text) != a.Target:
                 Edit(a with { Target = PanelEditor.NormalizeExe(text) });
                 break;
-            case AudioAction a when box == AudioStepBox && text != a.Step.ToString(CultureInfo.InvariantCulture):
+            case AudioAction a when box == AudioStepBox && text != NumberText(a.Step):
                 SetAudioStep(text);
+                break;
+            case AudioAction a when box == AudioLevelBox && text != NumberText(a.Level):
+                SetNumber(box, text, "audio_level", n => a with { Level = n });
+                break;
+            case SoundAction or TimerAction when box == SoundPathBox && text != ((_action as SoundAction)?.Path ?? (_action as TimerAction)?.Sound ?? ""):
+                SetSound(text);
+                break;
+            case SoundAction s when box == SoundVolumeBox && text != NumberText(s.Volume):
+                SetNumber(box, text, "sound_volume", n => s with { Volume = n });
+                break;
+            case TimerAction t when (box == TimerMinBox || box == TimerSecBox) && (TimerMinBox.Text.Trim(), TimerSecBox.Text.Trim()) != (NumberText(t.Seconds / 60), NumberText(t.Seconds % 60)):
+                SetLengthFromBoxes();
+                break;
+            case TimerAction t when box == TimerStepBox && text != NumberText(t.Step):
+                SetNumber(box, text, "timer_step", n => t with { Step = n });
+                break;
+            case CloseAction c when box == CloseExeBox && PanelEditor.NormalizeExe(text) != c.Exe:
+                SetCloseExe(text);
+                break;
+            case { } same when _message is not null && (box == _refused || box == TimerMinBox || box == TimerSecBox): // 分と秒は、ここへ来たら 2 つとも元の値
+                Edit(same); // 断った字を、元の値に打ち直した: 赤い文を消す
                 break;
         }
     }
+
+    private static string NumberText(int? number) => number?.ToString(CultureInfo.InvariantCulture) ?? "";
 
     /// <summary>「開く」の行き先。登録できる物なら、その物の名前をラベルの案にする。</summary>
     private void SetTarget(OpenAction o, string target)
@@ -96,21 +120,239 @@ public partial class ActionFields
         }
     }
 
-    /// <summary>音量の量(1〜25)。数として読めない物は、入れる所が無いので文だけを出す。</summary>
+    /// <summary>音量の量(1〜25)。</summary>
     internal void SetAudioStep(string text)
     {
-        if (_action is not AudioAction a)
+        if (_action is AudioAction a)
+        {
+            SetNumber(AudioStepBox, text, "audio_step", n => a with { Step = n });
+        }
+    }
+
+    /// <summary>欄 box に打った数を入れた動作を出す。数として読めない物は、入れる所が無いので文だけを出す。</summary>
+    private void SetNumber(TextBox box, string text, string code, Func<int, ButtonAction> with)
+    {
+        if (TryNumber(text, out var n))
+        {
+            Edit(with(n));
+        }
+        else
+        {
+            Refuse(code, box);
+        }
+    }
+
+    // ===== 大きさの棒 =====
+
+    private TextBox NumberOf(object slider) => slider == AudioLevelSlider ? AudioLevelBox : SoundVolumeBox;
+
+    /// <summary>棒が動いた: 隣の数も動かす。引いている途中でなければ(溝を押した・キー)、ここで決める。</summary>
+    private void OnSlide(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_rendering || _action is null || (_slide is { } at && at != _key)) // 引いている間に、別のボタンになった
         {
             return;
         }
 
-        if (!TryNumber(text, out var step))
+        var box = NumberOf(sender);
+        Put(box, NumberText((int)e.NewValue));
+        if (_slide is null)
         {
-            Refuse("audio_step");
+            OnFieldCommit(box, e);
+        }
+    }
+
+    private void OnSlideStart(object sender, DragStartedEventArgs e) => _slide = _key;
+
+    /// <summary>キーを押し続けている間は、引いているのと同じ(1 つ動くたびに決めると、「元に戻す」の 50 回がこれだけで埋まる)。</summary>
+    private void OnSlideKey(object sender, KeyEventArgs e)
+    {
+        if (e.IsRepeat)
+        {
+            _slide ??= _key;
+        }
+    }
+
+    /// <summary>棒を離した(キーを上げた・棒から離れた): 1 回だけ決める。</summary>
+    private void OnSlideEnd(object sender, RoutedEventArgs e)
+    {
+        if (_slide is not { } at)
+        {
             return;
         }
 
-        Edit(a with { Step = step });
+        _slide = null;
+        if (at == _key)
+        {
+            OnFieldCommit(NumberOf(sender), e);
+        }
+        else
+        {
+            Render(); // 引いている間に別のボタンになった: 棒を、そのボタンの値に
+        }
+    }
+
+    // ===== タイマー =====
+
+    /// <summary>分と秒の欄から長さを決める(空の欄は 0)。</summary>
+    private void SetLengthFromBoxes()
+    {
+        var total = 0L;
+        foreach (var box in new[] { TimerMinBox, TimerSecBox })
+        {
+            var n = 0;
+            if ((box.Text.Trim().Length > 0 && !TryNumber(box.Text, out n)) || (total = (total * 60) + n) != (int)total)
+            {
+                Refuse("timer_length", box);
+                return;
+            }
+        }
+
+        SetLength((int)total);
+    }
+
+    /// <summary>タイマーの長さ(秒)。先に 2 つの欄を、分と 60 未満の秒に直す(「90 秒」を打った欄がそのまま残ると、離れた時に、直した分へもう一度足してしまう)。</summary>
+    internal void SetLength(int seconds)
+    {
+        if (_action is not TimerAction t)
+        {
+            return;
+        }
+
+        foreach (var (box, text) in new[] { (TimerMinBox, NumberText(seconds / 60)), (TimerSecBox, NumberText(seconds % 60)) })
+        {
+            if (box.Text != text)
+            {
+                Put(box, text);
+            }
+        }
+
+        Edit(t with { Seconds = seconds });
+    }
+
+    // ===== 音 =====
+
+    /// <summary>鳴らすファイル(「音を鳴らす」と、タイマーの終わり)。「音を鳴らす」では、鳴らせる物ならその名前をラベルの案にする。</summary>
+    internal void SetSound(string path)
+    {
+        switch (_action)
+        {
+            case SoundAction s:
+                var next = s with { Path = path };
+                Edit(next, PanelRules.CheckSoundFile(path) is null ? PanelEdit.NameOf(next) : null);
+                break;
+            case TimerAction t:
+                Edit(t with { Sound = path.Length == 0 ? null : path });
+                break;
+        }
+    }
+
+    private void OnBrowseSound(object sender, RoutedEventArgs e)
+    {
+        if (Pick(PickKind.Sound) is { } path)
+        {
+            SetSound(path);
+        }
+    }
+
+    private void OnSoundOver(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetDataPresent(DataFormats.FileDrop)) // 文字は、いつも通り字の欄が受ける
+        {
+            var ok = PanelEditor.FileIn(e.Data, SoundAction.Extensions) is not null;
+            FieldKit.Show(SoundMark, ok);
+            e.Effects = ok ? DropMark.EffectOf(e) : DragDropEffects.None;
+            e.Handled = true;
+        }
+    }
+
+    private void OnSoundLeave(object sender, DragEventArgs e) => FieldKit.Show(SoundMark, false);
+
+    private void OnSoundDrop(object sender, DragEventArgs e)
+    {
+        FieldKit.Show(SoundMark, false);
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop))
+        {
+            return;
+        }
+
+        e.Handled = true;
+        if (PanelEditor.FileIn(e.Data, SoundAction.Extensions) is { } path)
+        {
+            Put(SoundPathBox, path); // 外から落とした時は、打ちかけの欄からフォーカスが移らない(残すと、離れた時にその字で上書きする)
+            SetSound(path);
+        }
+    }
+
+    private void OnSoundModeChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_rendering && _action is SoundAction s && TagOf(SoundModeBox) is { } mode && mode != s.Mode)
+        {
+            Edit(s with { Mode = mode });
+        }
+    }
+
+    // ===== 再生デバイス =====
+
+    /// <summary>開くたびに読み直す(この画面を出した後でつないだ物も選べるように)。</summary>
+    private void OnDevicesOpened(object sender, EventArgs e)
+    {
+        _same = true;
+        Render();
+    }
+
+    private void OnDeviceChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_rendering && sender is ComboBox box && TagOf(box) is { } id)
+        {
+            SetDevice(box, id);
+        }
+    }
+
+    /// <summary>再生デバイスを選ぶ(空は「既定」か「使わない」)。1 つ目に、2 つ目と同じ物を選んだら入れ替える(同じ所を 2 つ持たない)。</summary>
+    internal void SetDevice(ComboBox box, string id)
+    {
+        var outputs = Host?.AudioOutputs() ?? [];
+        var to = outputs.Where(o => o.Id == id).Select(o => new DeviceRef { Id = o.Id, Name = o.Name }).FirstOrDefault();
+        if (to is null && id.Length > 0)
+        {
+            OnDevicesOpened(box, EventArgs.Empty); // 一覧を出している間に外した物: 選ぶ前に戻す
+            return;
+        }
+
+        DeviceRef? Other(DeviceRef? first, DeviceRef? second) => to is not null && second?.In(outputs)?.Id == id ? first : second;
+        switch (_action)
+        {
+            case AudioAction a:
+                Edit(box == AudioDeviceBox ? a with { Device = to, Device2 = Other(a.Device, a.Device2) } : a with { Device2 = to });
+                break;
+            case SoundAction s:
+                Edit(box == SoundOutputBox ? s with { Output = to, Output2 = Other(s.Output, s.Output2) } : s with { Output2 = to });
+                break;
+        }
+    }
+
+    // ===== アプリを閉じる =====
+
+    private void OnShowCloseApps(object sender, RoutedEventArgs e) => ShowCloseApps();
+
+    /// <summary>閉じるアプリを、窓を持つアプリから選ぶ一覧を出す。</summary>
+    internal void ShowCloseApps()
+    {
+        if (Host is { } host)
+        {
+            CloseApps.Open(host.WindowApps(), "Close_PickNote", needPath: false);
+        }
+    }
+
+    /// <summary>閉じるアプリの exe 名。閉じられる物なら「○○を閉じる」をラベルの案にする。</summary>
+    internal void SetCloseExe(string exe)
+    {
+        if (_action is CloseAction c)
+        {
+            var next = c with { Exe = PanelEditor.NormalizeExe(exe) };
+            Edit(next, PanelRules.CheckAction(next) is null ? PanelEdit.NameOf(next) : null);
+        }
     }
 
     // ===== 選び =====
@@ -131,6 +373,14 @@ public partial class ActionFields
         }
     }
 
+    private void OnOpenFolder(object sender, RoutedEventArgs e)
+    {
+        if (_action is PageAction p)
+        {
+            FolderAsked?.Invoke(p.PageId);
+        }
+    }
+
     private void OnPageTargetChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!_rendering && _action is PageAction p && TagOf(PageTargetBox) is { } page && page != p.PageId)
@@ -147,7 +397,7 @@ public partial class ActionFields
         }
     }
 
-    /// <summary>音量の対象を選ぶ。「*」は exe 名の欄を出すだけ。マイクにしたら操作をミュートの切り替えにする(マイクはそれだけ)。</summary>
+    /// <summary>音量の対象を選ぶ。「*」は exe 名の欄を出すだけ。マイクに使えない操作(と、マイクだけの操作のままほかの対象にした時)は、ミュートの切り替えにする。</summary>
     internal void SetAudioTarget(string tag)
     {
         if (_action is not AudioAction a)
@@ -164,7 +414,7 @@ public partial class ActionFields
             return;
         }
 
-        Edit(a with { Target = tag, Command = tag == "mic" ? "toggleMute" : a.Command });
+        Edit(a with { Target = tag, Command = (tag == "mic") == (a.Command == "hold") ? a.Command : "toggleMute" });
     }
 
     private void OnAudioCommandChanged(object sender, SelectionChangedEventArgs e)

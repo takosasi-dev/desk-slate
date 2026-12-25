@@ -132,7 +132,7 @@ internal sealed class Fader : RangeBase
 
         if (glide)
         {
-            BeginAnimation(ShownProperty, new DoubleAnimation(Value, Glide) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+            BeginAnimation(ShownProperty, new DoubleAnimation(Value, Glide) { EasingFunction = Motion.Out });
         }
         else
         {

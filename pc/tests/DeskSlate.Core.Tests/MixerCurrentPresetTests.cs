@@ -112,11 +112,37 @@ public sealed class MixerCurrentPresetTests
 
     private static int VolumeOf(MixerPreset p, string key) => p.Apps.Single(a => a.Key == key).Volume;
 
-    /// <summary>動かしている最中は書かないので、同じ値で 2 回読む。</summary>
-    private static void Settle(MixerService m)
+    /// <summary>動かしている最中は書かないので、止まったと見る時間を空けて 2 回読む。</summary>
+    private void Settle(MixerService m)
     {
         m.Refresh();
+        _clock.NowUs += (long)MixerService.LevelSettle.TotalMicroseconds;
         m.Refresh();
+    }
+
+    [Fact]
+    public void 動かしている最中は_見回りが重なって同じ値を続けて読んでも書かない()
+    {
+        _settings = new Settings { MixerPresets = [Ear()] };
+        var d = new Live { Default = "spk" };
+        var m = Mixer(d);
+        Assert.Null(m.ApplyPreset(Ear()));
+        Settle(m);
+        var before = _writes;
+        foreach (var v in new[] { 0.5f, 0.4f, 0.3f })
+        {
+            d.Turn("ear-discord", v); // 端末のつまみは 80 ミリ秒ごとに送る。ミキサーの見回りとボタンの値の見回りが、その間に続けて読む
+            m.Refresh();
+            m.Refresh();
+            _clock.NowUs += 80_000;
+            m.Refresh();
+        }
+
+        Assert.Equal(before, _writes);
+        Assert.Equal(80, VolumeOf(Saved(), "discord.exe"));
+        Settle(m);
+        Assert.Equal(30, VolumeOf(Saved(), "discord.exe"));
+        Assert.Equal(before + 1, _writes);
     }
 
     [Fact]
@@ -160,6 +186,7 @@ public sealed class MixerCurrentPresetTests
         d.Turn("ear-discord", 0.55f);
         m.Refresh();
         Assert.Equal(80, VolumeOf(Saved(), "discord.exe")); // 動かしている最中はまだ
+        _clock.NowUs += (long)MixerService.LevelSettle.TotalMicroseconds;
         m.Refresh();
         Assert.Equal(55, VolumeOf(Saved(), "discord.exe"));
         Assert.Equal(before + 1, _writes);
@@ -263,6 +290,7 @@ public sealed class MixerCurrentPresetTests
         for (var i = 0; i < 100 && VolumeOf(Saved(), "discord.exe") != 10; i++)
         {
             await Task.Delay(20);
+            _clock.NowUs += 20_000;
             m.Refresh();
         }
 

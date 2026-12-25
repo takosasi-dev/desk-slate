@@ -45,6 +45,9 @@
   <data name="Devices_Add" xml:space="preserve"><value>Add device</value></data>
   <data name="Pair_Waiting" xml:space="preserve"><value>Connect the device over USB and tap "Add PC" in DeskSlate on the device ({0} left).</value></data>
   <data name="Pair_Request" xml:space="preserve"><value>A request came from {0}. Check that the number matches the one on the device.</value></data>
+  <data name="Pair_Full" xml:space="preserve"><value>Up to 10 devices can be registered. Remove devices you do not use.</value></data>
+  <data name="Pair_UsbOnly" xml:space="preserve"><value>Pairing works only over USB.</value></data>
+  <data name="Pair_Busy" xml:space="preserve"><value>Another device's request is being handled.</value></data>
   <data name="Pair_Approve" xml:space="preserve"><value>Allow</value></data>
   <data name="Pair_Deny" xml:space="preserve"><value>Deny</value></data>
   <data name="Pair_Cancel" xml:space="preserve"><value>Cancel</value></data>
@@ -125,7 +128,7 @@
   <data name="Recent_button_unknown" xml:space="preserve"><value>Button</value></data>
   <data name="Recent_Why_disabled" xml:space="preserve"><value>Off on the PC</value></data>
   <data name="Recent_Why_blocked_app" xml:space="preserve"><value>Not sent to this app</value></data>
-  <data name="Recent_Why_launch_failed" xml:space="preserve"><value>Could not start</value></data>
+  <data name="Recent_Why_launch_failed" xml:space="preserve"><value>Could not run it</value></data>
   <data name="Recent_Why_unknown_key" xml:space="preserve"><value>Unknown key</value></data>
   <data name="Recent_Why_not_typable" xml:space="preserve"><value>The text is empty or has characters that cannot be typed</value></data>
   <data name="Recent_Why_not_typable_scan" xml:space="preserve"><value>Cannot be typed</value></data>
@@ -157,6 +160,10 @@
   <data name="Recent_Hint_exit_code" xml:space="preserve"><value>See its output in the run history on the Safety page.</value></data>
   <data name="Recent_Hint_button" xml:space="preserve"><value>Check this button's action on the Panel page.</value></data>
   <data name="Recent_Hint_not_found_app" xml:space="preserve"><value>The app has closed or is not playing sound.</value></data>
+  <data name="Recent_Hint_not_found_button_sound" xml:space="preserve"><value>The sound file or the chosen device is not there now.</value></data>
+  <data name="Recent_Hint_not_found_button_audio" xml:space="preserve"><value>The app, playback device or mic it uses is not there now.</value></data>
+  <data name="Recent_Hint_not_found_button_close" xml:space="preserve"><value>That app has no open window.</value></data>
+  <data name="Recent_Hint_launch_failed_button_sound" xml:space="preserve"><value>This file cannot be played, or the device to play through cannot be used.</value></data>
   <data name="Recent_Hint_full" xml:space="preserve"><value>Delete one on the Mixer page to save another.</value></data>
   <data name="Settings_Sub" xml:space="preserve"><value>How to connect, startup, language, and backups of your settings.</value></data>
   <data name="Set_Version" xml:space="preserve"><value>Version</value></data>
@@ -250,6 +257,9 @@
   <data name="Act_openUrl" xml:space="preserve"><value>Open web page</value></data>
   <data name="ActLine_openUrl" xml:space="preserve"><value>Open an http or https address</value></data>
   <data name="ActYomi_openUrl" xml:space="preserve"><value>url site link browser address</value></data>
+  <data name="Act_close" xml:space="preserve"><value>Close an app</value></data>
+  <data name="ActLine_close" xml:space="preserve"><value>Same as pressing X. It may ask you to save</value></data>
+  <data name="ActYomi_close" xml:space="preserve"><value>quit exit end program window</value></data>
   <data name="Act_keys" xml:space="preserve"><value>Press keys</value></data>
   <data name="ActLine_keys" xml:space="preserve"><value>A shortcut such as Ctrl+C, up to 4 in a row</value></data>
   <data name="ActYomi_keys" xml:space="preserve"><value>shortcut hotkey keyboard combination</value></data>
@@ -268,12 +278,30 @@
   <data name="Act_volDown" xml:space="preserve"><value>Volume down</value></data>
   <data name="ActLine_volDown" xml:space="preserve"><value>For everything, or one app</value></data>
   <data name="ActYomi_volDown" xml:space="preserve"><value>quieter sound lower</value></data>
+  <data name="Act_volDial" xml:space="preserve"><value>Volume dial</value></data>
+  <data name="ActLine_volDial" xml:space="preserve"><value>Slide up or down for volume, tap to mute</value></data>
+  <data name="ActYomi_volDial" xml:space="preserve"><value>knob slider fader swipe</value></data>
+  <data name="Act_volSet" xml:space="preserve"><value>Set the volume</value></data>
+  <data name="ActLine_volSet" xml:space="preserve"><value>Put everything, or one app, at a set level</value></data>
+  <data name="ActYomi_volSet" xml:space="preserve"><value>fixed level percent exact</value></data>
+  <data name="Act_output" xml:space="preserve"><value>Switch output</value></data>
+  <data name="ActLine_output" xml:space="preserve"><value>Go between speakers, headphones and so on</value></data>
+  <data name="ActYomi_output" xml:space="preserve"><value>audio device speakers headphones playback</value></data>
   <data name="Act_mic" xml:space="preserve"><value>Mute mic</value></data>
   <data name="ActLine_mic" xml:space="preserve"><value>Turn the default microphone off and on</value></data>
   <data name="ActYomi_mic" xml:space="preserve"><value>microphone silent recording</value></data>
+  <data name="Act_micHold" xml:space="preserve"><value>Hold to mute mic</value></data>
+  <data name="ActLine_micHold" xml:space="preserve"><value>Off while held, such as when you cough</value></data>
+  <data name="ActYomi_micHold" xml:space="preserve"><value>cough button push to mute microphone</value></data>
   <data name="Act_preset" xml:space="preserve"><value>Volume preset</value></data>
   <data name="ActLine_preset" xml:space="preserve"><value>Apply a saved set of volumes</value></data>
   <data name="ActYomi_preset" xml:space="preserve"><value>mixer set scene</value></data>
+  <data name="Act_sound" xml:space="preserve"><value>Play a sound</value></data>
+  <data name="ActLine_sound" xml:space="preserve"><value>Play a sound effect or a song on this PC</value></data>
+  <data name="ActYomi_sound" xml:space="preserve"><value>soundboard effect sfx jingle music mp3 wav clip</value></data>
+  <data name="Act_soundStop" xml:space="preserve"><value>Stop all sounds</value></data>
+  <data name="ActLine_soundStop" xml:space="preserve"><value>Stop everything these buttons are playing</value></data>
+  <data name="ActYomi_soundStop" xml:space="preserve"><value>soundboard silence halt</value></data>
   <data name="Act_playPause" xml:space="preserve"><value>Play/pause</value></data>
   <data name="ActLine_playPause" xml:space="preserve"><value>Pause or resume the current track or video</value></data>
   <data name="ActYomi_playPause" xml:space="preserve"><value>stop resume music video media</value></data>
@@ -286,12 +314,24 @@
   <data name="Act_page" xml:space="preserve"><value>Go to page</value></data>
   <data name="ActLine_page" xml:space="preserve"><value>Switch the page shown on the tablet</value></data>
   <data name="ActYomi_page" xml:space="preserve"><value>switch change move panel</value></data>
+  <data name="Act_folder" xml:space="preserve"><value>Folder</value></data>
+  <data name="ActLine_folder" xml:space="preserve"><value>Another page that keeps buttons together</value></data>
+  <data name="ActYomi_folder" xml:space="preserve"><value>group nest submenu</value></data>
   <data name="Act_tab" xml:space="preserve"><value>Open a tab</value></data>
   <data name="ActLine_tab" xml:space="preserve"><value>Show the mixer, the dashboard and so on</value></data>
   <data name="ActYomi_tab" xml:space="preserve"><value>mixer dashboard scan pad tablet</value></data>
   <data name="Act_panic" xml:space="preserve"><value>Emergency stop</value></data>
   <data name="ActLine_panic" xml:space="preserve"><value>Stop everything the tablet can do</value></data>
   <data name="ActYomi_panic" xml:space="preserve"><value>panic halt safety block</value></data>
+  <data name="Act_timer" xml:space="preserve"><value>Timer</value></data>
+  <data name="ActLine_timer" xml:space="preserve"><value>Tells you when the time is up</value></data>
+  <data name="ActYomi_timer" xml:space="preserve"><value>countdown pomodoro kitchen alarm</value></data>
+  <data name="Act_stopwatch" xml:space="preserve"><value>Stopwatch</value></data>
+  <data name="ActLine_stopwatch" xml:space="preserve"><value>Press to start, press again to stop</value></data>
+  <data name="ActYomi_stopwatch" xml:space="preserve"><value>time measure elapsed</value></data>
+  <data name="Act_counter" xml:space="preserve"><value>Counter</value></data>
+  <data name="ActLine_counter" xml:space="preserve"><value>Adds to a number on each press, or takes away</value></data>
+  <data name="ActYomi_counter" xml:space="preserve"><value>count tally number score</value></data>
   <data name="Act_script" xml:space="preserve"><value>Run script</value></data>
   <data name="ActLine_script" xml:space="preserve"><value>.ps1 .bat .cmd .exe, only after you approve it</value></data>
   <data name="ActYomi_script" xml:space="preserve"><value>batch powershell execute command</value></data>
@@ -307,15 +347,21 @@
   <data name="Act_multi" xml:space="preserve"><value>Multi action</value></data>
   <data name="ActLine_multi" xml:space="preserve"><value>Up to 8 actions in order with one press</value></data>
   <data name="ActYomi_multi" xml:space="preserve"><value>sequence steps batch combine</value></data>
+  <data name="Act_random" xml:space="preserve"><value>Pick one</value></data>
+  <data name="ActLine_random" xml:space="preserve"><value>Runs one of your actions, chosen at random</value></data>
+  <data name="ActYomi_random" xml:space="preserve"><value>random roulette lottery shuffle dice</value></data>
   <data name="ActGroup_open" xml:space="preserve"><value>Open</value></data>
   <data name="ActGroup_input" xml:space="preserve"><value>Keys and text</value></data>
   <data name="ActGroup_audio" xml:space="preserve"><value>Sound and mic</value></data>
+  <data name="ActGroup_sound" xml:space="preserve"><value>Sounds</value></data>
   <data name="ActGroup_media" xml:space="preserve"><value>Playback</value></data>
   <data name="ActGroup_screen" xml:space="preserve"><value>Screens and pages</value></data>
+  <data name="ActGroup_time" xml:space="preserve"><value>Timers</value></data>
   <data name="ActGroup_script" xml:space="preserve"><value>Script</value></data>
   <data name="ActGroup_power" xml:space="preserve"><value>Power</value></data>
   <data name="ActGroup_combo" xml:space="preserve"><value>Combine</value></data>
   <data name="Live_SampleSong" xml:space="preserve"><value>Song title</value></data>
+  <data name="Live_SampleOutput" xml:space="preserve"><value>Speakers</value></data>
   <data name="Look_Header" xml:space="preserve"><value>Look</value></data>
   <data name="Look_Off" xml:space="preserve"><value>When off</value></data>
   <data name="Look_Lit" xml:space="preserve"><value>When lit</value></data>
@@ -339,6 +385,13 @@
   <data name="Page_Deleted" xml:space="preserve"><value>Deleted "{0}"</value></data>
   <data name="Page_AppsMore" xml:space="preserve"><value>{0} +{1}</value></data>
   <data name="Page_Auto" xml:space="preserve"><value>Shown for: {0}</value></data>
+  <data name="Page_Folder" xml:space="preserve"><value>Make this page a folder</value></data>
+  <data name="Page_FolderNote" xml:space="preserve"><value>It is not listed among the tablet's pages. Only a button opens it.</value></data>
+  <data name="Page_FolderMark" xml:space="preserve"><value>Folder (opens from a button)</value></data>
+  <data name="Page_FolderLast" xml:space="preserve"><value>At least one ordinary page is needed, so this page cannot be a folder.</value></data>
+  <data name="Page_FolderLost" xml:space="preserve"><value>No button opens this folder. Put "Go to page" on another page and choose this folder.</value></data>
+  <data name="Page_FolderLostShort" xml:space="preserve"><value>No way in</value></data>
+  <data name="Page_FolderRules" xml:space="preserve"><value>A folder does not open when an app comes to the front.</value></data>
   <data name="Page_Settings" xml:space="preserve"><value>Page settings</value></data>
   <data name="Field_PageName" xml:space="preserve"><value>Name</value></data>
   <data name="Undo_Short" xml:space="preserve"><value>Undo</value></data>
@@ -368,8 +421,9 @@
   <data name="Long_Action" xml:space="preserve"><value>Another action</value></data>
   <data name="Long_Only" xml:space="preserve"><value>Long press only</value></data>
   <data name="Long_OnlyNote" xml:space="preserve"><value>A short press does nothing. This prevents accidental presses.</value></data>
-  <data name="Long_Choices" xml:space="preserve"><value>Toggles and hold keys cannot be chosen here</value></data>
+  <data name="Long_Choices" xml:space="preserve"><value>Toggles, folders, hold actions, dials and timers cannot be chosen here</value></data>
   <data name="Long_Mark" xml:space="preserve"><value>Long press: {0}</value></data>
+  <data name="Long_Reset" xml:space="preserve"><value>Reset</value></data>
   <data name="Btn_TryLong" xml:space="preserve"><value>Try long press</value></data>
   <data name="Try_Short" xml:space="preserve"><value>Press: {0}</value></data>
   <data name="Try_Long" xml:space="preserve"><value>Long press: {0}</value></data>
@@ -383,6 +437,7 @@
   <data name="Picture_Missing" xml:space="preserve"><value>The picture file is missing</value></data>
   <data name="Drop_AsSymbol" xml:space="preserve"><value>Use as symbol</value></data>
   <data name="Drop_AsButton" xml:space="preserve"><value>Make a button</value></data>
+  <data name="Drop_AsSound" xml:space="preserve"><value>Use this sound</value></data>
   <data name="Import_Press" xml:space="preserve"><value>Press</value></data>
   <data name="Import_Long" xml:space="preserve"><value>Long press</value></data>
   <data name="Import_Lost" xml:space="preserve"><value>Removed</value></data>
@@ -449,6 +504,7 @@
   <data name="Rules_Pick" xml:space="preserve"><value>Pick from apps</value></data>
   <data name="Rules_PickTitle" xml:space="preserve"><value>Running games and apps</value></data>
   <data name="Rules_PickNone" xml:space="preserve"><value>No apps with a window were found</value></data>
+  <data name="Rules_PickClose" xml:space="preserve"><value>Close list</value></data>
   <data name="Rules_PickNote" xml:space="preserve"><value>Press one to put its exe name in the box. Apps closed to the tray are not listed; type the name instead.</value></data>
   <data name="Err_bad_kind" xml:space="preserve"><value>Choose what kind of thing to open.</value></data>
   <data name="Err_empty_target" xml:space="preserve"><value>Enter what to open.</value></data>
@@ -460,7 +516,7 @@
   <data name="Err_forbidden_combo" xml:space="preserve"><value>This combination cannot be recorded.</value></data>
   <data name="Err_bad_extension" xml:space="preserve"><value>This script cannot be registered (extension must be .ps1 .bat .cmd .exe).</value></data>
   <data name="Err_not_absolute" xml:space="preserve"><value>This script cannot be registered (use a path starting with a drive).</value></data>
-  <data name="Err_network_path" xml:space="preserve"><value>This script cannot be registered (network location).</value></data>
+  <data name="Err_network_path" xml:space="preserve"><value>Files on a network location cannot be used. Put the file on a drive of this PC.</value></data>
   <data name="Err_bat_chars" xml:space="preserve"><value>This script cannot be registered (characters not allowed).</value></data>
   <data name="Err_bat_args" xml:space="preserve"><value>.bat and .cmd cannot take arguments.</value></data>
   <data name="Err_label_too_long" xml:space="preserve"><value>Up to 20 characters.</value></data>
@@ -477,7 +533,8 @@
   <data name="Result_panic" xml:space="preserve"><value>Stopped</value></data>
   <data name="Result_disabled" xml:space="preserve"><value>This kind of action is off</value></data>
   <data name="Result_unknown_button" xml:space="preserve"><value>Layout changed</value></data>
-  <data name="Result_launch_failed" xml:space="preserve"><value>Could not start</value></data>
+  <data name="Result_launch_failed" xml:space="preserve"><value>Could not run it</value></data>
+  <data name="Result_write_failed" xml:space="preserve"><value>Could not switch the playback device</value></data>
   <data name="Result_long_press" xml:space="preserve"><value>Press and hold to run</value></data>
   <data name="Result_Other" xml:space="preserve"><value>Failed ({0})</value></data>
   <data name="Page_New" xml:space="preserve"><value>Page {0}</value></data>
@@ -612,6 +669,7 @@ Every script action becomes unapproved.</value></data>
   <data name="Pad_ScrollInvert" xml:space="preserve"><value>Reverse scroll direction</value></data>
   <data name="Notify_Panic" xml:space="preserve"><value>Stopped operations from the device (press {0} to resume)</value></data>
   <data name="Notify_NotApproved" xml:space="preserve"><value>&quot;{0}&quot; needs approval</value></data>
+  <data name="Notify_Timer" xml:space="preserve"><value>Time is up: {0}</value></data>
   <data name="Notify_PhotoSaved" xml:space="preserve"><value>Photo saved ({0})</value></data>
   <data name="Notify_Trouble" xml:space="preserve"><value>Something went wrong in the window. The tablet keeps working. If the window looks wrong, choose Exit in the tray menu and open DeskSlate again</value></data>
   <data name="Nav_Dashboard" xml:space="preserve"><value>Dashboard</value></data>
@@ -790,6 +848,9 @@ Every script action becomes unapproved.</value></data>
   <data name="Kind_audio" xml:space="preserve"><value>Volume and mic</value></data>
   <data name="Kind_app" xml:space="preserve"><value>DeskSlate</value></data>
   <data name="Kind_power" xml:space="preserve"><value>Power</value></data>
+  <data name="Kind_sound" xml:space="preserve"><value>Play a sound</value></data>
+  <data name="Kind_timer" xml:space="preserve"><value>Timer and counter</value></data>
+  <data name="Kind_close" xml:space="preserve"><value>Close an app</value></data>
   <data name="Icon_micOff" xml:space="preserve"><value>Mic off</value></data>
   <data name="Icon_lock" xml:space="preserve"><value>Lock</value></data>
   <data name="Icon_sleep" xml:space="preserve"><value>Sleep</value></data>
@@ -820,6 +881,15 @@ Every script action becomes unapproved.</value></data>
   <data name="Icon_sun" xml:space="preserve"><value>Brightness</value></data>
   <data name="Icon_heart" xml:space="preserve"><value>Heart</value></data>
   <data name="Icon_bolt" xml:space="preserve"><value>Bolt</value></data>
+  <data name="Icon_sound" xml:space="preserve"><value>Sound</value></data>
+  <data name="Icon_stop" xml:space="preserve"><value>Stop</value></data>
+  <data name="Icon_timer" xml:space="preserve"><value>Timer</value></data>
+  <data name="Icon_stopwatch" xml:space="preserve"><value>Stopwatch</value></data>
+  <data name="Icon_plus" xml:space="preserve"><value>Plus</value></data>
+  <data name="Icon_minus" xml:space="preserve"><value>Minus</value></data>
+  <data name="Icon_shuffle" xml:space="preserve"><value>Shuffle</value></data>
+  <data name="Icon_back" xml:space="preserve"><value>Back</value></data>
+  <data name="Icon_close" xml:space="preserve"><value>Close</value></data>
   <data name="Err_text_too_many_keys" xml:space="preserve"><value>Up to 20 line breaks and tabs in total.</value></data>
   <data name="Banner_PanicBroken" xml:space="preserve"><value>The settings file could not be read, so DeskSlate started with default settings and with operations from the tablet stopped (the original file is settings.broken-&lt;date&gt;.json).</value></data>
   <data name="Err_text_too_long" xml:space="preserve"><value>Up to 1000 characters.</value></data>
@@ -831,9 +901,22 @@ Every script action becomes unapproved.</value></data>
   <data name="Err_multi_delay" xml:space="preserve"><value>Enter a wait from 0 to 5000 (ms).</value></data>
   <data name="Err_page_missing" xml:space="preserve"><value>That page no longer exists. Choose the page to show.</value></data>
   <data name="Err_audio_target" xml:space="preserve"><value>Choose a target or enter an exe name.</value></data>
-  <data name="Err_audio_command" xml:space="preserve"><value>This operation does not work for this target (the mic can only toggle mute).</value></data>
+  <data name="Err_audio_command" xml:space="preserve"><value>This operation does not work for this target (the mic can only toggle mute, or mute while held).</value></data>
   <data name="Err_audio_step" xml:space="preserve"><value>Enter an amount from 1 to 25.</value></data>
   <data name="Err_audio_preset" xml:space="preserve"><value>Choose a volume preset to apply.</value></data>
+  <data name="Err_audio_device" xml:space="preserve"><value>Choose the playback device to switch to.</value></data>
+  <data name="Err_audio_level" xml:space="preserve"><value>Enter a volume from 0 to 100.</value></data>
+  <data name="Err_sound_command" xml:space="preserve"><value>Choose to play a sound or to stop all sounds.</value></data>
+  <data name="Err_sound_path" xml:space="preserve"><value>Choose a sound file. It must be on a drive of this PC (such as C:\).</value></data>
+  <data name="Err_sound_type" xml:space="preserve"><value>This kind of file cannot be played. Choose a wav, mp3, m4a, aac or flac file.</value></data>
+  <data name="Err_sound_mode" xml:space="preserve"><value>Choose what a second press does.</value></data>
+  <data name="Err_sound_volume" xml:space="preserve"><value>Enter a loudness from 1 to 100.</value></data>
+  <data name="Err_timer_kind" xml:space="preserve"><value>Choose a timer, a stopwatch or a counter.</value></data>
+  <data name="Err_timer_length" xml:space="preserve"><value>Enter a length from 1 second to 1439 minutes 59 seconds (under 24 hours).</value></data>
+  <data name="Err_timer_step" xml:space="preserve"><value>Enter a number from -100 to 100, but not 0.</value></data>
+  <data name="Err_timer_nested" xml:space="preserve"><value>Timers and counters cannot go inside another action. Give them their own button.</value></data>
+  <data name="Err_close_exe" xml:space="preserve"><value>Pick the app to close, or enter its exe name (e.g. notepad.exe).</value></data>
+  <data name="Err_close_store" xml:space="preserve"><value>Store apps all share one exe, so a single one cannot be picked and closed. Use "Press keys" with Alt+F4 instead: it closes the app in front.</value></data>
   <data name="Err_app_command" xml:space="preserve"><value>Choose an operation.</value></data>
   <data name="Err_app_tab" xml:space="preserve"><value>Choose a tab to open.</value></data>
   <data name="Err_power_command" xml:space="preserve"><value>Choose Lock or Sleep.</value></data>
@@ -848,11 +931,14 @@ Every script action becomes unapproved.</value></data>
   <data name="Field_SideAction" xml:space="preserve"><value>Action for {0}</value></data>
   <data name="Multi_Step" xml:space="preserve"><value>Step {0}</value></data>
   <data name="Multi_Note" xml:space="preserve"><value>One press runs each step once, top to bottom (up to 8). If a step is refused, it stops there.</value></data>
+  <data name="Multi_RandomNote" xml:space="preserve"><value>Each press runs just one of these, chosen at random (up to 8). The same one is never picked twice in a row.</value></data>
   <data name="Multi_Add" xml:space="preserve"><value>Add step</value></data>
   <data name="Multi_Remove" xml:space="preserve"><value>Remove</value></data>
   <data name="Multi_Delay" xml:space="preserve"><value>Wait after this step (0-5000 ms)</value></data>
   <data name="Field_Page" xml:space="preserve"><value>Page to show</value></data>
   <data name="Page_Note" xml:space="preserve"><value>Switches the device's panel to this page (even when auto-switch is off). Nothing runs on the PC.</value></data>
+  <data name="Page_FolderTargetNote" xml:space="preserve"><value>Opens this folder on the tablet. Use "Open the folder" to put buttons in it. On the tablet, "Back" at the top left returns to the page you came from.</value></data>
+  <data name="Page_OpenFolder" xml:space="preserve"><value>Open the folder</value></data>
   <data name="Page_Same" xml:space="preserve"><value>This is the page the button is already on, so pressing it does nothing</value></data>
   <data name="Field_AudioTarget" xml:space="preserve"><value>Target</value></data>
   <data name="Audio_master" xml:space="preserve"><value>Master volume</value></data>
@@ -869,6 +955,42 @@ Every script action becomes unapproved.</value></data>
   <data name="Audio_PresetSummary" xml:space="preserve"><value>Preset: {0}</value></data>
   <data name="Field_AudioStep" xml:space="preserve"><value>Amount (1-25)</value></data>
   <data name="Audio_Note" xml:space="preserve"><value>No keys are sent, so this works even when an app that never receives input is in front. It does nothing while stopped.</value></data>
+  <data name="Field_AudioLevel" xml:space="preserve"><value>Volume (0-100)</value></data>
+  <data name="Field_OutputDevice" xml:space="preserve"><value>Switch to</value></data>
+  <data name="Field_OutputDevice2" xml:space="preserve"><value>Second device</value></data>
+  <data name="Audio_OutputNote" xml:space="preserve"><value>With a second device, each press goes back and forth. With "None", a press always switches to the first one.</value></data>
+  <data name="Audio_HoldNote" xml:space="preserve"><value>Mutes the default mic only while you hold the button. Let go and it returns to how it was.</value></data>
+  <data name="Audio_DialNote" xml:space="preserve"><value>Slide up or down on the button to change the volume. A quick tap toggles mute.</value></data>
+  <data name="Field_SoundFile" xml:space="preserve"><value>Sound file</value></data>
+  <data name="Sound_DropNote" xml:space="preserve"><value>You can also drop a file here from File Explorer.</value></data>
+  <data name="Field_SoundMode" xml:space="preserve"><value>When pressed again</value></data>
+  <data name="Sound_toggle" xml:space="preserve"><value>Stop</value></data>
+  <data name="Sound_restart" xml:space="preserve"><value>Start over</value></data>
+  <data name="Sound_overlap" xml:space="preserve"><value>Play on top</value></data>
+  <data name="Sound_loop" xml:space="preserve"><value>Stop (loops until then)</value></data>
+  <data name="Field_SoundVolume" xml:space="preserve"><value>Loudness (1-100)</value></data>
+  <data name="Field_SoundOutput" xml:space="preserve"><value>Play through</value></data>
+  <data name="Field_SoundOutput2" xml:space="preserve"><value>Also play through</value></data>
+  <data name="Sound_Output2Note" xml:space="preserve"><value>Choose a virtual audio cable to let the people on a call hear it too.</value></data>
+  <data name="Device_Default" xml:space="preserve"><value>Default playback device</value></data>
+  <data name="Device_None" xml:space="preserve"><value>None</value></data>
+  <data name="Device_Gone" xml:space="preserve"><value>(not connected) {0}</value></data>
+  <data name="Sound_StopNote" xml:space="preserve"><value>Stops everything that "Play a sound" buttons are playing. Other apps keep playing.</value></data>
+  <data name="Field_TimerLength" xml:space="preserve"><value>Length</value></data>
+  <data name="Field_TimerMin" xml:space="preserve"><value>Length (minutes)</value></data>
+  <data name="Field_TimerSec" xml:space="preserve"><value>Length (seconds)</value></data>
+  <data name="Timer_Min" xml:space="preserve"><value>min</value></data>
+  <data name="Timer_Sec" xml:space="preserve"><value>sec</value></data>
+  <data name="Timer_Minutes" xml:space="preserve"><value>{0} min</value></data>
+  <data name="Field_TimerSound" xml:space="preserve"><value>Sound at the end (empty for none)</value></data>
+  <data name="Field_TimerStep" xml:space="preserve"><value>Add per press (negative to subtract)</value></data>
+  <data name="Timer_Note_countdown" xml:space="preserve"><value>Press to start, press again to pause. Hold to reset. When the time is up, the button blinks for a minute.</value></data>
+  <data name="Timer_Note_stopwatch" xml:space="preserve"><value>Press to start, press again to pause. Hold to reset.</value></data>
+  <data name="Timer_Note_counter" xml:space="preserve"><value>Each press changes the number on the button. Hold to go back to 0.</value></data>
+  <data name="Field_CloseExe" xml:space="preserve"><value>exe name of the app (e.g. notepad.exe)</value></data>
+  <data name="Close_Label" xml:space="preserve"><value>Close {0}</value></data>
+  <data name="Close_Note" xml:space="preserve"><value>Same as pressing X on its windows. The app may ask you to save. It is never forced to quit.</value></data>
+  <data name="Close_PickNote" xml:space="preserve"><value>Click an app to make this button close it.</value></data>
   <data name="App_openTab" xml:space="preserve"><value>Open a tab on the device</value></data>
   <data name="App_panic" xml:space="preserve"><value>Stop operations</value></data>
   <data name="Field_Tab" xml:space="preserve"><value>Tab</value></data>
@@ -880,14 +1002,17 @@ Every script action becomes unapproved.</value></data>
   <data name="Live_none" xml:space="preserve"><value>None</value></data>
   <data name="Live_mute" xml:space="preserve"><value>Mute state</value></data>
   <data name="Live_Note" xml:space="preserve"><value>Shown small under the button's label on the device, updated every second.</value></data>
+  <data name="Live_OwnNote" xml:space="preserve"><value>This action shows its own value (time, number or volume).</value></data>
   <data name="Safety_AllowPower" xml:space="preserve"><value>Use power actions</value></data>
   <data name="Safety_AllowPowerNote" xml:space="preserve"><value>While off, lock and sleep buttons do nothing.</value></data>
   <data name="Allow_PowerBody" xml:space="preserve"><value>Buttons on the device will be able to lock or sleep this PC. Turn it on?</value></data>
   <data name="Keys_Hold" xml:space="preserve"><value>Hold while pressed</value></data>
   <data name="Keys_HoldNote" xml:space="preserve"><value>Keeps this key down while the device button is held (for example, Discord push to talk). Only one key can be recorded.</value></data>
   <data name="Err_hold_steps" xml:space="preserve"><value>Hold while pressed needs exactly one key.</value></data>
-  <data name="Err_hold_nested" xml:space="preserve"><value>A hold-while-pressed key cannot go inside a toggle or a multi-action.</value></data>
-  <data name="Err_long_hold" xml:space="preserve"><value>One button cannot use both a hold-while-pressed key and a long-press action.</value></data>
+  <data name="Err_hold_nested" xml:space="preserve"><value>An action that works while held cannot go inside another action. Give it its own button.</value></data>
+  <data name="Err_long_hold" xml:space="preserve"><value>This action works while held down, so it cannot have a long-press action.</value></data>
+  <data name="Err_long_dial" xml:space="preserve"><value>You use a volume dial by sliding on it, so it cannot have a long-press action.</value></data>
+  <data name="Err_long_timer" xml:space="preserve"><value>Holding down a timer or a counter resets it, so it cannot have a long-press action.</value></data>
   <data name="Err_long_toggle" xml:space="preserve"><value>A toggle cannot be the long-press action.</value></data>
   <data name="Panel_FromTemplate" xml:space="preserve"><value>Add from template</value></data>
   <data name="Template_discord" xml:space="preserve"><value>Discord</value></data>
@@ -900,6 +1025,7 @@ Every script action becomes unapproved.</value></data>
   <data name="Tpl_DiscordMute" xml:space="preserve"><value>Discord mute</value></data>
   <data name="Live_running" xml:space="preserve"><value>App is running</value></data>
   <data name="Live_media" xml:space="preserve"><value>Now playing</value></data>
+  <data name="Live_output" xml:space="preserve"><value>Current output</value></data>
   <data name="Live_StateNote" xml:space="preserve"><value>While it is lit, the button's frame glows on the device. A toggle button shows its B look.</value></data>
   <data name="Live_RunningNote" xml:space="preserve"><value>The button lights while a process of that exe exists (no value text is shown).</value></data>
   <data name="Live_RunningExe" xml:space="preserve"><value>Exe name (e.g. discord.exe)</value></data>

@@ -1,4 +1,4 @@
-// LinkSocket を本物の TLS(127.0.0.1、その場で作る証明書)で確かめる: 送りが詰まっても読みと次の接続を待たせない、
+// LinkSocket を本物の TLS(127.0.0.1、その場で作る証明書)で確かめる: 送りが詰まっても読みと次の接続を待たせない、送っていても無通信に気づく、
 // 閉じれば待っていた送りは失敗として返る、finish は順に送ってから閉じる、指紋が違えば何も送らずに断る。
 package io.github.takosasidev.deskslate.link
 
@@ -103,8 +103,41 @@ class LinkSocketTest {
         }
     }
 
+    /** 送り続けている間も、相手が黙ったら気づく(Android 7 の TLS の読み待ちは、送るたびに測り直されるので当てにしない)。 */
+    @Test(timeout = 30_000)
+    fun silenceIsNoticedEvenWhileSending() {
+        Peer { s ->
+            thread(isDaemon = true) {
+                repeat(15) { // 上限の 1 秒より長く、少しずつ話してから黙る
+                    FrameCodec.write(s.outputStream, 1, byteArrayOf(it.toByte()))
+                    Thread.sleep(100)
+                }
+            }
+            while (FrameCodec.read(s.inputStream) != null) Unit // 受けるだけは続ける
+        }.use { peer ->
+            val sock = connect(peer)
+            val closed = CountDownLatch(1)
+            thread(isDaemon = true) {
+                while (closed.count > 0) {
+                    sock.post(9, ByteArray(10)) { closed.countDown() }
+                    Thread.sleep(20)
+                }
+            }
+            repeat(15) { assertEquals(it, sock.read()!!.payload[0].toInt()) }
+            val heard = System.nanoTime()
+            assertThrows(SocketTimeoutException::class.java) { sock.read() }
+            val waited = (System.nanoTime() - heard) / 1_000_000
+            assertTrue("$waited ms で切った", waited >= 900)
+            assertTrue("気づいたら、接続も閉じている", closed.await(5, TimeUnit.SECONDS))
+        }
+    }
+
+    /** 接続ごとに立てる 2 本(送りの待ち行列と、無通信の見張り)のうち、まだ動いている物。 */
+    private fun linkThreads() = Thread.getAllStackTraces().keys.filter { it.name == "DeskSlateSend" || it.name == "DeskSlateWatch" }.toSet()
+
     @Test(timeout = 30_000)
     fun finishSendsTheRestInOrderAndThenCloses() {
+        val before = linkThreads()
         val seen = LinkedBlockingQueue<Int>()
         Peer { s ->
             try {
@@ -114,7 +147,7 @@ class LinkSocketTest {
             }
             seen += -1
         }.use { peer ->
-            val sock = connect(peer)
+            val sock = connect(peer, 10_000) // 無通信の見張りより先に、finish が閉じる
             sock.post(1)
             sock.post(2, byteArrayOf(7))
             sock.finish(listOf(3 to byteArrayOf(8), 4 to ByteArray(0)))
@@ -122,6 +155,9 @@ class LinkSocketTest {
             val refused = CountDownLatch(1)
             sock.post(5) { refused.countDown() }
             assertTrue("閉じた後の送りも失敗として返る", refused.await(5, TimeUnit.SECONDS))
+            val until = System.nanoTime() + 5_000_000_000
+            while ((linkThreads() - before).isNotEmpty() && System.nanoTime() < until) Thread.sleep(50)
+            assertEquals("閉じた接続のスレッドが残っていない", emptySet<Thread>(), linkThreads() - before)
         }
     }
 

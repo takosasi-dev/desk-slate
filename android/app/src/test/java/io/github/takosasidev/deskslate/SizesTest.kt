@@ -21,8 +21,6 @@ class SizesTest {
             val room = h - KeyFit.FRAME
             val where = "$cols x $rows (${w.toInt()} x ${h.toInt()})"
             assertTrue(where, f.icon + f.gap + f.lines * f.label * KeyFit.LINE <= room + 0.01f)
-            val withValue = (if (f.iconWithValue) f.icon + f.gap else 0f) + (f.label + f.value) * KeyFit.LINE + f.gap
-            assertTrue(where, withValue <= room + 0.01f)
             // 記号は升の幅にも収まり、字は読める大きさ
             assertTrue(where, f.icon <= w - 16)
             assertTrue(where, f.label >= 12f && f.value >= 11f)
@@ -50,7 +48,6 @@ class SizesTest {
             near("art 192", c.getJSONArray("art").getDouble(0), f.alone(192))
             near("art 48", c.getJSONArray("art").getDouble(1), f.alone(48))
             assertEquals(where, c.getInt("lines"), f.lines)
-            assertEquals(where, c.getBoolean("iconWithValue"), f.iconWithValue)
             for ((k, l) in labels.withIndex()) {
                 near("one ${l.getString("text")}", c.getJSONArray("one").getDouble(k), f.labelFor(l.getString("text"), 1))
                 near("wrap ${l.getString("text")}", c.getJSONArray("wrap").getDouble(k), f.labelFor(l.getString("text"), f.lines))
@@ -58,15 +55,81 @@ class SizesTest {
         }
     }
 
+    /** 値のある鍵: どの升でも、値がラベルより小さくならず、記号・値・ラベル・下の縁の線がはみ出さない。短い値の大きさは、桁が変わっても同じ。 */
     @Test
-    fun usualPanelHasBigKeysWithTwoLinesAndLowRowsDropTheIconForTheValue() {
+    fun valuesAreTheMainThingAndFitInEveryCell() {
+        for ((pw, ph) in panels + (369f to 560f)) for (rows in 2..6) for (cols in 2..8) for (label in listOf(true, false)) for (icon in listOf(true, false)) {
+            val k = KeyFit.of((pw - 12 * (cols - 1)) / cols, (ph - 12 * (rows - 1)) / rows)
+            for (text in listOf("9%", "17:00", "1:04:32", "ON", "見本の曲(とても長い題名)")) {
+                val u = Fit.units(text)
+                val v = ValueFit.of(k, u, label, icon)
+                val where = "$cols x $rows $text label=$label icon=$icon $v"
+                assertTrue(where, v.value >= maxOf(11f, v.label))
+                assertEquals(where, label, v.label > 0f)
+                if (!icon) assertEquals(where, 0f, v.icon, 0f)
+                val stacked = v.icon > 0f && !v.beside
+                val need = (if (stacked) v.icon + k.gap / 2 else 0f) + maxOf(v.value * ValueFit.LINE, if (v.beside) v.icon else 0f) + v.label * KeyFit.LINE + ValueFit.FOOT
+                assertTrue("$where $need > ${k.room}", need <= k.room + 0.01f)
+                // 一番小さい字(終わりを … にする)でなければ、幅にも収まる
+                if (v.value > k.value) assertTrue(where, v.value * u + (if (v.beside) v.icon + 0.3f * v.value else 0f) <= k.inner + 0.01f)
+            }
+            assertEquals(ValueFit.of(k, Fit.units("9%"), label, icon), ValueFit.of(k, Fit.units("100%"), label, icon))
+        }
+        // 10 型の横向き(3 行 5 列)では、今までの値の 2.5 倍
+        val usual = KeyFit.of((916f - 48) / 5, (472f - 24) / 3)
+        assertTrue(ValueFit.of(usual, Fit.units("17:00"), true, true).value > 36f)
+    }
+
+    /** PC の編集画面の下絵と同じ計算になる(docs/test-vectors/value-fit.json)。 */
+    @Test
+    fun valueSizesMatchTheSharedVectors() {
+        val doc = org.json.JSONObject(java.io.File("../../docs/test-vectors/value-fit.json").readText())
+        val texts = doc.getJSONArray("texts").let { a -> List(a.length()) { a.getJSONObject(it).getString("text") } }
+        val cells = doc.getJSONArray("cells")
+        assertTrue(cells.length() >= 20 && texts.size >= 6)
+        for (i in 0 until cells.length()) {
+            val c = cells.getJSONObject(i)
+            val k = KeyFit.of(c.getDouble("w").toFloat(), c.getDouble("h").toFloat())
+            for ((t, text) in texts.withIndex()) for ((n, parts) in listOf(true to true, true to false, false to true, false to false).withIndex()) {
+                val want = c.getJSONArray("fits").getJSONArray(t).getJSONArray(n)
+                val got = ValueFit.of(k, Fit.units(text), parts.first, parts.second)
+                val where = "${c.getInt("cols")} x ${c.getInt("rows")} ${c.getJSONArray("panel")} $text $parts"
+                assertEquals(where, want.getDouble(0), got.value.toDouble(), 0.001)
+                assertEquals(where, want.getDouble(1), got.label.toDouble(), 0.001)
+                assertEquals(where, want.getDouble(2), got.icon.toDouble(), 0.001)
+                assertEquals(where, want.getInt(3) == 1, got.beside)
+            }
+        }
+    }
+
+    /** つまみの輪は、どの升でもはみ出さず、数字は読める大きさ。輪の入らない升は、値の鍵の形になる。 */
+    @Test
+    fun dialsFitInEveryCell() {
+        for ((pw, ph) in panels + (369f to 560f)) for (rows in 2..6) for (cols in 2..8) for (label in listOf(true, false)) {
+            val k = KeyFit.of((pw - 12 * (cols - 1)) / cols, (ph - 12 * (rows - 1)) / rows)
+            val d = DialFit.of(k, label) ?: continue
+            val where = "$cols x $rows label=$label $d"
+            assertTrue(where, 2 * d.radius <= k.inner + 0.01f)
+            assertTrue(where, d.radius * (1 + DialFit.FOOT) + (if (label) k.label * KeyFit.LINE else 0f) <= k.room + 0.01f)
+            // 数字と記号は、つまみの円の中
+            assertTrue(where, d.middle <= 2 * d.radius * DialFit.KNOB && d.number * 1.8f <= 2 * d.radius * DialFit.KNOB)
+            assertTrue(where, d.number >= 16f)
+        }
+        assertTrue(DialFit.of(KeyFit.of((916f - 48) / 5, (472f - 24) / 3), true)!!.radius > 50f)
+        assertEquals(null, DialFit.of(KeyFit.of((916f - 84) / 8, (472f - 60) / 6), true))
+    }
+
+    @Test
+    fun usualPanelHasBigKeysWithTwoLinesAndLowRowsPutTheIconBesideTheValue() {
         val usual = KeyFit.of((916f - 36) / 4, (472f - 24) / 3)
         assertTrue(usual.icon > 44f && usual.label > 17f)
         assertEquals(2, usual.lines)
-        assertTrue(usual.iconWithValue)
         val low = KeyFit.of(220f, (472f - 60) / 6)
         assertEquals(1, low.lines)
-        assertTrue(!low.iconWithValue)
+        // 値は、ふつうの升では記号の下に、低い升では記号の右に
+        assertEquals(false, ValueFit.of(usual, Fit.units("17:00"), true, true).beside)
+        assertEquals(true, ValueFit.of(low, Fit.units("17:00"), true, true).beside)
+        assertEquals(0f, ValueFit.of(low, 20f, true, true).icon, 0f) // 長い題は、記号より字
     }
 
     @Test
@@ -138,6 +201,17 @@ class SizesTest {
             val seen = (avail - fixed * (w + Strips.GAP)) / (w + Strips.GAP)
             assertTrue("$avail $fixed $rows: $w $seen", abs(seen - seen.toInt() - 0.5f) <= 0.3f)
         }
+    }
+
+    /** 電話の縦(379dp): マイクの列を細くして、アプリの列が 1 本は丸ごと見えるようにする。全部入る時は、マイクもほかと同じ幅。 */
+    @Test
+    fun theMicStripGivesWayWhenTheAppsDoNotFit() {
+        val (w, mic) = Strips.widths(379f, mic = true, rows = 5)
+        assertEquals(Strips.MIC, mic, 0f)
+        val seen = (379f - mic - Strips.GAP - (w + Strips.GAP)) / (w + Strips.GAP)
+        assertTrue("$w $seen", seen >= 1.3f)
+        assertEquals(Strips.width(916f, 2, 4) to Strips.width(916f, 2, 4), Strips.widths(916f, mic = true, rows = 4))
+        assertEquals(Strips.width(379f, 1, 5) to 0f, Strips.widths(379f, mic = false, rows = 5))
     }
 
     @Test

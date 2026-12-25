@@ -1,5 +1,5 @@
 // 動作の一覧の中身(パネルの編集): 並び・塊・名前・1 行の説明・よみ・記号・置いた時の名前と色と記号・最初の形。画面は持たない。
-// 動作の型は 11 種類(Kind)だが、一覧では目的で分けて 23 行にする(「開く」はアプリ・ファイル・フォルダ・Web、音量は上げる・下げる…)。
+// 動作の型は 14 種類(Kind)だが、一覧では目的で分けて 35 行にする(「開く」はアプリ・ファイル・フォルダ・Web、音量は上げる・下げる…)。
 // 文言は Act_(名前。ボタンのラベルにもなるので 20 文字まで)・ActLine_(説明)・ActYomi_(よみ)・ActGroup_(塊)に鍵を付けた物。
 using DeskSlate.Core;
 
@@ -22,6 +22,9 @@ internal sealed class ActionItem(string group, string key, string kind, string g
 
     public string? Icon => icon;
 
+    /// <summary>置いた時に付ける値の表示(出力先を切り替えるボタンに、今の出力先の名前)。</summary>
+    public string? Live => key == "output" ? "output" : null;
+
     public string Name => Strings.Get("Act_" + key);
 
     public string Line => Strings.Get("ActLine_" + key);
@@ -43,37 +46,52 @@ internal static class ActionCatalog
         Open("openFile", "file", "gray", "file"),
         Open("openFolder", "folder", "yellow", "folder"),
         Open("openUrl", "url", "blue", "web"),
+        new("open", "close", "close", Glyphs.Close, "gray", "close", _ => new CloseAction()),
         new("input", "keys", "keys", Glyphs.Keyboard, "orange", "keyboard", _ => new KeysAction()),
         new("input", "hold", "keys", Glyphs.Down, "orange", "keyboard", _ => new KeysAction { Hold = true }),
         new("input", "text", "text", Glyphs.Text, "orange", "text", _ => new TextAction()),
         Audio("mute", Glyphs.Mute, "red", "mute", new AudioAction()),
         Audio("volUp", Glyphs.PanelIcons["volumeUp"], "teal", "volumeUp", new AudioAction { Command = "up" }),
         Audio("volDown", Glyphs.PanelIcons["volumeDown"], "teal", "volumeDown", new AudioAction { Command = "down" }),
+        Audio("volDial", "\uE8CB", "teal", "volumeUp", new AudioAction { Command = "dial" }),
+        Audio("volSet", "\uE994", "teal", "volumeUp", new AudioAction { Command = "set", Level = 50 }),
+        Audio("output", "\uE7F6", "teal", "headphones", new AudioAction { Command = "output" }),
         Audio("mic", Glyphs.PanelIcons["mic"], "red", "mic", new AudioAction { Target = "mic" }),
+        Audio("micHold", Glyphs.PanelIcons["micOff"], "red", "micOff", new AudioAction { Target = "mic", Command = "hold" }),
         Audio("preset", Glyphs.Mixer, "teal", "star", new AudioAction { Command = "preset" }),
+        new("sound", "sound", "sound", Glyphs.Sound, "purple", "sound", _ => new SoundAction()),
+        new("sound", "soundStop", "sound", Glyphs.Stop, "red", "stop", _ => new SoundAction { Command = "stopAll" }),
         Media("playPause", "play"),
         Media("next", "next"),
         Media("prev", "prev"),
         new("screen", "page", "page", Glyphs.Page, "purple", "pages", page => new PageAction { PageId = page }),
+        new("screen", "folder", "page", Glyphs.PanelIcons["folder"], "yellow", "folder", page => new PageAction { PageId = page }), // 行き先のページは PanelEditor が一緒に作る
         new("screen", "tab", "app", Glyphs.Device, "purple", "home", _ => new AppAction { Tab = "panel" }),
         new("screen", "panic", "app", Glyphs.Stop, "red", "power", _ => new AppAction { Command = "panic" }),
+        new("time", "timer", "timer", "\uE823", "orange", "timer", _ => new TimerAction()),
+        new("time", "stopwatch", "timer", Glyphs.Timer, "orange", "stopwatch", _ => new TimerAction { Kind = "stopwatch" }),
+        new("time", "counter", "timer", Glyphs.Add, "orange", "plus", _ => new TimerAction { Kind = "counter" }),
         new("script", "script", "script", Glyphs.Script, "green", "terminal", _ => new ScriptAction()),
         new("power", "lock", "power", Glyphs.PanelIcons["lock"], "gray", "lock", _ => new PowerAction()),
         new("power", "sleep", "power", Glyphs.PanelIcons["sleep"], "gray", "sleep", _ => new PowerAction { Command = "sleep" }),
         new("combo", "toggle", "toggle", Glyphs.Toggle, "teal", "toggle", _ => new ToggleAction()),
         new("combo", "multi", "multi", Glyphs.Layers, "purple", "layers", _ => new MultiAction { Steps = [new MultiStep()] }),
+        new("combo", "random", "multi", "\uE8B1", "purple", "shuffle", _ => new MultiAction { Random = true, Steps = [new MultiStep()] }),
     ];
 
-    /// <summary>トグルの側とマルチのステップに入れられる物(トグルとマルチを入れない。押している間だけ押すキーも入れられない)。</summary>
-    public static readonly IReadOnlyList<ActionItem> Inner = [.. All.Where(i => i.Key is not ("toggle" or "multi" or "hold"))];
+    /// <summary>
+    /// 長く押した時の動作に選べる物。トグル(どちらの側かをボタンに 1 つだけ覚える)、押し方に自分の意味がある物(押している間だけ・つまみ・タイマー類)、
+    /// フォルダ(ページも一緒に作る。できたフォルダへは「ページへ移る」で行ける)は選べない。
+    /// </summary>
+    public static readonly IReadOnlyList<ActionItem> Long = [.. All.Where(i => i.Key is not ("toggle" or "folder") && !i.Make("").OwnTouch)];
 
-    /// <summary>長く押した時の動作に選べる物。トグル(どちらの側かをボタンに 1 つだけ覚える)と、押している間だけ押すキー(押し方が重なる)は選べない。</summary>
-    public static readonly IReadOnlyList<ActionItem> Long = [.. All.Where(i => i.Key is not ("toggle" or "hold"))];
+    /// <summary>トグルの側とマルチのステップに入れられる物(長く押した時に選べる物から、マルチを除く)。</summary>
+    public static readonly IReadOnlyList<ActionItem> Inner = [.. Long.Where(i => i.Kind != "multi")];
 
     public static ActionItem Get(string key) => All.First(i => i.Key == key);
 
-    /// <summary>この動作に当たる行。無ければ null(メディアのキーの音量とミュート・読めない動作)。</summary>
-    public static ActionItem? Of(ButtonAction? action)
+    /// <summary>この動作に当たる行。無ければ null(メディアのキーの音量とミュート・読めない動作)。panel を渡すと、フォルダのページへ移る物は「フォルダ」の行。</summary>
+    public static ActionItem? Of(ButtonAction? action, Panel? panel = null)
     {
         var key = action switch
         {
@@ -84,25 +102,32 @@ internal static class ActionCatalog
             KeysAction k => k.Hold ? "hold" : "keys",
             TextAction => "text",
             AudioAction { Command: "preset" } => "preset",
+            AudioAction { Command: "output" } => "output",
+            AudioAction { Command: "dial" } => "volDial",
+            AudioAction { Command: "set" } => "volSet",
+            AudioAction { Command: "hold" } => "micHold",
             AudioAction { Target: "mic" } => "mic",
             AudioAction { Command: "up" } => "volUp",
             AudioAction { Command: "down" } => "volDown",
             AudioAction => "mute",
             MediaAction m => m.Command,
-            PageAction => "page",
+            PageAction p => panel?.Pages.Any(x => x.Folder && x.Id == p.PageId) == true ? "folder" : "page",
             AppAction a => a.Command == "panic" ? "panic" : "tab",
             ScriptAction => "script",
             PowerAction p => p.Command,
+            SoundAction s => s.Command == "stopAll" ? "soundStop" : "sound",
+            TimerAction t => t.Kind is "stopwatch" or "counter" ? t.Kind : "timer",
+            CloseAction => "close",
             ToggleAction => "toggle",
-            MultiAction => "multi",
+            MultiAction m => m.Random ? "random" : "multi",
             _ => null,
         };
         return key is null || (action is MediaAction && key == "mute") ? null : All.FirstOrDefault(i => i.Key == key);
     }
 
     /// <summary>右の欄とステップの行に出す、動作の名前。</summary>
-    public static string NameOf(ButtonAction action) =>
-        Of(action)?.Name
+    public static string NameOf(ButtonAction action, Panel? panel = null) =>
+        Of(action, panel)?.Name
         ?? (action is MediaAction m ? Strings.TryGet("Media_" + m.Command) : null)
         ?? Strings.Get("Kind_" + PanelEditor.KindName(action));
 
@@ -124,13 +149,14 @@ internal static class ActionCatalog
 
     /// <summary>
     /// 動作を替えた時・行き先が決まった時の見た目。前の動作の既定のまま(か空・新しいボタンの初期の名前)の物だけを、項目ごとに新しい物へ。手で直した物は変えない。
-    /// アプリのアイコン(exe)は「アプリを開く」に自動で付く物なので、既定と同じに見る(残すと、ほかの動作では登録できない)。
+    /// アプリのアイコン(exe)は「アプリを開く」に自動で付く物なので、既定と同じに見る(残すと、ほかの動作では登録できない)。label と icon は、行の既定と違う物にする時。
     /// </summary>
-    public static PanelButtonDef Dress(PanelButtonDef d, ActionItem? before, string label, string? color, string? icon) => d with
+    public static PanelButtonDef Dress(PanelButtonDef d, ActionItem? before, ActionItem after, string? label = null, string? icon = null) => d with
     {
-        Label = d.Label.Length == 0 || d.Label == Strings.Get("Btn_NewLabel") || d.Label == before?.Name ? label : d.Label,
-        Color = color is not null && (d.Color == before?.Color || Untouched(d)) ? color : d.Color,
-        Icon = d.Icon == before?.Icon || (d.Icon == PanelLimits.ExeIcon && before?.Key == "openApp") || Untouched(d) ? icon : d.Icon,
+        Label = d.Label.Length == 0 || d.Label == Strings.Get("Btn_NewLabel") || d.Label == before?.Name ? label ?? after.Name : d.Label,
+        Color = d.Color == before?.Color || Untouched(d) ? after.Color : d.Color,
+        Icon = d.Icon == before?.Icon || (d.Icon == PanelLimits.ExeIcon && before?.Key == "openApp") || Untouched(d) ? icon ?? after.Icon : d.Icon,
+        Live = d.Live == before?.Live ? after.Live : d.Live,
     };
 
     // 新しいボタンの初期の見た目(灰・記号なし)

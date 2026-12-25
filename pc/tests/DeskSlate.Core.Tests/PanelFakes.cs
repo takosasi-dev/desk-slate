@@ -107,8 +107,12 @@ internal sealed class FakeDelay
 
     public List<TimeSpan> Asked { get; } = [];
 
+    /// <summary>待ちを頼まれた時に呼ぶ(待っている間の状態を見る)。</summary>
+    public Action? OnAsk { get; set; }
+
     public Task Delay(TimeSpan t, CancellationToken ct)
     {
+        OnAsk?.Invoke();
         lock (Asked)
         {
             Asked.Add(t);

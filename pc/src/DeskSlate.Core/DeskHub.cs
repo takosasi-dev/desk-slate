@@ -199,9 +199,45 @@ public sealed class DeskHub
     /// Phase 3〜5 の部品を差し込む(作る順の都合で ctor の後。部品は hub.Keys を要る)。セッションを始める前に 1 回呼ぶ。
     /// null の部品の機能は Phase 1 のまま(読み取りと写真は通っても disabled、音量は ctor の audio、パッドは何もしない)。
     /// </summary>
-    public void Attach(DeskServices services) => _services = services;
+    public void Attach(DeskServices services)
+    {
+        _services = services;
+        if (services.Sounds is { } sounds)
+        {
+            sounds.Changed += WakeLive;
+        }
+
+        if (services.Timers is { } timers)
+        {
+            timers.Changed += WakeLive;
+            timers.Finished += id => _ = TimerDoneAsync(id);
+            timers.RingOver += id => services.Sounds?.Stop(id); // 音も、長くて点滅の間だけ(後から止めようと押すと、新しく始まってしまう)
+        }
+    }
 
     private DeskServices _services = new();
+
+    /// <summary>カウンターのボタンに足して保存する(add が null なら 0 に戻す)。PanelRunner.Extras.Count に渡す。</summary>
+    public Task CountAsync(string buttonId, int? add) => UpdateAsync(s => TimerAction.Count(s, buttonId, add));
+
+    /// <summary>タイマーの時間になった: 決めてある音を鳴らし(門番は、音を鳴らすボタンと同じ)、端末へ知らせる。ボタンの動作は何も実行しない(INV-17)。</summary>
+    private Task TimerDoneAsync(string buttonId)
+    {
+        var s = Settings;
+        if (s.Panel.Find(buttonId)?.Button.Action is not TimerAction t)
+        {
+            return Task.CompletedTask;
+        }
+
+        if (t.Sound is { } path && _services is { Sounds: { } sounds, Timers: { } timers })
+        {
+            // ファイルを開く間、見回りを止めない。鳴らす前に、もう押して止めていないかも見る
+            _ = Task.Run(() => sounds.Press(buttonId, new SoundAction { Path = path, Mode = "restart" }, () =>
+                InputGate.ToReason(InputGate.Decide(Operation.ButtonSound, new GateState(true, Settings, _foregroundExe()))) ?? (timers.Ringing.Contains(buttonId) ? null : Reasons.Timeout)));
+        }
+
+        return s.Features.Panel ? SendNowAsync(MessageType.TimerDone, new TimerDoneMsg(buttonId), "SENT TimerDone") : Task.CompletedTask;
+    }
 
     /// <summary>パッドの押したままを見る間隔(FR-26 の 1 秒より十分短く)。</summary>
     public static readonly TimeSpan PadTickInterval = TimeSpan.FromMilliseconds(250);
@@ -223,7 +259,7 @@ public sealed class DeskHub
         // 入力を送らないアプリ(か不明)が前に来たら、押したままのキーとボタンをすぐ離す(INV-10。パッドの 1 秒の見張りを待たない)
         if (exe is null || s.BlockedApps.Contains(exe, StringComparer.OrdinalIgnoreCase))
         {
-            _services.Hold?.Release(); // 先に離す(押したままの覚えも消す)。残りは ReleaseAll
+            _services.Hold?.Recheck(exe); // 先に離す(押したままの覚えも消す)。残りは ReleaseAll。押している間だけ切っているマイクは、入力ではないのでそのまま
             Keys.ReleaseAll();
         }
 
@@ -273,6 +309,21 @@ public sealed class DeskHub
         // パネルの他の所の書き換え(押している間に押したトグルの反転の保存など)では離さない(押して話すが途中で切れる)
         _services.Hold?.Recheck();
 
+        // タイマーを先に忘れる(音より後だと、消えたタイマーの終わりの音が、すれ違って鳴り出す)
+        _services.Timers?.Keep(after.Panel);
+
+        // 鳴っている音は、非常停止と機能「パネル」のオフで止める(ほかの変更では、消えたボタンの分だけ)
+        if (after.Panic || !after.Features.Panel)
+        {
+            _services.Sounds?.StopAll();
+        }
+        else
+        {
+            _services.Sounds?.Keep(after.Panel);
+        }
+
+        WakeLive();
+
         if (after.Panic != before.Panic)
         {
             _log($"非常停止を{(after.Panic ? "入れた" : "解いた")}");
@@ -317,6 +368,11 @@ public sealed class DeskHub
         {
             await TellFeaturesAsync(live).ConfigureAwait(false);
             await TellLayoutAsync(live).ConfigureAwait(false);
+            foreach (var id in Settings.Features.Panel ? services.Timers?.Ringing ?? [] : [])
+            {
+                await send(MessageType.TimerDone, MessageJson.Serialize(new TimerDoneMsg(id)), ct).ConfigureAwait(false); // つないでいない間に時間になって、まだ点滅している物
+            }
+
             background =
             [
                 services.Mixer is { } mixer ? MixerLoopAsync(mixer, live, loops.Token) : Task.CompletedTask,
@@ -342,11 +398,13 @@ public sealed class DeskHub
 
             // 先に離す(INV-10)。下の見回りの終わりを待つ間は、音のデバイスなどが返らないと長くなる
             services.Pad?.Release(); // 押したままのボタン
-            services.Hold?.Reset(); // 押している間だけのキー
+            services.Hold?.Reset(); // 押している間だけの動作
+            services.Sounds?.StopAll(); // 止めるボタンが手元に無くなる
             await loops.CancelAsync().ConfigureAwait(false);
             await Task.WhenAll(background).ConfigureAwait(false);
             services.Photo?.Abort(); // §10: 途中の .part を残さない
             await WaitScriptsAsync(ct).ConfigureAwait(false);
+            services.Sounds?.StopAll(); // 切れる直前に押されて、今鳴り始めた物(ct を取り消して切れた時は、実行器が鳴らさない)
         }
     }
 
@@ -693,6 +751,7 @@ public sealed class DeskHub
             {
                 MessageType.ButtonPress => await ButtonAsync(MessageJson.Deserialize<ButtonPressMsg>(f.Payload.Span), gate, live).ConfigureAwait(false),
                 MessageType.ButtonHold => await HoldAsync(MessageJson.Deserialize<ButtonHoldMsg>(f.Payload.Span), send, ct).ConfigureAwait(false),
+                MessageType.DialSet => await DialAsync(MessageJson.Deserialize<DialSetMsg>(f.Payload.Span), gate, live).ConfigureAwait(false),
                 MessageType.MixerSet => await MixerAsync(MessageJson.Deserialize<MixerSetMsg>(f.Payload.Span), gate, send, ct).ConfigureAwait(false),
                 MessageType.MixerPreset => await MixerOpAsync(type, PresetRun(MessageJson.Deserialize<MixerPresetMsg>(f.Payload.Span), gate.Settings), gate, send, ct, PresetName(f, gate.Settings)).ConfigureAwait(false),
                 MessageType.MixerUndo => await MixerOpAsync(type, m => Task.FromResult(m.Undo()), gate, send, ct).ConfigureAwait(false),
@@ -784,9 +843,9 @@ public sealed class DeskHub
         }
 
         Trace?.Invoke($"RECV {MessageType.ButtonPress} allow {kind}");
-        if (kind is Operation.ButtonScript or Operation.ButtonMulti or Operation.ButtonText or Operation.ButtonToggle or Operation.ButtonOpen)
+        if (kind is Operation.ButtonScript or Operation.ButtonMulti or Operation.ButtonText or Operation.ButtonToggle or Operation.ButtonOpen or Operation.ButtonSound)
         {
-            // スクリプト(最長 scriptTimeoutSec)・マルチ(待ちだけで最長 35 秒)・文字・トグル(側がスクリプトのことがある)・開く(応答しない共有フォルダ)は長くかかる。
+            // スクリプト(最長 scriptTimeoutSec)・マルチ(待ちだけで最長 35 秒)・文字・トグル(側がスクリプトのことがある)・開く(応答しない共有フォルダ)・音(ファイルとデバイスを開く間)は長くかかる。
             // 受け取り(端末の panic のボタン)を止めないよう待たずに進め、実行中の 2 本目は実行器か DeskHub が busy で返す(§10)
             if (kind is Operation.ButtonToggle or Operation.ButtonOpen && !BeginPress(press))
             {
@@ -820,9 +879,10 @@ public sealed class DeskHub
         var action = button?.ActionFor(longPress);
         Recent.Add(RecentKinds.Button + PanelRunner.KindName(action is null or UnknownAction ? null : action.Op), button?.Label, r.Ok ? null : r.Reason,
             r.Reason == Reasons.ExitCode && int.TryParse(r.Detail, CultureInfo.InvariantCulture, out var code) ? code : null);
+        WakeLive(); // 押して変わった値と状態(消音・タイマー・カウンター)を、次の 1 秒を待たずに送る
     }
 
-    /// <summary>押している間だけ押すキー(0x57)。結果を返すのは最初の down=true だけ(送り直しと離すは何も返さない)。部品が無ければ(Attach の前)disabled。</summary>
+    /// <summary>押している間だけの動作(0x57)。結果を返すのは最初の down=true だけ(送り直しと離すは何も返さない)。部品が無ければ(Attach の前)disabled。</summary>
     private async Task<bool> HoldAsync(ButtonHoldMsg hold, FrameSender send, CancellationToken ct)
     {
         var result = _services.Hold is { } keys ? keys.Handle(hold) : hold.Down ? new ButtonResultMsg(hold.PressId, false, Reasons.Disabled) : null;
@@ -936,8 +996,22 @@ public sealed class DeskHub
     /// <summary>ボタンの Live の今の状態(真 = 点いている)。状態を持たない元と、分からない時は null。PanelRunner.Extras.LiveState に渡す。</summary>
     public bool? LiveStateOf(string live) => LiveValues.StateOf(live, Settings, _services);
 
+    private readonly SemaphoreSlim _liveWake = new(0, 1);
+
+    /// <summary>ボタンに出す値を、次の見回りを待たずに見直す。</summary>
+    private void WakeLive()
+    {
+        lock (_liveWake)
+        {
+            if (_liveWake.CurrentCount == 0)
+            {
+                _liveWake.Release();
+            }
+        }
+    }
+
     /// <summary>
-    /// 機能「パネル」がオンの間、1 秒ごとにボタンに出す値と状態を作り、前に送った物から変わったボタンだけを ButtonLive で送る(つないだ直後とオンに戻した直後は全部)。
+    /// 機能「パネル」がオンの間、1 秒ごと(と、ボタンを押した・タイマーの字が変わる時)にボタンに出す値と状態を作り、前に送った物から変わったボタンだけを ButtonLive で送る(つないだ直後とオンに戻した直後は全部)。
     /// 前に送った後に Live を外した・消したボタンは値に "" を、状態を出すのをやめたボタンは状態に偽を 1 回だけ送る。何も変わらなければ送らない。
     /// </summary>
     private async Task LiveLoopAsync(FrameSender send, CancellationToken ct)
@@ -948,6 +1022,7 @@ public sealed class DeskHub
             while (!ct.IsCancellationRequested)
             {
                 var s = Settings;
+                var wait = LiveEvery;
                 if (!s.Features.Panel)
                 {
                     last = null;
@@ -955,18 +1030,24 @@ public sealed class DeskHub
                 else
                 {
                     var now = LiveValues.Snapshot(s, _clock.UtcNow, _services);
+                    if (now.Next + LiveMargin is { } next && next < wait)
+                    {
+                        wait = next;
+                    }
+
                     var values = Diff(now.Values, last?.Values, "");
                     var states = Diff(now.States, last?.States, false);
+                    var levels = Diff(now.Levels, last?.Levels, LiveValues.NoLevel);
                     last = now;
-                    if (values.Count > 0 || states.Count > 0)
+                    if (values.Count > 0 || states.Count > 0 || levels.Count > 0)
                     {
-                        await send(MessageType.ButtonLive, MessageJson.Serialize(new ButtonLiveMsg(values, states.Count > 0 ? states : null)), ct).ConfigureAwait(false);
+                        await send(MessageType.ButtonLive, MessageJson.Serialize(new ButtonLiveMsg(values, states.Count > 0 ? states : null, levels.Count > 0 ? levels : null)), ct).ConfigureAwait(false);
                         // 値と状態は出さない(件数だけ)
                         Trace?.Invoke($"SENT ButtonLive values={values.Count.ToString(CultureInfo.InvariantCulture)}{(states.Count > 0 ? " states=" + states.Count.ToString(CultureInfo.InvariantCulture) : "")}");
                     }
                 }
 
-                await Task.Delay(LiveInterval, ct).ConfigureAwait(false);
+                await _liveWake.WaitAsync(wait, ct).ConfigureAwait(false);
             }
         }
         catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException)
@@ -974,6 +1055,12 @@ public sealed class DeskHub
             // 切れた
         }
     }
+
+    /// <summary>ボタンに出す値を見回る間隔。テストは長くして、見回りを待たずに届くことを確かめる。</summary>
+    internal TimeSpan LiveEvery { get; init; } = LiveInterval;
+
+    // 字の変わる時刻より少し後に見る(時計の刻みより早く起きて、前と同じ字を読んで 1 秒待たないように)
+    private static readonly TimeSpan LiveMargin = TimeSpan.FromMilliseconds(20);
 
     /// <summary>ButtonLive を作り直す間隔(契約: 1 秒)。再生中の曲を見る間隔も同じ。</summary>
     public static readonly TimeSpan LiveInterval = TimeSpan.FromSeconds(1);
@@ -1308,6 +1395,54 @@ public sealed class DeskHub
         }
 
         return !close;
+    }
+
+    /// <summary>
+    /// 音量のつまみ(0x5D、2026-12-24)。来るのはボタンの ID と音量だけで、相手は設定から引く(D-12)。門番はボタンの「音量とマイク」と同じ(ミキサーの画面をオフにしていても動く)。
+    /// 結果のメッセージは無く、断った・動かせなかった時だけ Reject。つまみでないボタン(並びが古い端末)なら、今の並びも送り直す。
+    /// </summary>
+    private async Task<bool> DialAsync(DialSetMsg dial, GateState gate, Tablet live)
+    {
+        string? reason = null;
+        var target = (gate.Settings.Panel.Find(dial.ButtonId)?.Button.Action as AudioAction) is { Dial: true } a ? a.Target : null;
+        var verdict = InputGate.Decide(Operation.ButtonAudio, gate);
+        if (verdict != GateVerdict.Allow)
+        {
+            reason = Rejected(MessageType.DialSet, verdict, out var close);
+            if (close)
+            {
+                return false;
+            }
+        }
+        else if (target is null)
+        {
+            reason = Reasons.UnknownButton;
+        }
+        else if (_services.Mixer?.LevelOf(target) is null)
+        {
+            reason = Reasons.NotFound;
+        }
+        else
+        {
+            _services.Mixer.Apply(new MixerSetMsg(target, Volume: Math.Clamp(dial.Volume, 0, 100)));
+        }
+
+        Trace?.Invoke($"RECV {MessageType.DialSet} {reason ?? "allow"}");
+        if (target is not null)
+        {
+            NoteMixer(new MixerSetMsg(target, Volume: dial.Volume), reason);
+        }
+
+        if (reason is not null && Due(MessageType.DialSet, reason))
+        {
+            await SendResultAsync(live.Send, MessageType.Reject, new RejectMsg((int)MessageType.DialSet, reason), live.Ct).ConfigureAwait(false);
+            if (reason == Reasons.UnknownButton)
+            {
+                await TellLayoutAsync(live, again: true).ConfigureAwait(false);
+            }
+        }
+
+        return true;
     }
 
     // 名前は PC の行の物(端末から来た key は出さない)。Apply は結果を返さないので、今は無いアプリと、切り替わらなかったマイクをここで見分ける

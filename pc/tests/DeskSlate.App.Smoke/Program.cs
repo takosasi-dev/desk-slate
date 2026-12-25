@@ -5,9 +5,11 @@ using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -192,6 +194,7 @@ internal static partial class Program
             {
                 CheckBroken(p);
                 CheckUsbAfterResume(p);
+                CheckSoundsWired(p);
                 CheckEditor(p);
                 CheckStatus(p);
             },
@@ -442,7 +445,37 @@ internal static partial class Program
         Motion.Off = false;
         Motion.Pulse(view.StateLamp);
         Motion.Appear(view.PairPanel);
+        view.ShowSection(0);
+        view.Measure(new Size(1200, 800));
+        view.Arrange(new Rect(0, 0, 1200, 800));
+        view.UpdateLayout();
+        view.ShowSection(3);
+        var row = (ListBoxItem)view.NavList.SelectedItem;
+        var mark = (row.Template.FindName("Bar", row) as UIElement)?.RenderTransform as TranslateTransform;
+        var sw = new CheckBox { IsChecked = true };
+        sw.BeginInit(); // 画面に載せていない物にも、テーマの見た目を付ける
+        sw.EndInit();
+        sw.Measure(new Size(100, 40));
+        Motion.Flip(sw);
+        var knob = (sw.Template.FindName("Knob", sw) as UIElement)?.RenderTransform as TranslateTransform;
+        Check(!SystemParameters.ClientAreaAnimation || (mark is { HasAnimatedProperties: true } && knob is { HasAnimatedProperties: true }), $"[{lang}] 画面を替えると左の印が、スイッチを押すとつまみが、前の所から滑る: {mark?.Y} {knob?.X}");
+
+        // 押した時の動きは、Click を受けた画面が値を戻した後で決める(確かめを出すスイッチは、押してもまだオフのまま)
+        TranslateTransform? Pressed(bool refuse)
+        {
+            var box = new ClickCheckBox();
+            box.BeginInit();
+            box.EndInit();
+            box.Measure(new Size(100, 40));
+            box.Click += (_, _) => box.IsChecked = !refuse && box.IsChecked == true;
+            typeof(ButtonBase).GetMethod("OnClick", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(box, null);
+            return (box.Template.FindName("Knob", box) as UIElement)?.RenderTransform as TranslateTransform;
+        }
+
+        Check(!SystemParameters.ClientAreaAnimation || Pressed(refuse: false) is { HasAnimatedProperties: true }, $"[{lang}] スイッチを押すと、つまみが滑る");
+        Check(Pressed(refuse: true) is not { HasAnimatedProperties: true }, $"[{lang}] 確かめを出してオフのままのスイッチでは、つまみは動かない");
         Pump();
+        view.ShowSection(0);
         Motion.Off = true;
         Check(true, $"[{lang}] 動き(Pulse・Appear)が例外を出さない(ClientAreaAnimation = {SystemParameters.ClientAreaAnimation})");
 

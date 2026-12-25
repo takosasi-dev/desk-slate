@@ -9,20 +9,37 @@ using DeskSlate.Core;
 
 namespace DeskSlate.App;
 
-/// <summary>鍵の見た目の全部。Long は長く押すと動く物があるか(点 3 つ)、Marks は右上の角に並べる注意の印、Kind は右下の動作の種類の薄い印。</summary>
-public sealed record KeyLook(string Label, string Color, Geometry? Symbol, BitmapSource? Art, string? Value, bool Lit, bool Hold, bool Long = false, string Marks = "", string Kind = "")
+/// <summary>鍵の見た目の全部。Long は長く押すと動く物があるか(点 3 つ)、Marks は右上の角に並べる注意の印、Kind は右下の動作の種類の薄い印、Dial は音量のつまみ(Lit は消音)。</summary>
+public sealed record KeyLook(string Label, string Color, Geometry? Symbol, BitmapSource? Art, string? Value, bool Lit, bool Hold, bool Long = false, string Marks = "", string Kind = "", bool Dial = false)
 {
     /// <summary>
     /// ボタンの見た目。lit は「点いている時」: トグルは B の見た目(無い項目は A のまま)、状態を持つ物は灯も点く。
     /// 状態の無いトグルは、端末でも見た目が替わるだけで灯は点かない(Panel.ToLayout と同じ)。art は記号の値(exe・img:…)からその絵を引く口。
+    /// 値と点く条件は LiveValues と同じ(タイマー類とつまみは、いつも自分の値)。
     /// </summary>
     public static KeyLook Of(PanelButtonDef b, bool lit, Func<string?, BitmapSource?> art)
     {
         var side = lit ? b.Action as ToggleAction : null;
         var icon = side?.IconB ?? b.Icon;
-        return new(side?.LabelB ?? b.Label ?? "", side?.ColorB ?? b.Color, Glyphs.SymbolOf(icon), art(icon), Sample(b.Live, lit),
-            lit && (LiveSources.HasState(b.Live) || b.Action is AudioAction { Command: "preset" }), b.Action is KeysAction { Hold: true }, b.ActionFor(longPress: true) is not null);
+        return new(side?.LabelB ?? b.Label ?? "", side?.ColorB ?? b.Color, Glyphs.SymbolOf(icon), art(icon), Own(b.Action) ?? Sample(b.Live, lit),
+            lit && CanLight(b), b.Action.WhileHeld, b.ActionFor(longPress: true) is not null, Dial: b.Action is AudioAction { Dial: true });
     }
+
+    /// <summary>動作が自分で出す値の見本。無ければ null(値の元の物を出す)。</summary>
+    internal static string? Own(ButtonAction action) => action switch
+    {
+        TimerAction t => ButtonTimers.Idle(t),
+        AudioAction { Dial: true } => "50%",
+        _ => null,
+    };
+
+    private static bool CanLight(PanelButtonDef b) => b.Action switch
+    {
+        TimerAction t => t.Kind != "counter",
+        AudioAction { Command: "preset" or "output" or "dial" } => true,
+        SoundAction or MultiAction when b.Action.Parts().Any(a => a is SoundAction { Command: "play" }) => true, // 鳴っている間
+        _ => LiveSources.HasState(b.Live),
+    };
 
     /// <summary>値を出すボタンに入れる見本(本物の値は端末にだけ、1 秒ごとに送る)。</summary>
     internal static string? Sample(string? live, bool lit) => live?.Split(':')[0] switch
@@ -31,6 +48,7 @@ public sealed record KeyLook(string Label, string Color, Geometry? Symbol, Bitma
         "cpu" => "12%",
         "memory" => "48%",
         "media" => Strings.Get("Live_SampleSong"),
+        "output" => Strings.Get("Live_SampleOutput"),
         "monitor" => lit ? "NG" : "OK",
         "mute" => lit ? "MUTE" : "ON",
         _ => null, // なし・アプリが動いている(値の文字を出さない)
@@ -53,7 +71,8 @@ public sealed class KeyFace : FrameworkElement
 
     // 右上の、押し方の印(端末の Glyphs と同じ形を 24×24 の中に描く): 点 3 つ = 長く押すと動く物がある、下向き = 押している間だけ押す
     private static readonly Geometry Dots = Glyphs.Shape("M4.4,12H5.6M11.4,12H12.6M18.4,12H19.6"), Arrow = Glyphs.Shape("M5,9L12,16L19,9");
-    private static readonly Brush Under = Frozen(Color.FromRgb(0x08, 0x0D, 0x13)), Spot = Frozen(Color.FromArgb(0x61, 0xE6, 0xED, 0xF3)), Faint = Frozen(Color.FromArgb(0x85, 0xE6, 0xED, 0xF3));
+    private static readonly Brush Under = Frozen(Color.FromRgb(0x08, 0x0D, 0x13)), Spot = Frozen(Color.FromArgb(0x61, 0xE6, 0xED, 0xF3)), Faint = Frozen(Color.FromArgb(0xD1, 0xE6, 0xED, 0xF3)),
+        Edge = Frozen(Color.FromRgb(0x3A, 0x4D, 0x62)), TickOff = Frozen(Color.FromArgb(0x24, 0xE6, 0xED, 0xF3));
 
     /// <summary>色 1 つぶんの塗り(端末と同じ混ぜ方)。Pen は記号と押し方の印の筆。</summary>
     private sealed record Coat(Brush Top, Brush Face, Pen Frame, Pen Pen, Brush Glow);
@@ -97,7 +116,8 @@ public sealed class KeyFace : FrameworkElement
 
         var scale = ActualWidth / Cell.Width;
         var (w, h) = (Cell.Width, ActualHeight / scale); // 端を画素にそろえた分だけ、高さは升と少し違う
-        var coat = CoatOf(look.Color, look.Lit);
+        var lit = look.Lit && !look.Dial; // つまみは点かない(消音は、灰色と記号で見せる)
+        var coat = CoatOf(look.Color, lit);
         dc.PushTransform(new ScaleTransform(scale, scale));
         dc.DrawRoundedRectangle(Under, null, new Rect(0, Side, w, h - Side), Corner, Corner);
         dc.PushTransform(new TranslateTransform(0, Pressed ? Side - 1 : 0));
@@ -116,7 +136,7 @@ public sealed class KeyFace : FrameworkElement
             dc.Pop();
         }
 
-        if (look.Lit)
+        if (lit)
         {
             var at = new Point(LampAt, LampAt);
             dc.DrawEllipse(coat.Glow, null, at, Lamp * 1.55, Lamp * 1.55);
@@ -131,45 +151,33 @@ public sealed class KeyFace : FrameworkElement
         DrawMarks(dc, look, busy);
     }
 
-    /// <summary>記号(か絵)・ラベル・値を、面の真ん中に縦に並べて、描いた所を返す。低い升で値も出す時は記号を出さない。ラベルも値も無ければ、記号を大きく出す。</summary>
+    /// <summary>記号(か絵)とラベルを、面の真ん中に縦に並べて、描いた所を返す。ラベルが無ければ、記号を大きく出す。値のある鍵とつまみは、それぞれの形。</summary>
     private Rect DrawInside(DrawingContext dc, KeyLook look, Coat coat, double height)
     {
         var fit = KeyFit.Of((float)Cell.Width, (float)Cell.Height);
         var named = !string.IsNullOrWhiteSpace(look.Label); // 空白だけのラベルは、端末でも無いのと同じ
-        var parts = new List<(double Width, double Height, Action<double> Draw)>();
-        var middle = Cell.Width / 2;
-        if ((look.Symbol is not null || look.Art is not null) && (look.Value is null || fit.IconWithValue))
+        if (look.Dial && DialFit.Of(fit, named) is { } dial)
         {
-            double size = named || look.Value is not null ? fit.Icon : fit.Alone(look.Art?.PixelWidth);
-            parts.Add((size, size, y =>
-            {
-                if (look.Art is { } art)
-                {
-                    var by = size / Math.Max(art.PixelWidth, art.PixelHeight); // 四角でない絵(読み込んだ物)は、比を保って真ん中に
-                    var (across, down) = (art.PixelWidth * by, art.PixelHeight * by);
-                    dc.DrawImage(art, new Rect(middle - (across / 2), y + ((size - down) / 2), across, down));
-                }
-                else
-                {
-                    dc.PushTransform(new MatrixTransform(size / 24, 0, 0, size / 24, middle - (size / 2), y));
-                    dc.DrawGeometry(null, coat.Pen, look.Symbol);
-                    dc.Pop();
-                }
-            }));
-        }
-
-        if (named)
-        {
-            var text = LabelText(look.Label, fit, look.Value is null ? fit.Lines : 1);
-            parts.Add((text.Width, text.Height, y => dc.DrawText(text, new Point(KeyFit.Pad, y))));
+            return DrawDial(dc, look, fit, dial, named, height);
         }
 
         if (look.Value is not null)
         {
-            var text = Text(look.Value, new Typeface((FontFamily)FindResource("MonoFont"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), fit.Value, Faint);
-            (text.MaxTextWidth, text.MaxLineCount, text.Trimming) = (fit.Inner, 1, TextTrimming.CharacterEllipsis);
-            text.TextAlignment = TextAlignment.Center;
-            parts.Add((text.Width, fit.Value * KeyFit.Line, y => dc.DrawText(text, new Point(KeyFit.Pad, y))));
+            return DrawValue(dc, look, coat, fit, named, height);
+        }
+
+        var parts = new List<(double Width, double Height, Action<double> Draw)>();
+        var middle = Cell.Width / 2;
+        if (look.Symbol is not null || look.Art is not null)
+        {
+            double size = named ? fit.Icon : fit.Alone(look.Art?.PixelWidth);
+            parts.Add((size, size, y => DrawMark(dc, look, coat.Pen, new Rect(middle - (size / 2), y, size, size))));
+        }
+
+        if (named)
+        {
+            var text = LabelText(look.Label, fit, fit.Lines);
+            parts.Add((text.Width, text.Height, y => dc.DrawText(text, new Point(KeyFit.Pad, y))));
         }
 
         var top = (height - parts.Sum(p => p.Height) - (fit.Gap * Math.Max(0, parts.Count - 1))) / 2;
@@ -182,6 +190,152 @@ public sealed class KeyFace : FrameworkElement
         }
 
         return busy;
+    }
+
+    /// <summary>ボタンの記号か絵を at に描く。四角でない絵(読み込んだ物)は、比を保って真ん中に。</summary>
+    private static void DrawMark(DrawingContext dc, KeyLook look, Pen pen, Rect at)
+    {
+        if (look.Art is { } art)
+        {
+            var by = at.Width / Math.Max(art.PixelWidth, art.PixelHeight);
+            var (across, down) = (art.PixelWidth * by, art.PixelHeight * by);
+            dc.DrawImage(art, new Rect(at.X + ((at.Width - across) / 2), at.Y + ((at.Height - down) / 2), across, down));
+        }
+        else if (look.Symbol is { } symbol)
+        {
+            DrawSymbol(dc, symbol, pen, at);
+        }
+    }
+
+    private static void DrawSymbol(DrawingContext dc, Geometry symbol, Pen pen, Rect at)
+    {
+        dc.PushTransform(new MatrixTransform(at.Width / 24, 0, 0, at.Height / 24, at.X, at.Y));
+        dc.DrawGeometry(null, pen, symbol);
+        dc.Pop();
+    }
+
+    /// <summary>値を主役にした面(端末の ValueFace と同じ): 小さい記号、大きい値、小さいラベル。輪の入らない低い升のつまみもこの形。</summary>
+    private Rect DrawValue(DrawingContext dc, KeyLook look, Coat coat, KeyFit fit, bool named, double height)
+    {
+        var muted = look.Dial && look.Lit;
+        var value = look.Dial ? look.Value!.TrimEnd('%') : look.Value!;
+        var v = ValueFit.Of(fit, look.Dial ? 1.8f : KeyFit.Units(value), named, muted || look.Symbol is not null || look.Art is not null);
+        var ink = Paint.Of(muted ? "TextMutedBrush" : "TextBrush");
+
+        // 数字は等幅(端末で 1 秒ごとに変わっても揺れない)、言葉は普通の字
+        var number = Text(value, value.Any(char.IsLetter) ? LabelFont : NumberFont(), v.Value, ink);
+        var room = fit.Inner - (v.Beside ? v.Icon * 1.0 + (v.Value * 0.3) : 0);
+        (number.MaxTextWidth, number.MaxLineCount, number.Trimming) = (room, 1, TextTrimming.CharacterEllipsis);
+        var name = named ? SmallLabel(look.Label, fit, v.Label, muted ? ink : Faint) : null;
+        var (above, row) = (v.Icon > 0 && !v.Beside ? v.Icon + (fit.Gap / 2.0) : 0, Math.Max(v.Value * ValueFit.Line, v.Beside ? v.Icon : 0.0));
+        var (middle, wide) = (Cell.Width / 2, number.Width + (v.Beside ? v.Icon + (v.Value * 0.3) : 0));
+        var top = (height - above - row - (name?.Height ?? 0)) / 2;
+        var busy = new Rect(middle - (wide / 2), top, wide, above + row + (name?.Height ?? 0));
+        if (v.Icon > 0)
+        {
+            var at = v.Beside ? new Rect(busy.X, top + ((row - v.Icon) / 2), v.Icon, v.Icon) : new Rect(middle - (v.Icon / 2), top, v.Icon, v.Icon);
+            if (muted)
+            {
+                DrawSymbol(dc, Glyphs.SymbolOf("mute")!, MutePen, at);
+            }
+            else
+            {
+                DrawMark(dc, look, coat.Pen, at);
+            }
+
+            busy.Union(at);
+        }
+
+        dc.DrawText(number, new Point(busy.Right - Math.Max(0, (busy.Width - wide) / 2) - number.Width, top + above + ((row - number.Height) / 2)));
+        if (name is not null)
+        {
+            dc.DrawText(name, new Point(KeyFit.Pad, top + above + row));
+            busy.Union(new Rect(middle - (name.Width / 2), top + above + row, name.Width, name.Height));
+        }
+
+        if (look.Dial) // 輪の入らない低い升のつまみは、下の縁の線で音量を見せる(端末の LevelLine と同じ寸法)
+        {
+            var (line, share) = (Cell.Width - 24, int.Parse(value, CultureInfo.InvariantCulture) / 100.0);
+            dc.DrawRoundedRectangle(Under, null, new Rect(12, height - 8, line, 3), 1.5, 1.5);
+            dc.DrawRoundedRectangle(Paint.Of(muted ? "TextMutedBrush" : InkToken(look.Color)), null, new Rect(12, height - 8, Math.Max(3, line * share), 3), 1.5, 1.5);
+        }
+
+        return busy;
+    }
+
+    /// <summary>音量のつまみ(端末の DialKey と同じ形): 目盛りの輪・つまみ・中の数字と記号・下のラベル。見本の値で描く。</summary>
+    private Rect DrawDial(DrawingContext dc, KeyLook look, KeyFit fit, DialFit dial, bool named, double height)
+    {
+        const int ticks = 25;
+        var muted = look.Lit;
+        var ink = Paint.Of(muted ? "TextMutedBrush" : InkToken(look.Color));
+        var name = named ? LabelText(look.Label, fit, 1) : null;
+        name?.SetForegroundBrush(Paint.Of(muted ? "TextMutedBrush" : "TextBrush"));
+        double r = dial.Radius, ring = r * (1 + DialFit.Foot);
+        var top = (height - ring - (name?.Height ?? 0)) / 2;
+        var c = new Point(Cell.Width / 2, top + r);
+        var w = Math.Max(2, r * 0.055);
+        Pen Line(Brush b) => FrozenPen(b, w);
+        var (on, off) = (Line(ink), Line(TickOff));
+        var value = int.Parse(look.Value!.TrimEnd('%'), CultureInfo.InvariantCulture) / 100.0;
+        for (var i = 0; i < ticks; i++)
+        {
+            var d = Towards(i / (ticks - 1.0));
+            dc.DrawLine((value * ticks) - i >= 0.5 ? on : off, c + (d * (r * 0.81)), c + (d * (r - (w / 2))));
+        }
+
+        var knob = r * DialFit.Knob; // フェーダーのつまみと同じ作り: 下に影、上の縁が明るい面
+        dc.DrawEllipse(Under, null, c + new Vector(0, 3), knob, knob);
+        dc.DrawEllipse(Edge, null, c, knob, knob);
+        dc.DrawEllipse(Paint.Of("SurfaceAltBrush"), null, c + new Vector(0, 0.75), knob - 0.75, knob - 0.75);
+        dc.DrawLine(on, c + (Towards(value) * (knob * 0.8)), c + (Towards(value) * (knob * 0.95)));
+
+        var number = Text(look.Value!.TrimEnd('%'), NumberFont(), dial.Number, Paint.Of(muted ? "TextMutedBrush" : "TextBrush"));
+        var (line, at) = (dial.Number * (double)ValueFit.Line, c.Y - (dial.Middle / 2));
+        dc.DrawText(number, new Point(c.X - (number.Width / 2), at + ((line - number.Height) / 2)));
+        var box = new Rect(c.X - (dial.Glyph / 2), at + line, dial.Glyph, dial.Glyph);
+        if (muted)
+        {
+            DrawSymbol(dc, Glyphs.SymbolOf("mute")!, MutePen, box);
+        }
+        else
+        {
+            DrawMark(dc, look, FrozenPen(Paint.Of("TextMutedBrush"), 1.8), box);
+        }
+
+        if (name is not null)
+        {
+            dc.DrawText(name, new Point(KeyFit.Pad, top + ring));
+        }
+
+        return new Rect(c.X - r, top, 2 * r, ring + (name?.Height ?? 0));
+    }
+
+    /// <summary>左下(0)から時計回りに右下(1)までの向き。</summary>
+    private static Vector Towards(double f)
+    {
+        var a = (135 + (270 * f)) * Math.PI / 180;
+        return new(Math.Cos(a), Math.Sin(a));
+    }
+
+    private static Pen MutePen => FrozenPen(Paint.Of("WarningBrush"), 1.8);
+
+    private static Pen FrozenPen(Brush brush, double width)
+    {
+        var pen = new Pen(brush, width) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
+        pen.Freeze();
+        return pen;
+    }
+
+    private static Typeface NumberFont() => new((FontFamily)Application.Current.FindResource("MonoFont"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
+
+    /// <summary>値の下の、小さいラベル(1 行)。</summary>
+    private static FormattedText SmallLabel(string label, KeyFit fit, float max, Brush ink)
+    {
+        var size = Math.Max(KeyFit.MinLabel, KeyFit.Size(KeyFit.Units(label), fit.Inner, max));
+        var t = Text(label, LabelFont, size, ink);
+        (t.MaxTextWidth, t.MaxLineCount, t.Trimming, t.LineHeight, t.TextAlignment) = (fit.Inner, 1, TextTrimming.CharacterEllipsis, size * KeyFit.Line, TextAlignment.Center);
+        return t;
     }
 
     /// <summary>ラベルの字。端末と同じ大きさ・行の数・行の高さで、入り切らない分は「…」。</summary>
@@ -246,8 +400,7 @@ public sealed class KeyFace : FrameworkElement
             var under = ((SolidColorBrush)Paint.Of("SurfaceAltBrush")).Color;
             var frame = new Pen(Frozen(Fade(ink, lit ? 1 : 0.55)), lit ? 3 : 1);
             frame.Freeze();
-            var pen = new Pen(lit ? Paint.Of("TextBrush") : Paint.Of(InkToken(color)), 1.8) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
-            pen.Freeze();
+            var pen = FrozenPen(lit ? Paint.Of("TextBrush") : Paint.Of(InkToken(color)), 1.8);
             Coats[(color, lit)] = coat = new(Frozen(Fade(ink, lit ? 0.9 : 0.5)), Frozen(Mix(under, ink, lit ? 0.36f : 0.14f)), frame, pen, Frozen(Fade(ink, 0.22)));
         }
 

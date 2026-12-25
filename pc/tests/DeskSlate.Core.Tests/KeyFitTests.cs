@@ -6,7 +6,7 @@ namespace DeskSlate.Core.Tests;
 
 public sealed class KeyFitTests
 {
-    private static JsonElement Vectors() => JsonDocument.Parse(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "test-vectors", "key-fit.json"))).RootElement;
+    private static JsonElement Vectors(string name = "key-fit.json") => JsonDocument.Parse(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "test-vectors", name))).RootElement;
 
     private static void Near(string where, float got, JsonElement want) => Assert.True(Math.Abs(got - want.GetSingle()) <= 0.001f, $"{where}: {got}(例は {want})");
 
@@ -33,7 +33,7 @@ public sealed class KeyFitTests
             Near($"{where} 記号だけ", k.Alone(), c.GetProperty("alone"));
             Near($"{where} 192 px の絵だけ", k.Alone(192), c.GetProperty("art")[0]);
             Near($"{where} 48 px の絵だけ", k.Alone(48), c.GetProperty("art")[1]);
-            Assert.Equal((where, c.GetProperty("lines").GetInt32(), c.GetProperty("iconWithValue").GetBoolean()), (where, k.Lines, k.IconWithValue));
+            Assert.Equal((where, c.GetProperty("lines").GetInt32()), (where, k.Lines));
             for (var i = 0; i < labels.Count; i++)
             {
                 Near($"{where} 1 行の {labels[i]}", k.LabelFor(labels[i], 1), c.GetProperty("one")[i]);
@@ -55,12 +55,66 @@ public sealed class KeyFitTests
                     var k = KeyFit.Of(w, h);
                     var where = $"{rows}x{cols}";
                     Assert.True(k.Icon + k.Gap + (k.Lines * k.Label * KeyFit.Line) <= k.Room + 0.01f, where);
-                    Assert.True((k.IconWithValue ? k.Icon + k.Gap : 0) + ((k.Label + k.Value) * KeyFit.Line) + k.Gap <= k.Room + 0.01f, where);
                     Assert.True(k.Icon <= k.Inner, where);
                     Assert.All(new[] { k.Alone(), k.Alone(PictureStore.MaxSide), k.Alone(16) }, size => Assert.InRange(size, 1f, Math.Min(k.Inner, k.Room)));
                     Assert.All(Enumerable.Range(1, PanelLimits.MaxLabel), n => Assert.InRange(k.LabelFor(new string('字', n), k.Lines), KeyFit.MinLabel, k.Label));
                 }
             }
         }
+    }
+
+    /// <summary>値のある鍵(時計・残り時間・使用率など)。端末の試験と同じ例を読む。</summary>
+    [Fact]
+    public void 値のある鍵は_共通の例のとおりに大きさを決める()
+    {
+        var root = Vectors("value-fit.json");
+        var texts = root.GetProperty("texts").EnumerateArray().Select(t => t.GetProperty("text").GetString()!).ToList();
+        var cells = root.GetProperty("cells").EnumerateArray().ToList();
+        Assert.True(cells.Count >= 20 && texts.Count >= 6);
+        foreach (var c in cells)
+        {
+            var k = KeyFit.Of(c.GetProperty("w").GetSingle(), c.GetProperty("h").GetSingle());
+            for (var t = 0; t < texts.Count; t++)
+            {
+                var n = 0;
+                foreach (var (label, icon) in new[] { (true, true), (true, false), (false, true), (false, false) })
+                {
+                    var want = c.GetProperty("fits")[t][n++];
+                    var got = ValueFit.Of(k, KeyFit.Units(texts[t]), label, icon);
+                    var where = $"{c.GetProperty("cols")} x {c.GetProperty("rows")} {texts[t]} label={label} icon={icon}";
+                    Near(where + " 値", got.Value, want[0]);
+                    Near(where + " ラベル", got.Label, want[1]);
+                    Near(where + " 記号", got.Icon, want[2]);
+                    Assert.Equal((where, want[3].GetInt32() == 1), (where, got.Beside));
+                }
+            }
+        }
+    }
+
+    /// <summary>つまみの輪は、どの升でもはみ出さない。輪の入らない低い升は、値の鍵の形(null)。数は端末の Sizes.kt と同じ式の答え。</summary>
+    [Fact]
+    public void つまみの輪は升に収まり_低い升では出さない()
+    {
+        for (var rows = PanelLimits.MinRows; rows <= PanelLimits.MaxRows; rows++)
+        {
+            for (var cols = PanelLimits.MinCols; cols <= PanelLimits.MaxCols; cols++)
+            {
+                var (w, h) = KeyFit.Cell(rows, cols);
+                var k = KeyFit.Of(w, h);
+                foreach (var label in new[] { true, false })
+                {
+                    if (DialFit.Of(k, label) is { } d)
+                    {
+                        Assert.True((2 * d.Radius) <= k.Inner + 0.01f && (d.Radius * (1 + DialFit.Foot)) + (label ? k.Label * KeyFit.Line : 0) <= k.Room + 0.01f, $"{rows}x{cols} {label} {d}");
+                        Assert.True(d.Middle <= 2 * d.Radius * DialFit.Knob, $"{rows}x{cols}");
+                    }
+                }
+            }
+        }
+
+        var usual = KeyFit.Cell(3, 5);
+        Assert.Equal(57.32f, DialFit.Of(KeyFit.Of(usual.W, usual.H), label: true)!.Value.Radius, 0.01f);
+        var low = KeyFit.Cell(6, 8);
+        Assert.Null(DialFit.Of(KeyFit.Of(low.W, low.H), label: true));
     }
 }

@@ -3,6 +3,9 @@
 // 値の決まりは DashLogic、升への置き方は DashScreen が持つ。
 package io.github.takosasidev.deskslate
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,11 +25,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.LongState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -57,9 +62,19 @@ private const val NOTE = 15f
 private fun TileFrame(kind: String, title: String, state: DashState?, chip: Boolean, modifier: Modifier, onOpen: (() -> Unit)?, label: Int = R.string.dash_detail, content: @Composable ColumnScope.() -> Unit) {
     val accent = stateColor(state)
     val shape = MaterialTheme.shapes.large
+    val glow = remember { Animatable(0f) }
+    val before = remember { arrayOf(state) }
+    LaunchedEffect(state) {
+        // 開いた時にもう悪い物は光らせない(前の状態が分からない)。良くなった時も光らせず、前の光の残りだけ消す
+        val worse = before[0] != null && trouble(state) > trouble(before[0])
+        before[0] = state
+        if (worse) glow.snapTo(1f)
+        if (glow.value > 0f) glow.animateTo(0f, tween(700, easing = LinearEasing))
+    }
     Column(
         modifier.semantics(mergeDescendants = true) {}
             .background(Palette.Surface, shape)
+            .drawBehind { if (accent != null && glow.value > 0f) drawRoundRect(accent.copy(alpha = 0.25f * glow.value), cornerRadius = CornerRadius(shape.topStart.toPx(size, this))) }
             .border(if (accent != null) 3.dp else 1.dp, accent ?: Palette.Border, shape)
             .then(if (onOpen == null) Modifier else Modifier.clip(shape).clickable(onClickLabel = stringResource(label), onClick = onOpen))
             .padding(horizontal = TileFit.PAD_H.dp, vertical = TileFit.PAD_V.dp),
@@ -71,6 +86,13 @@ private fun TileFrame(kind: String, title: String, state: DashState?, chip: Bool
         }
         content()
     }
+}
+
+/** 悪さの順(悪くなったかを見るため)。 */
+private fun trouble(state: DashState?): Int = when (state) {
+    DashState.BAD -> 2
+    DashState.WARN -> 1
+    else -> 0
 }
 
 fun stateColor(state: DashState?): Color? = when (state) {
@@ -408,9 +430,9 @@ fun MediaTile(t: DashTileDef, v: DashTileValue?, np: NowPlaying?, songAt: Long, 
             if (side > 0f) Cover(art, side.dp)
             Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
                 val size = (side * 0.17f).coerceIn(18f, 28f)
-                Text(np.title, fontSize = dpSp(size), lineHeight = dpSp(size * 1.33f), fontWeight = FontWeight.SemiBold, color = Palette.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                SongText(np.title) { Text(it, fontSize = dpSp(size), lineHeight = dpSp(size * 1.33f), fontWeight = FontWeight.SemiBold, color = Palette.Text, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                 val sub = listOfNotNull(np.artist.ifEmpty { null }, if (np.playing) null else stringResource(R.string.now_playing_paused)).joinToString(" · ")
-                if (sub.isNotEmpty()) NoteText(sub, size = (size * 0.78f).coerceIn(NOTE, 20f))
+                if (sub.isNotEmpty()) SongText(sub) { NoteText(it, size = (size * 0.78f).coerceIn(NOTE, 20f)) }
                 val pos = NowPlayingClock.position(np, songAt, rememberUptime(1_000, np.playing, np, songAt))
                 NowPlayingClock.fraction(pos, np.durationMs)?.let { SongLine(it, Modifier.fillMaxWidth().padding(top = 6.dp)) }
             }

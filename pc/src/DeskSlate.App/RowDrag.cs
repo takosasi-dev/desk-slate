@@ -34,8 +34,7 @@ internal static class Slide
         element.RenderTransform = shift;
         if (Motion.Enabled)
         {
-            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-            void Run(DependencyProperty p, double a, double b) => shift.BeginAnimation(p, new DoubleAnimation(a, b, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease });
+            void Run(DependencyProperty p, double a, double b) => shift.BeginAnimation(p, new DoubleAnimation(a, b, TimeSpan.FromMilliseconds(150)) { EasingFunction = Motion.Out });
             Run(TranslateTransform.XProperty, start.X, to.X);
             Run(TranslateTransform.YProperty, start.Y, to.Y);
         }

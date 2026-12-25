@@ -68,10 +68,21 @@ internal sealed class FakeFocus : IWindowFocus
 
     public List<string> Calls { get; } = [];
 
+    /// <summary>閉じる口の答え(null は窓が無い)。</summary>
+    public bool? CloseResult { get; set; } = true;
+
+    public List<string> Closed { get; } = [];
+
     public bool Focus(string exe)
     {
         Calls.Add(exe);
         return Result;
+    }
+
+    public bool? Close(string exe)
+    {
+        Closed.Add(exe);
+        return CloseResult;
     }
 }
 

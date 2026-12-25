@@ -46,11 +46,15 @@ DeskSlate is a pair of apps: one Android app (Kotlin, Jetpack Compose) and one W
 
 **Panel**
 
-- Button actions: open (app, file, folder or URL), key combinations, type registered text, media keys, volume and mic, scripts approved on the PC, lock and sleep, a toggle that runs two actions in turn, a multi-action that runs up to 8 in order, go to another page, and open a tab on the tablet or turn on emergency stop.
+- Button actions: open (app, file, folder or URL), key combinations, type registered text, media keys, volume and mic, scripts approved on the PC, lock and sleep, a toggle that runs two actions in turn, a multi-action that runs up to 8 in order, pick one of several at random, close an app, go to another page, and open a tab on the tablet or turn on emergency stop.
+- Buttons can play sounds (a soundboard). Each sound has its own loudness and output.
+- Timers, stopwatches and counters show their value large on the button.
+- A volume dial changes the volume as you slide up or down on the button, and mutes when tapped.
+- A folder keeps another page inside one button.
 - A button can hold a key down only while pressed (for example, Discord push to talk), and there is a page template for Discord (see "Using it with Discord" in the [setup guide](docs/setup.en.md#using-it-with-discord)).
 - A button can have a second action for a long press. It can also be made to work only on a long press, to prevent accidental taps.
 - Buttons can show the time, CPU, memory, a monitor's state, a mute state or the song now playing. They light up while muted, while a monitor fails, while music plays or while an app is running.
-- Buttons with an app's icon can be made from a running app (bringing its window to the front if it is already running). There are 48 symbols, and you can use your own pictures.
+- Buttons with an app's icon can be made from a running app (bringing its window to the front if it is already running). There are 57 symbols, and you can use your own pictures.
 - The edit page on the PC shows the buttons as they look on the tablet. Drag to rearrange, copy and paste, and undo.
 - Pages switch to match the app in front.
 - The strip below the panel shows the song now playing (cover, title, artist), previous, play/pause, next and the master volume. Tap the song to see it large and jump to any position. Even while an app that never receives input (such as a game) is in front, you can stop the music, without any key being sent.
@@ -112,7 +116,7 @@ Details are in [docs/security.en.md](docs/security.en.md).
 
 ## Status
 
-There are three levels of checking. "Unit tests" are the PC and tablet unit tests. "Tablet + test PC side" means the tablet connected to a test receiver that never acts on the PC (`DeskSlate.Probe serve`; its runners are fakes that only print what they received). "Real PC" means the real PC app actually acting on the PC. "(emulator)" marks what was checked on an Android 7.0, 2560×1600 emulator instead of the real tablet. In the "Real PC" column, "earlier version" means 0.1.0, before the redesign, checked on 2026-11-27. This version (0.2.0) has not been checked on real hardware yet.
+There are three levels of checking. "Unit tests" are the PC and tablet unit tests. "Tablet + test PC side" means the tablet connected to a test receiver that never acts on the PC (`DeskSlate.Probe serve`; its runners are fakes that only print what they received). "Real PC" means the real PC app actually acting on the PC. "(emulator)" marks what was checked on an Android 7.0, 2560×1600 emulator instead of the real tablet. In the "Real PC" column, "earlier version" means 0.1.0, before the redesign, checked on 2026-11-27. This version (0.3.0) has not been checked on real hardware yet.
 
 | Feature | Unit tests | Tablet + test PC side | Real PC |
 |---|---|---|---|
@@ -126,6 +130,7 @@ There are three levels of checking. "Unit tests" are the PC and tablet unit test
 | Dashboard, monitors | Done | Done (values and monitor results from the test fakes) | **Not yet** (real values and monitors) |
 | External tiles | Done (including running the three examples from the guide) | Done (emulator) | **Not yet** |
 | The four headline features (lit buttons, now playing, app icon buttons, typing on the PC from the tablet) | Done (the PC edit and Safety pages only in the windowless checks) | Done (emulator) | **Not yet** (real song reading, icons, bringing windows forward, typing, clipboard; not yet checked with the real PC app running either) |
+| Sounds, timers / stopwatches / counters, dials, folders, random, closing an app | Done (sound up to a fake player and reading the files) | Done (emulator; sound up to the play command arriving) | **Not yet** |
 | Temperatures and fans (SensorHost) | Done (main-app side) | Done (values from a fake SensorHost) | **Not yet** (task registration, values on a PC with PawnIO) |
 | Earthquakes | Done (with made-up reports) | Recent quakes and the Early Warning banner done (made-up reports) | **Not yet** (connecting to the live P2P Quake service) |
 
@@ -144,7 +149,7 @@ Step-by-step instructions are in [docs/setup.en.md](docs/setup.en.md). In short:
 3. Connect the tablet by USB and pair with "Add device" on the PC and "Add PC" on the tablet. If the 6-digit numbers on both match, press "Allow" on the PC.
 4. Build the panel buttons and dashboard tiles on the PC. Nothing is edited on the tablet.
 
-The zip and the APK are attached to v0.2.0 (a pre-release) in [Releases](https://github.com/takosasi-dev/desk-slate/releases). v0.0.1 only has the measurement tools used for the design.
+The zip and the APK are attached to v0.3.0 (a pre-release) in [Releases](https://github.com/takosasi-dev/desk-slate/releases). v0.0.1 only has the measurement tools used for the design.
 
 The app screens and messages are in Japanese and English on the PC. The earthquake texts on the tablet are in Japanese only.
 

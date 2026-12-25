@@ -202,7 +202,7 @@ public sealed class LinkServer : IAsyncDisposable
         }
     }
 
-    /// <summary>§10: 鍵を作り直して台帳を空にし、つないでいる端末を Bye(unpaired) で閉じ、新しい鍵で待ち受け直す。</summary>
+    /// <summary>§10: 鍵を作り直して台帳を空にし、つないでいる端末を Bye(unpaired) で閉じ、新しい鍵で待ち受け直す。待ち直せなければ SocketException(鍵は替わっている)。</summary>
     public async Task ResetIdentityAsync()
     {
         await _gate.WaitAsync().ConfigureAwait(false);
@@ -220,11 +220,17 @@ public sealed class LinkServer : IAsyncDisposable
 
             _saveRegistry();
             await StopListeningAsync().ConfigureAwait(false);
-            var fresh = Identity.Recreate(Identity.FilePath, _clock);
-            _createdIdentities.Add(fresh);
-            Volatile.Write(ref _identity, fresh);
-            _log("鍵を作り直し、台帳を空にした");
-            Listen();
+            try
+            {
+                var fresh = Identity.Recreate(Identity.FilePath, _clock);
+                _createdIdentities.Add(fresh);
+                Volatile.Write(ref _identity, fresh);
+                _log("鍵を作り直し、台帳を空にした");
+            }
+            finally
+            {
+                Listen(); // 鍵のファイルを書けなくても、待ち受けは戻す(止まったままだと、起動し直すまで誰もつながらない)
+            }
         }
         finally
         {
@@ -289,10 +295,11 @@ public sealed class LinkServer : IAsyncDisposable
     /// <summary>
     /// ペアリングの受け付けを開く(既定 120 秒)。要求が来たら decide を呼び、真なら許可。閉じる(Dispose)と受け付けを止め、処理中の要求は拒否になる。
     /// decide に渡す token は、時間切れ・閉じた・端末が切れたときに取り消される。
+    /// rejected は、受け付けている間に要求を断るたびに、その理由で呼ばれる(別のスレッドから)。受け付けは続く。
     /// </summary>
-    public IDisposable OpenPairing(Func<PairingPrompt, CancellationToken, Task<bool>> decide, TimeSpan? length = null)
+    public IDisposable OpenPairing(Func<PairingPrompt, CancellationToken, Task<bool>> decide, TimeSpan? length = null, Action<string>? rejected = null)
     {
-        var window = new PairingWindow(decide, length ?? PairingWindowLength);
+        var window = new PairingWindow(decide, length ?? PairingWindowLength, rejected);
         Interlocked.Exchange(ref _pairing, window)?.Dispose();
         return window;
     }
@@ -623,6 +630,11 @@ public sealed class LinkServer : IAsyncDisposable
         async Task Reject(string reason)
         {
             _log($"ペアリングを断った({reason})");
+            if (Volatile.Read(ref _pairing) is { IsOpen: true } open)
+            {
+                open.Rejected(reason);
+            }
+
             await writer.TrySendAsync(MessageType.PairReject, Messages.ToJson(new ReasonMsg(reason)), ct).ConfigureAwait(false);
         }
 
@@ -799,7 +811,7 @@ public sealed class LinkServer : IAsyncDisposable
         }
     }
 
-    private sealed class PairingWindow(Func<PairingPrompt, CancellationToken, Task<bool>> decide, TimeSpan length) : IDisposable
+    private sealed class PairingWindow(Func<PairingPrompt, CancellationToken, Task<bool>> decide, TimeSpan length, Action<string>? rejected) : IDisposable
     {
         private readonly CancellationTokenSource _open = new(length);
         private int _busy;
@@ -809,6 +821,8 @@ public sealed class LinkServer : IAsyncDisposable
         public CancellationToken Token => _open.Token;
 
         public Task<bool> Decide(PairingPrompt prompt, CancellationToken ct) => decide(prompt, ct);
+
+        public void Rejected(string reason) => rejected?.Invoke(reason);
 
         public bool TryBegin() => Interlocked.CompareExchange(ref _busy, 1, 0) == 0;
 

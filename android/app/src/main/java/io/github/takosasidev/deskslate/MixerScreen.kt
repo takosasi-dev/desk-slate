@@ -116,7 +116,8 @@ fun MixerTab(ui: UiState, connector: Connector, modifier: Modifier = Modifier) {
 @Composable
 private fun Console(m: MixerState, arts: Map<String, ImageBitmap>, lights: MeterLights?, enabled: Boolean, connector: Connector, modifier: Modifier) {
     BoxWithConstraints(modifier) {
-        val width = Strips.width(maxWidth.value, if (m.micMuted == null) 1 else 2, m.rows.size).dp
+        val (strip, mic) = Strips.widths(maxWidth.value, m.micMuted != null, m.rows.size)
+        val width = strip.dp
         Row(Modifier.fillMaxSize(), Arrangement.spacedBy(Strips.GAP.dp, Alignment.CenterHorizontally)) {
             Strip(
                 stringResource(R.string.mixer_master), MixerState.MASTER, m.master.volume, m.master.muted, active = true,
@@ -136,7 +137,7 @@ private fun Console(m: MixerState, arts: Map<String, ImageBitmap>, lights: Meter
                     }
                 }
             }
-            m.micMuted?.let { MicStrip(it, enabled, width) { connector.mixerToggleMute(MixerState.MIC) } }
+            m.micMuted?.let { MicStrip(it, enabled, mic.dp) { connector.mixerToggleMute(MixerState.MIC) } }
         }
     }
 }
@@ -259,11 +260,12 @@ private fun MicStrip(muted: Boolean, enabled: Boolean, width: Dp, onClick: () ->
         Modifier.width(width).fillMaxHeight().background(Palette.Surface, shape).border(1.dp, Palette.Border, shape).padding(horizontal = 8.dp, vertical = 12.dp),
         Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally,
     ) {
-        Text(name, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, color = Palette.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(name, fontSize = dpSp(Fit.size(Fit.units(name), width.value - 18, 16f)), lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, color = Palette.Text, maxLines = 1, softWrap = false)
         ContentKey(Modifier.weight(1f).fillMaxWidth().semantics { contentDescription = desc }, if (muted) Palette.Warning else null, enabled, onClick) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(Glyphs.icon(if (muted) "micOff" else "mic")!!, contentDescription = null, tint = ink, modifier = Modifier.size(48.dp))
-                BarText(stringResource(if (muted) R.string.mixer_muted else R.string.mixer_mic_on), color = ink)
+                val state = stringResource(if (muted) R.string.mixer_muted else R.string.mixer_mic_on)
+                Text(state, fontSize = dpSp(Fit.size(Fit.units(state), width.value - 42, 16f)), style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1, softWrap = false) // 42 = 列と鍵の余白と枠
             }
         }
     }

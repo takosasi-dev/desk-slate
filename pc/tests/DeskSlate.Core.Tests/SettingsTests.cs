@@ -7,7 +7,7 @@ namespace DeskSlate.Core.Tests;
 public sealed class SettingsTests : IDisposable
 {
     // 仕様書 §9.2 の JSON をそのまま写した物。既定値と項目の名前の正。allowPowerActions は 2026-11-26 に足した(§12 の記録。§9.2 の JSON にはまだ無い)
-    // allowRemoteEnter・allowClipboardRead・nowPlayingEnabled は 2026-11-29 の目玉の 4 機能で足した(既定 偽・偽・真)。mixerPresets・mixerCurrentPreset は 2026-12-05(既定 空・"")、mixerAutoPreset は 2026-12-07(既定 偽)
+    // allowRemoteEnter・allowClipboardRead・nowPlayingEnabled は 2026-11-29 の目玉の 4 機能で足した(既定 偽・偽・真)。mixerPresets・mixerCurrentPreset は 2026-12-05(既定 空・"")、mixerAutoPreset は 2026-12-07(既定 偽)、counters は 2026-12-24(既定 空)
     private const string SpecDefaults = """
         {
           "schemaVersion": 1, "port": 47816, "usbEnabled": true, "lanEnabled": false, "autoLaunchAndroidApp": true, "adbPath": "",
@@ -15,7 +15,7 @@ public sealed class SettingsTests : IDisposable
           "allowKeyActions": false, "allowScriptActions": false, "allowPowerActions": false,
           "allowRemoteEnter": false, "allowClipboardRead": false, "nowPlayingEnabled": true,
           "panic": false, "panicHotkey": "Ctrl+Alt+P", "blockedApps": [],
-          "panel": { "pages": [], "pageRules": [] },
+          "panel": { "pages": [], "pageRules": [] }, "counters": {},
           "scriptTimeoutSec": 60, "mixerPollMs": 500, "mixerPinned": [], "mixerHidden": [], "mixerPresets": [], "mixerCurrentPreset": "", "mixerAutoPreset": false,
           "dashboard": { "pages": [] }, "monitors": [],
           "sensorHostEnabled": false, "quakeEnabled": false, "quakeBannerSec": 180,
@@ -61,6 +61,34 @@ public sealed class SettingsTests : IDisposable
         Assert.True(JsonNode.DeepEquals(json, JsonNode.Parse(File.ReadAllText(SettingsPath))));
         Assert.Contains("作業", File.ReadAllText(SettingsPath)); // 日本語を \u にしない
         Assert.False(File.Exists(SettingsPath + ".tmp"));
+    }
+
+    /// <summary>1 つでも読み落とすと、保存した時に既定へ戻る。項目を足した時は、ここにも既定と違う値を書くまで落ちる。</summary>
+    [Fact]
+    public void どの項目も_既定と違う値のまま読み直せる()
+    {
+        var all = new Settings
+        {
+            Port = 50000, UsbEnabled = false, LanEnabled = true, AutoLaunchAndroidApp = false, AdbPath = @"C:\t\adb.exe",
+            Features = new Features { Panel = false, Mixer = false, Dashboard = false, Scan = false, Pad = false, Ext = false },
+            AllowKeyActions = true, AllowScriptActions = true, AllowPowerActions = true, AllowRemoteEnter = true, AllowClipboardRead = true, NowPlayingEnabled = false,
+            Panic = true, PanicHotkey = "Ctrl+Alt+Q", BlockedApps = ["game.exe"],
+            Panel = Of(Button("k", Keys("Ctrl+F5")), Button("c", new TimerAction { Kind = "counter" })) with { PageRules = [new PageRule { Exe = "a.exe", PageId = "p1" }] },
+            Counters = new Dictionary<string, int> { ["c"] = 12 },
+            ScriptTimeoutSec = 61, MixerPollMs = 501, MixerPinned = ["a.exe"], MixerHidden = ["b.exe"],
+            MixerPresets = [new MixerPreset { Id = "p", Name = "p", DeviceId = "d", DeviceName = "e", MasterVolume = 40, MasterMuted = true, Apps = [new MixerPresetApp { Key = "a.exe", Volume = 30, Muted = true }] }], MixerCurrentPreset = "p", MixerAutoPreset = true,
+            Dashboard = new Dashboard { Pages = [new DashPageDef { Id = "d", Name = "d", Tiles = [new DashTileDef { Id = "c", Kind = "clock" }] }] },
+            Monitors = [new MonitorDef { Id = "m", Name = "m", Type = "ping", Host = "a" }],
+            SensorHostEnabled = true, QuakeEnabled = true, QuakeBannerSec = 181,
+            ScanMode = "clipboard", ScanSuffix = "tab", ScanKeyIntervalMs = 3, PhotoDir = @"C:\t", PhotoToClipboard = true,
+            PadSpeed = 2.5, PadScrollInvert = true, StartWithWindows = true, Language = "en",
+        };
+        var store = new SettingsStore(SettingsPath, _clock);
+        store.Save(all);
+        var (saved, defaults) = (JsonNode.Parse(File.ReadAllText(SettingsPath))!.AsObject(), JsonNode.Parse(SpecDefaults)!.AsObject());
+
+        Assert.Equal(["schemaVersion"], saved.Where(p => JsonNode.DeepEquals(p.Value, defaults[p.Key])).Select(p => p.Key));
+        Assert.Equal(SettingsStore.Serialize(all), SettingsStore.Serialize(store.Load().Settings));
     }
 
     [Theory]
@@ -132,19 +160,18 @@ public sealed class SettingsTests : IDisposable
 
         var (settings, broken) = new SettingsStore(SettingsPath, _clock).Load();
 
-        Assert.Equal(47816, settings.Port);
+        Assert.Equal(SettingsStore.Serialize(new Settings()), SettingsStore.Serialize(settings));
         Assert.Equal(Path.Combine(_dir, $"settings.broken-{_clock.UtcNow.ToLocalTime():yyyyMMdd-HHmmss}.json"), broken);
         Assert.Equal("{ \"port\": 50000, ", File.ReadAllText(broken!));
         Assert.False(File.Exists(SettingsPath));
     }
 
-    [Fact]
-    public void 範囲の外の値は表の値に直る()
+    [Theory]
+    [InlineData("""{ "port": 1023, "scriptTimeoutSec": 4, "mixerPollMs": 199, "quakeBannerSec": 29, "scanMode": "paste", "scanSuffix": "space", "scanKeyIntervalMs": -1, "padSpeed": 0.4, "blockedApps": null }""")]
+    [InlineData("""{ "port": 65536, "scriptTimeoutSec": 601, "mixerPollMs": 2001, "quakeBannerSec": 601, "scanMode": "", "scanSuffix": null, "scanKeyIntervalMs": 51, "padSpeed": 3.1 }""")]
+    public void 範囲の外の値は_下も上も表の値に直る(string json)
     {
-        File.WriteAllText(SettingsPath, """
-            { "port": 80, "scriptTimeoutSec": 4, "mixerPollMs": 2001, "quakeBannerSec": 29, "scanMode": "paste",
-              "scanSuffix": "space", "scanKeyIntervalMs": 51, "padSpeed": 3.1, "blockedApps": null }
-            """);
+        File.WriteAllText(SettingsPath, json);
 
         var (s, broken) = new SettingsStore(SettingsPath, _clock).Load();
 
@@ -154,14 +181,16 @@ public sealed class SettingsTests : IDisposable
         Assert.Empty(s.BlockedApps);
     }
 
-    [Fact]
-    public void 範囲の端の値はそのまま使う()
+    [Theory]
+    [InlineData(1024, 5, 200, 30, 0, 0.5)]
+    [InlineData(65535, 600, 2000, 600, 50, 3.0)]
+    public void 範囲の端の値はそのまま使う(int port, int script, int poll, int banner, int interval, double speed)
     {
-        File.WriteAllText(SettingsPath, """{ "port": 1024, "scriptTimeoutSec": 600, "mixerPollMs": 200, "padSpeed": 0.5, "scanKeyIntervalMs": 0 }""");
+        File.WriteAllText(SettingsPath, SettingsStore.Serialize(new Settings { Port = port, ScriptTimeoutSec = script, MixerPollMs = poll, QuakeBannerSec = banner, ScanKeyIntervalMs = interval, PadSpeed = speed }));
 
         var (s, _) = new SettingsStore(SettingsPath, _clock).Load();
 
-        Assert.Equal((1024, 600, 200, 0.5, 0), (s.Port, s.ScriptTimeoutSec, s.MixerPollMs, s.PadSpeed, s.ScanKeyIntervalMs));
+        Assert.Equal((port, script, poll, banner, interval, speed), (s.Port, s.ScriptTimeoutSec, s.MixerPollMs, s.QuakeBannerSec, s.ScanKeyIntervalMs, s.PadSpeed));
     }
 
     /// <summary>手で直した設定の、どの並びに null が混ざっても、落ちずに読める(ほかの項目も捨てない)。</summary>

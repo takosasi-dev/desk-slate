@@ -91,7 +91,7 @@ private fun Song(np: NowPlaying?, at: Long, art: ImageBitmap?, refused: String?,
                 if (np == null) {
                     Text(stringResource(R.string.dock_no_song), style = MaterialTheme.typography.bodyMedium, color = Palette.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 } else {
-                    Text(np.title, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, color = Palette.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    SongText(np.title) { Text(it, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, color = Palette.Text, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     SongFoot(np, at, refused, time)
                 }
             }
@@ -109,7 +109,9 @@ private fun SongFoot(np: NowPlaying, at: Long, refused: String?, time: Boolean) 
     Row(verticalAlignment = Alignment.CenterVertically) {
         val note = mediaNote(refused)
         val sub = note ?: listOfNotNull(np.artist.ifEmpty { null }, if (np.playing) null else stringResource(R.string.now_playing_paused)).joinToString(" · ")
-        Text(sub, fontSize = 14.sp, lineHeight = 18.sp, color = if (note != null) Palette.Warning else Palette.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        SongText(sub, Modifier.weight(1f)) {
+            Text(it, fontSize = 14.sp, lineHeight = 18.sp, color = if (note != null) Palette.Warning else Palette.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
         if (time && fraction != null && pos != null) {
             Spacer(Modifier.width(12.dp))
             Text(

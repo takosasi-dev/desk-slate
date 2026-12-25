@@ -41,10 +41,10 @@ The PC sends only the following to the tablet.
 
 | What | When | How to stop it |
 |---|---|---|
-| Button labels, colors and symbols, the mark on hold-to-press buttons, and the mark on buttons that have a long-press action (not what that action is) | On connecting and when the panel changes | Turn the Panel feature off |
+| Button labels, colors and symbols, and marks for buttons that work while held, volume dials, buttons with a long-press action and folder pages (not what the actions do) | On connecting and when the panel changes | Turn the Panel feature off |
 | App icon pictures (96×96 PNG, up to 64 KiB each) | When an "Open" button uses "App icon" as its symbol, and for the mixer strips. Only the picture; the exe location is not sent | Change that button's symbol; turn the Mixer feature off |
 | Pictures you chose as button symbols (PNG shrunk to at most 192×192, up to 64 KiB each; not the name or location of the original file) | When a button uses that picture | Change that button's symbol |
-| Button values and lit/unlit state (time, CPU, memory, monitors, mute state, now-playing title, whether an app is running) | Every second, only what changed | Set the button's "Show a value on the button" to None |
+| Button values and lit/unlit state (time, CPU, memory, monitors, mute state, now-playing title, whether an app is running, timer and counter values, the time left of a sound, the volume of a dial) | Every second, only what changed | Set the button's "Show a value on the button" to None. For timers, counters, sounds and dials, delete the button |
 | Now playing (title, artist, cover art as a JPEG of at most 256 px on the long side and 64 KiB) and the playback position | When the Panel feature is on and the song changes | Turn off "Show now playing on the device" on the Status page (on by default) |
 | Text on the PC clipboard (up to 4,096 characters) | Only when "Show the PC clipboard" is pressed on the tablet | "Let the device view the PC clipboard" on the Safety page (off by default) |
 | Dashboard values, mixer app names and volumes, earthquake data, notice texts | While connected, on change or every second | Turn the feature off |
@@ -64,7 +64,9 @@ Whoever holds a paired tablet (or software misbehaving on it) can do the followi
 | Panel "Keys" (if turned on) | Send the registered key combinations to the app in front. Depending on that app, this can delete, close or send things |
 | Panel "Type text" (if "Use key actions" is on) | **Type** the registered text (up to 1,000 characters; line breaks are sent as Enter) **into the app in front**. If a terminal is in front, text containing a line break is the same as typing and running a command |
 | Panel "Multi-action" | Run up to 8 registered actions (open, keys, text, script, power and so on) one after another. Each action inside is re-checked by the rules for its kind (on/off, apps that never receive input, emergency stop) |
-| Panel "Media", "Volume and mic" | Play, pause, change volume, mute. Toggle the microphone mute (which can also turn your microphone on during a meeting) |
+| Panel "Close an app" | Ask the windows of the registered exe to close. What happens to unsaved work is up to that app (some close without asking) |
+| Panel "Play a sound" | Play the registered sound file at the registered loudness and output. If that output is a virtual audio cable, the people on a call hear it too |
+| Panel "Media", "Volume and mic" | Play, pause, change volume, mute. Switch the sound output to a registered device. Toggle the microphone mute (which can also turn your microphone on during a meeting) |
 | Panel "Power" (if "Use power actions" is on) | Lock the PC or put it to sleep. Sleep interrupts unsaved work, downloads and calls |
 | Panel "DeskSlate" | Open a tab on the tablet, or turn on emergency stop (it cannot turn it off) |
 | Panel "Script" (if turned on) | Run approved scripts with the rights of the user running DeskSlate. Whatever that user can do, a script can do (delete files, send data out, and so on) |

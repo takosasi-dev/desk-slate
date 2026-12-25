@@ -21,7 +21,8 @@ public static partial class PanelLimits
     public static readonly IReadOnlyList<string> Icons =
         ["play", "pause", "next", "prev", "volumeUp", "volumeDown", "mute", "mic", "folder", "file", "web", "terminal", "code", "keyboard", "camera", "star", "home", "power", "micOff", "lock", "sleep", "pages", "text", "toggle", "layers",
          "monitor", "headphones", "chat", "mail", "calendar", "clock", "search", "copy", "paste", "save", "undo", "refresh",
-         "trash", "settings", "game", "record", "image", "music", "bell", "bulb", "sun", "heart", "bolt"];
+         "trash", "settings", "game", "record", "image", "music", "bell", "bulb", "sun", "heart", "bolt",
+         "sound", "stop", "timer", "stopwatch", "plus", "minus", "shuffle", "back", "close"];
 
     public static bool IsSha256(string? s) => s is not null && Sha256Hex().IsMatch(s);
 
@@ -55,6 +56,11 @@ public sealed record Panel
     {
         var pages = (Pages ?? []).Where(p => p is not null).SelectMany(p => p.Normalize()).ToList();
         var ids = new OwnIds(pages.SelectMany(p => p.Buttons.Select(b => b.Id).Prepend(p.Id))); // ページとボタンで 1 つ(PanelRules.CheckPanel と同じ)
+        if (pages.Count > 0 && pages.All(p => p.Folder))
+        {
+            pages[0] = pages[0] with { Folder = false }; // 全部がフォルダだと、端末に何も出ない
+        }
+
         pages = pages.Select(p => p with { Id = ids.Of(p.Id) }).ToList(); // ページが先: ページへ移る動作と PageRules の行き先なので、同じ ID のボタンに譲らない
         return this with
         {
@@ -67,9 +73,9 @@ public sealed record Panel
     /// <summary>
     /// 端末へ送る見た目だけの形(D-12・AC-7)。On のトグルは B の見た目(null の項目は A の物)で出す。
     /// 状態を持つ Live の付いたトグルは On を見ず、A の見た目を Label・Color・Icon に、B の見た目を On* に入れる(端末が状態で差し替える。2026-11-29)。
-    /// 押している間だけ押すキーのボタンには hold = 真を、長く押した時の動作のあるボタンには long = 真を付ける(中身は載せない)。記号の exe と自分の画像は送らない(絵の印 Art・OnArt は DeskHub が入れる)。
+    /// 押している間だけのボタン(キー・マイクを切る)には hold = 真を、音量のつまみには dial = 真を、長く押した時に動く物のあるボタン(タイマーの「戻す」も)には long = 真を、フォルダのページには folder = 真を付ける(中身は載せない)。記号の exe と自分の画像は送らない(絵の印 Art・OnArt は DeskHub が入れる)。
     /// </summary>
-    public PanelLayoutMsg ToLayout() => new(Pages.Select(p => new PanelPage(p.Id, p.Name, p.Rows, p.Cols, p.Buttons.Select(LayoutOf).ToList())).ToList());
+    public PanelLayoutMsg ToLayout() => new(Pages.Select(p => new PanelPage(p.Id, p.Name, p.Rows, p.Cols, p.Buttons.Select(LayoutOf).ToList(), p.Folder ? true : null)).ToList());
 
     private static PanelButton LayoutOf(PanelButtonDef b)
     {
@@ -79,7 +85,8 @@ public sealed record Panel
         {
             ToggleAction t when LiveSources.HasState(b.Live) => new PanelButton(b.Id, b.Row, b.Col, b.Label, b.Color, icon, OnLabel: t.LabelB, OnColor: t.ColorB, OnIcon: Named(on)),
             ToggleAction { On: true } t => new PanelButton(b.Id, b.Row, b.Col, t.LabelB ?? b.Label, t.ColorB ?? b.Color, icon),
-            KeysAction { Hold: true } => new PanelButton(b.Id, b.Row, b.Col, b.Label, b.Color, icon, true),
+            { WhileHeld: true } => new PanelButton(b.Id, b.Row, b.Col, b.Label, b.Color, icon, true),
+            AudioAction { Dial: true } => new PanelButton(b.Id, b.Row, b.Col, b.Label, b.Color, icon, Dial: true),
             _ => new PanelButton(b.Id, b.Row, b.Col, b.Label, b.Color, icon),
         };
         return b.ActionFor(longPress: true) is null ? look : look with { Long = true };
@@ -151,11 +158,16 @@ public sealed record PanelPageDef
     public string Name { get; init; } = "";
     public int Rows { get; init; } = PanelLimits.DefaultRows;
     public int Cols { get; init; } = PanelLimits.DefaultCols;
+
+    /// <summary>フォルダ(2026-12-24): 端末は、スワイプとページの札に出さず、「ページへ移る」ボタンで開いた時だけ出す。偽なら書かない。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Folder { get; init; }
+
     public IReadOnlyList<PanelButtonDef> Buttons { get; init; } = [];
 
     /// <summary>
     /// 読み込んだ値を直す。範囲の外のボタンと、前のボタンと同じマスのボタンは、左上から順に空いたマスへ置く(どちらも画面に出ないので、直すことも消すこともできない)。
-    /// 1 枚に入らない分は、すぐ後ろに同じ名前と大きさのページを足して置く(ID は空。Panel.Normalize が付ける)。捨てると、次の保存で元のファイルからも消える。
+    /// 1 枚に入らない分は、すぐ後ろに同じ名前と大きさのページを足して置く(ID は空。Panel.Normalize が付ける。フォルダにはしない: 開くボタンが無い)。捨てると、次の保存で元のファイルからも消える。
     /// </summary>
     public IReadOnlyList<PanelPageDef> Normalize()
     {
@@ -183,7 +195,7 @@ public sealed record PanelPageDef
         }
 
         var page = this with { Id = Id ?? "", Name = Name ?? "", Rows = rows, Cols = cols, Buttons = placed };
-        return [page, .. rest.Chunk(rows * cols).Select(more => page with { Id = "", Buttons = more.Select((b, i) => b with { Row = i / cols, Col = i % cols }).ToList() })];
+        return [page, .. rest.Chunk(rows * cols).Select(more => page with { Id = "", Folder = false, Buttons = more.Select((b, i) => b with { Row = i / cols, Col = i % cols }).ToList() })];
     }
 }
 
@@ -213,12 +225,12 @@ public sealed record PanelButtonDef
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool LongOnly { get; init; }
 
-    /// <summary>短い押下を断るボタンか(押している間だけ押すキーは、長く押すのが普段の使い方なので当てはまらない)。</summary>
+    /// <summary>短い押下を断るボタンか(長く押すことに自分の意味がある動作には当てはまらない)。</summary>
     [JsonIgnore]
-    public bool NeedsLongPress => LongOnly && Action is not KeysAction { Hold: true };
+    public bool NeedsLongPress => LongOnly && !Action.OwnTouch;
 
-    /// <summary>押し方に合う動作。長く押した時に動く物が無いボタンの longPress は null。短い押下を断るかは NeedsLongPress。</summary>
-    public ButtonAction? ActionFor(bool longPress) => !longPress || NeedsLongPress ? Action : Action is KeysAction { Hold: true } ? null : LongAction;
+    /// <summary>押し方に合う動作。長く押した時に動く物が無いボタンの longPress は null(タイマーは同じ動作 = 0 に戻す)。短い押下を断るかは NeedsLongPress。</summary>
+    public ButtonAction? ActionFor(bool longPress) => !longPress || NeedsLongPress || Action is TimerAction ? Action : Action.OwnTouch ? null : LongAction;
 
     public PanelButtonDef Normalize() => this with
     {
@@ -293,10 +305,29 @@ internal sealed class ActionConverter : JsonConverter<ButtonAction>
 [JsonDerivedType(typeof(AudioAction), "audio")]
 [JsonDerivedType(typeof(AppAction), "app")]
 [JsonDerivedType(typeof(PowerAction), "power")]
+[JsonDerivedType(typeof(SoundAction), "sound")]
+[JsonDerivedType(typeof(TimerAction), "timer")]
+[JsonDerivedType(typeof(CloseAction), "close")]
 public abstract record ButtonAction
 {
     [JsonIgnore]
     public abstract Operation Op { get; }
+
+    /// <summary>端末のボタンを押している間だけ効く動作か(押して話すキー・押している間だけマイクを切る)。HoldKeys が扱う。長く押した時の動作とは一緒に使えない。</summary>
+    [JsonIgnore]
+    public virtual bool WhileHeld => false;
+
+    /// <summary>長く押すことに自分の意味がある動作か(押している間だけの動作・長く押すと戻すタイマー・なぞるつまみ)。長く押した時の動作と、押し間違いを防ぐ(LongOnly)は一緒に使えない。</summary>
+    [JsonIgnore]
+    public virtual bool OwnTouch => WhileHeld;
+
+    /// <summary>押した時に実行されうる物(トグルは A・B、マルチはステップ、ほかは自分だけ)。</summary>
+    public IReadOnlyList<ButtonAction> Parts() => this switch
+    {
+        ToggleAction t => [t.A, t.B],
+        MultiAction m => [.. m.Steps.Select(s => s.Action)],
+        _ => [this],
+    };
 
     public abstract ButtonAction Normalize();
 }
@@ -328,6 +359,9 @@ public sealed record KeysAction : ButtonAction
 
     [JsonIgnore]
     public override Operation Op => Operation.ButtonKeys;
+
+    [JsonIgnore]
+    public override bool WhileHeld => Hold;
 
     public override ButtonAction Normalize() => this with
     {

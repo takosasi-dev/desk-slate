@@ -75,6 +75,32 @@ class FaderThrottle(private val intervalMs: Long = INTERVAL_MS, private val grac
     }
 }
 
+/** 何本かのつまみの間引き(ミキサーのフェーダーと、パネルの音量のつまみ)。覚えるのは、動かしている物と、離してから [graceMs] の間の物だけ。 */
+class FaderBoard(private val graceMs: Long = FaderThrottle.GRACE_MS) {
+    private val all = HashMap<String, FaderThrottle>()
+
+    /** 指が触れて動かしている物がある。 */
+    val touched: Boolean get() = all.values.any { it.dragging }
+
+    fun move(key: String, v: Int, now: Long): Int? = all.getOrPut(key) { FaderThrottle(graceMs = graceMs) }.move(v, now)
+
+    fun release(key: String, now: Long): Int? = all[key]?.release(now)
+
+    /** 時が進んだ: 今送る物(key → 値)。 */
+    fun flush(now: Long): Map<String, Int> = all.mapNotNull { (k, f) -> f.flush(now)?.let { k to it } }.toMap()
+
+    /** PC の値の代わりに見せる物(key → 値)。役目を終えた物はここで忘れる。 */
+    fun held(now: Long): Map<String, Int> {
+        all.values.removeAll { !it.holding(now) && it.flushAt() == null }
+        return all.filterValues { it.holding(now) }.mapNotNull { (k, f) -> f.value?.let { k to it } }.toMap()
+    }
+
+    /** 次に [flush] と [held] を呼ぶ時刻(無ければ null)。 */
+    fun nextDue(): Long? = all.values.mapNotNull { f -> listOfNotNull(f.flushAt(), f.holdEndsAt()).minOrNull() }.minOrNull()
+
+    fun clear() = all.clear()
+}
+
 object MixerView {
     /** PC の値に、手元で動かしている行の音量を重ねる(ミュート・名前・active は PC の値のまま)。 */
     fun merge(pc: MixerState, held: Map<String, Int>): MixerState = pc.copy(

@@ -15,6 +15,9 @@ internal static partial class Program
     [
         "text_too_long", "text_empty", "toggle_nested", "multi_too_many", "multi_empty", "multi_nested", "multi_delay", "page_missing",
         "audio_target", "audio_command", "audio_step", "app_command", "app_tab", "power_command", "live_source",
+        // 2026-12-24
+        "sound_command", "sound_path", "sound_type", "sound_mode", "sound_volume", "timer_kind", "timer_length", "timer_step", "timer_nested", "hold_nested",
+        "long_timer", "long_dial", "audio_device", "audio_level", "close_exe", "close_store",
     ];
 
     /// <summary>電源の偽: 呼ばれた数を数えるだけ(本当にロック・スリープしない)。</summary>
@@ -82,23 +85,25 @@ internal static partial class Program
         foreach (var lang in new[] { "ja", "en" })
         {
             Strings.UseLanguage(lang);
-            Check(NewErrorCodes.All(c => PanelEditor.ErrorText(c) != Strings.Get("Err_Generic")), $"[{lang}] 新しい誤りの符号 15 個に文がある");
-            Check(new[] { "text", "toggle", "multi", "page", "audio", "app", "power" }.All(k => Strings.TryGet("Kind_" + k) is not null), $"[{lang}] 新しい種類 7 つの名前");
-            Check(PanelLimits.Icons.SequenceEqual(Glyphs.Symbols.Value.Keys) && PanelLimits.Icons.All(i => Strings.TryGet("Icon_" + i) is not null && Glyphs.SymbolOf(i) is { IsFrozen: true, Bounds.IsEmpty: false }), $"[{lang}] 記号 48 個の名前と、端末から書き出した絵");
+            Check(NewErrorCodes.All(c => PanelEditor.ErrorText(c) != Strings.Get("Err_Generic")), $"[{lang}] 誤りの符号のどれにも文がある: {string.Join(' ', NewErrorCodes.Where(c => PanelEditor.ErrorText(c) == Strings.Get("Err_Generic")))}");
+            Check(new[] { "text", "toggle", "multi", "page", "audio", "app", "power", "sound", "timer", "close" }.All(k => Strings.TryGet("Kind_" + k) is not null), $"[{lang}] 後から足した種類 10 個の名前");
+            Check(PanelLimits.Icons.SequenceEqual(Glyphs.Symbols.Value.Keys) && PanelLimits.Icons.All(i => Strings.TryGet("Icon_" + i) is not null && Glyphs.SymbolOf(i) is { IsFrozen: true, Bounds.IsEmpty: false }), $"[{lang}] 記号 57 個の名前と、端末から書き出した絵");
         }
 
         Strings.UseLanguage("ja");
-        string[] kinds = ["open", "keys", "media", "script", "text", "toggle", "multi", "page", "audio", "app", "power"];
+        string[] kinds = ["open", "keys", "media", "script", "text", "toggle", "multi", "page", "audio", "app", "power", "sound", "timer", "close"];
         var rows = ed.Gallery.Rows.ToList();
-        Check(rows.Count == 23 && rows.Select(r => r.Item.Kind).ToHashSet().SetEquals(kinds) && rows.All(r => PanelEditor.KindName(r.Item.Make("act-a")) == r.Item.Kind && ActionCatalog.Of(r.Item.Make("act-a")) == r.Item),
-            $"動作の一覧に 11 種類の全部がある({rows.Count} 行)");
+        var folder = new Panel { Pages = [new PanelPageDef { Id = "act-a", Folder = true }] }; // 「フォルダ」だけは、行き先のページで「ページへ移る」と見分ける
+        Check(rows.Count == 35 && rows.Select(r => r.Item.Kind).ToHashSet().SetEquals(kinds) && rows.All(r => PanelEditor.KindName(r.Item.Make("act-a")) == r.Item.Kind
+            && ActionCatalog.Of(r.Item.Make("act-a"), r.Item.Key == "folder" ? folder : null) == r.Item), $"動作の一覧に 14 種類の全部がある({rows.Count} 行)");
 
         // 文字を打つ: 複数行・\r を捨てる・1000 文字まで・キーの動作に従う
         ed.CreateAt(0, 0);
         ed.Inspector.SideFields.OpenGallery();
         var inner = ed.Inspector.SideFields.Gallery.Rows.Select(r => r.Item).ToList();
         ed.Inspector.SideFields.CloseGallery();
-        Check(inner.Select(i => i.Kind).ToHashSet().SetEquals(kinds.Except(["toggle", "multi"])) && inner.All(i => i.Make("act-a") is not KeysAction { Hold: true }), "中に入れる種類にトグルとマルチと「押している間だけ」が無い");
+        Check(inner.Select(i => i.Kind).ToHashSet().SetEquals(kinds.Except(["toggle", "multi", "timer"])) && inner.All(i => PanelRules.CheckAction(new ToggleAction { A = i.Make("act-a") }) is not { } code || !code.EndsWith("_nested", StringComparison.Ordinal)),
+            "中に入れる種類にトグル・マルチ・タイマーと「押している間だけ」が無い(Core が中に入れない物は 1 つも出さない)");
         var textId = ed.SelectedId;
         ed.SetKind("text");
         Check(ed.TextFields.Visibility == Visibility.Visible && ed.KindOffNote.Visibility == Visibility.Visible && ed.OpenFields.Visibility != Visibility.Visible,

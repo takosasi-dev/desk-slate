@@ -13,7 +13,7 @@ using Panel = DeskSlate.Core.Panel;
 namespace DeskSlate.App;
 
 /// <summary>ファイルを選ぶ場面(確かめは偽の選び口を渡す)。</summary>
-internal enum PickKind { App, File, Folder, Script, Picture, Export, Import }
+internal enum PickKind { App, File, Folder, Script, Picture, Sound, Export, Import }
 
 public partial class PanelEditor
 {
@@ -65,12 +65,7 @@ public partial class PanelEditor
     });
 
     /// <summary>動作の中の、直す所の並び(トグルは A・B、マルチはステップ、ほかは自分だけ)。番号が、欄で直している所。</summary>
-    internal static IReadOnlyList<ButtonAction> Parts(ButtonAction action) => action switch
-    {
-        ToggleAction t => [t.A, t.B],
-        MultiAction m => [.. m.Steps.Select(s => s.Action)],
-        _ => [action],
-    };
+    internal static IReadOnlyList<ButtonAction> Parts(ButtonAction action) => action.Parts();
 
     /// <summary>part 番目を next に差し替えた動作(トグル・マルチでなければ next そのもの)。</summary>
     internal static ButtonAction Replace(ButtonAction root, int part, ButtonAction next) => root switch
@@ -94,6 +89,9 @@ public partial class PanelEditor
         AppAction => "app",
         PowerAction => "power",
         MediaAction => "media",
+        SoundAction => "sound",
+        TimerAction => "timer",
+        CloseAction => "close",
         _ => "unknown", // この版では読めない動作(UnknownAction)
     };
 
@@ -109,10 +107,15 @@ public partial class PanelEditor
         TextAction t => t.Text.Length > 0 ? t.Text.ReplaceLineEndings(" ") : "-",
         PageAction p => panel.Pages.FirstOrDefault(x => x.Id == p.PageId)?.Name ?? "-",
         AudioAction { Command: "preset" } a => Strings.Format("Audio_PresetSummary", presets.FirstOrDefault(p => p.Id == a.Preset)?.Name ?? "-"),
+        AudioAction { OwnTouch: true } a => a.WhileHeld ? "" : TargetName(a.Target),
+        AudioAction { Command: "set" } a => $"{TargetName(a.Target)} {a.Level?.ToString(CultureInfo.InvariantCulture) ?? "-"}%",
+        AudioAction { Command: "output" } a => a.Device is null ? "-" : string.Join(" / ", new[] { a.Device, a.Device2 }.OfType<DeviceRef>().Select(d => d.Name)),
         AudioAction a => $"{TargetName(a.Target)} {Strings.TryGet("Audio_" + a.Command) ?? a.Command}{(a.Command is "up" or "down" ? " " + a.Step.ToString(CultureInfo.InvariantCulture) : "")}",
         AppAction a => a.Command == "panic" ? Strings.Get("App_panic") : Strings.TryGet("Feature_" + a.Tab) ?? "-",
         PowerAction p => Strings.TryGet("Power_" + p.Command) ?? p.Command,
         MediaAction m => Strings.TryGet("Media_" + m.Command) ?? m.Command,
+        SoundAction { Command: "play" } s => s.Path.Length > 0 ? Path.GetFileName(s.Path) : "-",
+        CloseAction c => c.Exe.Length > 0 ? c.Exe : "-",
         _ => "",
     };
 
@@ -251,11 +254,11 @@ public partial class PanelEditor
     /// <summary>exe 名から拡張子を取った名前(ラベルの 20 文字まで)。</summary>
     internal static string LabelOfExe(string exe) => TrimLabel(Path.GetFileNameWithoutExtension(exe));
 
-    /// <summary>ラベルの 20 文字(表示の 1 文字単位)までに切る。</summary>
-    internal static string TrimLabel(string text)
+    /// <summary>ラベルの 20 文字(表示の 1 文字単位)までに切る。max は、前か後ろに言葉を足す時の残り。</summary>
+    internal static string TrimLabel(string text, int max = PanelLimits.MaxLabel)
     {
         var name = new StringInfo(text);
-        return name.LengthInTextElements > PanelLimits.MaxLabel ? name.SubstringByTextElements(0, PanelLimits.MaxLabel) : name.String;
+        return name.LengthInTextElements > max ? name.SubstringByTextElements(0, max) : name.String;
     }
 
     /// <summary>exe 名を小文字にし、拡張子が無ければ .exe を足す(仮決め)。同じ exe の決まりは置き換える。</summary>
@@ -317,14 +320,20 @@ public partial class PanelEditor
             return save.ShowDialog() == true ? save.FileName : null;
         }
 
-        var pictures = string.Join(';', PictureFile.Extensions.Select(x => "*" + x));
+        static string Only(IEnumerable<string> extensions)
+        {
+            var list = string.Join(';', extensions.Select(x => "*" + x));
+            return list + "|" + list;
+        }
+
         var open = new OpenFileDialog
         {
             Filter = kind switch
             {
                 PickKind.App => "*.exe|*.exe",
                 PickKind.Script => "*.ps1;*.bat;*.cmd;*.exe|*.ps1;*.bat;*.cmd;*.exe",
-                PickKind.Picture => pictures + "|" + pictures,
+                PickKind.Picture => Only(PictureFile.Extensions),
+                PickKind.Sound => Only(SoundAction.Extensions),
                 PickKind.Import => "JSON (*.json)|*.json",
                 _ => "*.*|*.*",
             },

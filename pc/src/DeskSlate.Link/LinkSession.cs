@@ -65,6 +65,9 @@ internal sealed class FrameWriter(Stream stream)
 
 public sealed class LinkSession
 {
+    /// <summary>Bye を送った後、端末が閉じるのを待つ長さ。</summary>
+    private static readonly TimeSpan GoodbyeTimeout = TimeSpan.FromSeconds(1);
+
     private readonly Stream _stream;
     private readonly FrameWriter _writer;
     private readonly SessionMachine _machine;
@@ -75,6 +78,7 @@ public sealed class LinkSession
     private readonly Channel<Frame> _incoming = Channel.CreateBounded<Frame>(new BoundedChannelOptions(256) { FullMode = BoundedChannelFullMode.DropOldest });
     private readonly TaskCompletionSource _ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource _closeDone = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _readEnded = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private long _lastHeardUs;
     private int _closed;
 
@@ -115,7 +119,7 @@ public sealed class LinkSession
     public ValueTask SendAsync(MessageType type, ReadOnlyMemory<byte> payload, CancellationToken ct) => _writer.SendAsync(type, payload, ct);
 
     /// <summary>
-    /// Bye(reason) を送って閉じる。reason が null なら送らずに閉じる。何度呼んでもよく、どの呼び出しも閉じ終わってから戻る
+    /// Bye(reason) を送り、端末が閉じるのを 1 秒まで待って閉じる。reason が null なら送らずにすぐ閉じる。何度呼んでもよく、どの呼び出しも閉じ終わってから戻る
     /// (先に戻ると、呼んだ側が接続を片付けてしまい、もう一方が送っている途中の Bye が届かない)。
     /// </summary>
     public async Task CloseAsync(string? reason)
@@ -134,9 +138,15 @@ public sealed class LinkSession
                 await _writer.TrySendAsync(MessageType.Bye, Messages.ToJson(new ReasonMsg(reason)), CancellationToken.None).ConfigureAwait(false);
             }
 
-            _machine.Close();
             await _closing.CancelAsync().ConfigureAwait(false);
+            _machine.Close(); // 上より後: ReadLoopAsync が、閉じる途中に届いた枠と、おかしな枠を見分けられるように
             _incoming.Writer.TryComplete();
+            if (reason is not null)
+            {
+                // 読み残したまま閉じると RST になり、送った Bye も端末に届く前に捨てられる。その間に届いた物は ReadLoopAsync が読み捨てる
+                await Task.WhenAny(_readEnded.Task, Task.Delay(GoodbyeTimeout)).ConfigureAwait(false);
+            }
+
             await _stream.DisposeAsync().ConfigureAwait(false); // 読みと書きの待ちを終わらせる
         }
         finally
@@ -149,7 +159,7 @@ public sealed class LinkSession
     {
         Volatile.Write(ref _lastHeardUs, _clock.NowUs);
         using var link = CancellationTokenSource.CreateLinkedTokenSource(serverCt, _closing.Token);
-        var tasks = new[] { ReadLoopAsync(link.Token), PingLoopAsync(link.Token), RunHandlerAsync(handler, link.Token) };
+        var tasks = new[] { ReadLoopAsync(), PingLoopAsync(link.Token), RunHandlerAsync(handler, link.Token) };
         await Task.WhenAny(tasks).ConfigureAwait(false);
         await CloseAsync(serverCt.IsCancellationRequested ? "shutdown" : null).ConfigureAwait(false);
         await Task.WhenAll(tasks).ConfigureAwait(false);
@@ -172,12 +182,13 @@ public sealed class LinkSession
 #pragma warning restore CA1031
     }
 
-    private async Task ReadLoopAsync(CancellationToken ct)
+    /// <summary>流れが閉じるまで読む(取り消しでは止めない: Bye を送った後も、端末が閉じるまで読み捨てる)。</summary>
+    private async Task ReadLoopAsync()
     {
         var unknown = new HashSet<byte>(); // 種類ごとに 1 回だけログに書く(新しい端末が、続けて送ってくるかもしれない)
         try
         {
-            while (await FrameCodec.ReadAsync(_stream, ct).ConfigureAwait(false) is { } f)
+            while (await FrameCodec.ReadAsync(_stream, CancellationToken.None).ConfigureAwait(false) is { } f)
             {
                 // 何か届けば生きている(写真を送っている間は、Pong が後回しになる)
                 var now = _clock.NowUs;
@@ -195,6 +206,11 @@ public sealed class LinkSession
                 var type = (MessageType)f.Type;
                 if (!_machine.Accepts(type))
                 {
+                    if (_closing.IsCancellationRequested)
+                    {
+                        continue;
+                    }
+
                     _log($"認証の後に受けない {type} が来たので閉じる");
                     return;
                 }
@@ -214,14 +230,21 @@ public sealed class LinkSession
                 }
             }
 
-            _log("端末が接続を閉じた");
+            if (!_closing.IsCancellationRequested)
+            {
+                _log("端末が接続を閉じた");
+            }
         }
         catch (Exception ex) when (ex is IOException or EndOfStreamException or FormatException or FrameTooLargeException or OperationCanceledException or ObjectDisposedException)
         {
-            if (!ct.IsCancellationRequested)
+            if (!_closing.IsCancellationRequested)
             {
                 _log($"受信を止めた: {ex.GetType().Name}: {ex.Message}");
             }
+        }
+        finally
+        {
+            _readEnded.TrySetResult();
         }
     }
 

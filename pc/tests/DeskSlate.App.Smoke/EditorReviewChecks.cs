@@ -33,16 +33,34 @@ internal static partial class Program
         return new PanelPageDef { Id = "twin", Name = "twin", Rows = 3, Cols = 8, Buttons = [.. Row(0, "one"), .. Row(1, "one"), .. Row(2, "three")] };
     }
 
+    /// <summary>同じ並びで、2026-12-24 に足した動作の分。</summary>
+    private static PanelPageDef TwinActs()
+    {
+        static PanelButtonDef[] Row(int row, string n)
+        {
+            ButtonAction[] all =
+            [
+                new SoundAction { Path = $@"C:\SampleApps\{n}.wav", Volume = n.Length * 10 },
+                new TimerAction { Seconds = n.Length * 61, Sound = $@"C:\SampleApps\{n}.mp3" },
+                new TimerAction { Kind = "counter", Step = n.Length },
+                new AudioAction { Target = n + ".exe", Command = "set", Level = n.Length * 10 },
+                new CloseAction { Exe = n + ".exe" },
+                new AudioAction { Target = n + ".exe", Command = "dial" },
+            ];
+            return [.. all.Select((action, col) => new PanelButtonDef { Id = $"u{row}{col}", Row = row, Col = col, Label = n, Action = action })];
+        }
+
+        return new PanelPageDef { Id = "acts", Name = "acts", Rows = 3, Cols = 6, Buttons = [.. Row(0, "one"), .. Row(1, "one"), .. Row(2, "three")] };
+    }
+
     /// <summary>
     /// 使い回す文字の欄の Ctrl+Z: 前に見ていた物の中身は戻らない(戻ると、欄を離れた時に今の物へ保存される)。前の物と偶然同じ文でも、その前の文は戻らない。
     /// 同じ物の欄で打った分は、離れて戻った後も、今までどおり戻せる。
     /// </summary>
     private static void CheckBoxUndo(AppHost host, MainView view, PanelEditor ed)
     {
-        Await(host.ApplySettingsAsync(s => s with { Panel = s.Panel with { Pages = [TwinPage(), .. s.Panel.Pages] } }));
+        Await(host.ApplySettingsAsync(s => s with { Panel = s.Panel with { Pages = [TwinPage(), .. s.Panel.Pages, TwinActs()] } }));
         view.Refresh();
-        ed.OpenPage("twin");
-        ed.UpdateLayout();
 
         // 畳んである欄の分も見る(次に出た時に戻ってしまう)。絞り込みの欄は、どの物の中身でもない
         string Left(TextBox? same = null) => string.Join(", ", FindAll<TextBox>(ed).Where(b => b.CanUndo && b.Name != "FilterBox" && b != same).Select(b => b.Name).Distinct());
@@ -64,17 +82,18 @@ internal static partial class Program
         }
 
         var before = HandState(host);
-        for (var col = 0; col < 8; col++)
+        foreach (var (page, col) in Enumerable.Range(0, 14).Select(i => i < 8 ? ("twin", i) : ("acts", i - 8)))
         {
-            foreach (var (row, next, what) in new[] { (1, col, "中身が同じボタンへ移る"), (2, col, "中身の違うボタンへ移る"), (0, (col + 1) % 8, "種類の違うボタンへ移って、前のボタンと同じ中身に替える") })
+            foreach (var (row, next, what) in new[] { (1, col, "中身が同じボタンへ移る"), (2, col, "中身の違うボタンへ移る"), (0, (col + 1) % (page == "twin" ? 8 : 6), "種類の違うボタンへ移って、前のボタンと同じ中身に替える") })
             {
-                foreach (var part in col == 4 ? new[] { 0, 1 } : [0]) // トグルは B の側も
+                foreach (var part in (page, col) == ("twin", 4) ? new[] { 0, 1 } : [0]) // トグルは B の側も
                 {
+                    ed.OpenPage(page);
                     ed.PickCell(0, col);
                     ed.SelectPart(part);
                     ed.UpdateLayout();
                     TypeAll();
-                    Check(Left().Length > 0, $"{col} 列目: 打った欄は、その場では元に戻せる");
+                    Check(Left().Length > 0, $"{page} の {col} 列目: 打った欄は、その場では元に戻せる");
                     ed.PickCell(row, next);
                     if (row == 0) // 前のボタンの欄は 1 度畳まれて、また出てくる
                     {
@@ -83,7 +102,7 @@ internal static partial class Program
                     }
 
                     ed.UpdateLayout();
-                    Check(Left().Length == 0, $"{col} 列目から、{what}と、前のボタンで打った分は戻らない: {Left()}");
+                    Check(Left().Length == 0, $"{page} の {col} 列目から、{what}と、前のボタンで打った分は戻らない: {Left()}");
                     if (row == 0)
                     {
                         ed.Undo();
@@ -93,6 +112,7 @@ internal static partial class Program
         }
 
         // マルチの段: 開き直す・消して次の段が同じ番号に来る・動かして別の段が同じ番号に来る
+        ed.OpenPage("twin");
         ed.PickCell(0, 5);
         foreach (var (what, act) in new (string, Action)[]
         {
@@ -137,7 +157,11 @@ internal static partial class Program
             }
         }
 
-        Check(new[] { "LabelBox", "LabelBBox", "TargetBox", "OpenArgsBox", "ScriptPathBox", "ScriptArgsBox", "TypeBox", "AudioExeBox", "AudioStepBox", "DelayBox", "LiveRunningBox", "LiveExeBox", "NameBox", "RuleExeBox" }.All(typed.Contains),
+        Check(new[]
+            {
+                "LabelBox", "LabelBBox", "TargetBox", "OpenArgsBox", "ScriptPathBox", "ScriptArgsBox", "TypeBox", "AudioExeBox", "AudioStepBox", "DelayBox", "LiveRunningBox", "LiveExeBox", "NameBox", "RuleExeBox",
+                "AudioLevelBox", "SoundPathBox", "SoundVolumeBox", "TimerMinBox", "TimerSecBox", "TimerStepBox", "CloseExeBox",
+            }.All(typed.Contains),
             $"編集画面の文字の欄の全部で確かめた: {string.Join(", ", typed.Distinct())}");
 
         // 欄の中の Ctrl+Z を押しても、前のボタンの中身は保存されない(通し)
@@ -324,7 +348,7 @@ internal static partial class Program
     /// </summary>
     private static void CheckRefusedKept(AppHost host, MainView view, PanelEditor ed)
     {
-        Await(host.ApplySettingsAsync(s => s with { Panel = s.Panel with { Pages = [TwinPage(), .. s.Panel.Pages] } }));
+        Await(host.ApplySettingsAsync(s => s with { Panel = s.Panel with { Pages = [TwinPage(), .. s.Panel.Pages, TwinActs()] } }));
         view.Refresh();
         ed.OpenPage("twin");
         var side = ed.Inspector;
@@ -342,8 +366,17 @@ internal static partial class Program
             ("段の後の待ち", "t05", 1, false, side.Multi.DelayBox, side.Multi.MultiError, "6000", "multi_delay", "１５００"),
             ("段の文", "t05", 2, false, side.Multi.Fields.TypeBox, side.Multi.Fields.TextError, new string('字', 1001), "text_too_long", "段"),
             ("長く押した時の段の待ち", "t06", 1, true, side.LongMulti.DelayBox, side.LongMulti.MultiError, "99999", "multi_delay", "400"),
+            ("音の大きさ", "u00", 0, false, side.Root.SoundVolumeBox, side.Root.SoundError, "101", "sound_volume", "７"),
+            ("音のファイル", "u00", 0, false, side.Root.SoundPathBox, side.Root.SoundPathError, @"\\server\a.wav", "network_path", @"C:\音\直した.wav"),
+            ("タイマーの長さ", "u01", 0, false, side.Root.TimerMinBox, side.Root.TimerError, "1440", "timer_length", "2"),
+            ("終わりに鳴らす音", "u01", 0, false, side.Root.SoundPathBox, side.Root.SoundPathError, @"C:\a.txt", "sound_type", ""),
+            ("足す数", "u02", 0, false, side.Root.TimerStepBox, side.Root.TimerError, "0", "timer_step", "-3"),
+            ("決まった音量", "u03", 0, false, side.Root.AudioLevelBox, side.Root.AudioError, "101", "audio_level", "0"),
+            ("閉じるアプリ", "u04", 0, false, side.Root.CloseExeBox, side.Root.CloseError, "applicationframehost.exe", "close_store", "other.exe"),
         })
         {
+            var acts = id[0] == 'u';
+            ed.OpenPage(acts ? "acts" : "twin");
             var cell = HandCell(ed, 0, id[2] - '0');
             void Open()
             {
@@ -359,10 +392,10 @@ internal static partial class Program
             box.Text = typed;
             FocusOn(ed.LabelBox);
             Check(Seen() && HandState(host) == before && Shown(ed.DraftNote) && cell.Unsaved, $"{what}: 欄を離れると、赤い文が出て、保存はされない(書きかけの印も出る)");
-            ed.PickCell(1, 7);
+            ed.PickCell(1, acts ? 5 : 7);
             Open();
             Check(Seen() && HandState(host) == before && cell.Unsaved && Shown(ed.DraftNote), $"{what}: ほかのボタンを見て戻っても、打った物と赤い文が残っている({box.Text.Length} 字・{error.Text})");
-            ed.SelectButton("t10");
+            ed.SelectButton(acts ? "u10" : "t10");
             ed.SelectButton(id);
             ed.UpdateLayout();
             Check(HandGoes(view, () => Click(ed.DraftFix)) == box && Seen(), $"{what}: 「直す所へ」で、その欄へ");
@@ -374,6 +407,9 @@ internal static partial class Program
         Check(Saved(host, "t03") is { Action: AudioAction { Step: 9 } } && Saved(host, "t04") is { Action: ToggleAction { A: TextAction { Text: "消えている" }, B: TextAction { Text: "点いている" }, LabelB: "入" } }
             && Saved(host, "t05") is { Action: MultiAction m } && m.Steps[1].DelayMs == 1500 && m.Steps[2].Action is TextAction { Text: "段" } && Saved(host, "t06") is { LongAction: MultiAction l } && l.Steps[1].DelayMs == 400,
             "直した物は、直した所に入っている(全角の数字も読む)");
+        Check(Saved(host, "u00") is { Label: "直した", Action: SoundAction { Volume: 7, Path: @"C:\音\直した.wav" } } && Saved(host, "u01") is { Label: "one", Action: TimerAction { Seconds: 123, Sound: null } } && Saved(host, "u02")?.Action is TimerAction { Step: -3 }
+            && Saved(host, "u03")?.Action is AudioAction { Command: "set", Level: 0, Target: "one.exe" } && Saved(host, "u04")?.Action is CloseAction { Exe: "other.exe" }, $"新しい動作の欄も同じ: {Saved(host, "u00")}");
+        ed.OpenPage("twin");
 
         // 数として読めない物は、入れる所が無いので、今までどおり欄に残して赤い文を出すだけ
         ed.SelectButton("t03");

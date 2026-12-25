@@ -152,6 +152,8 @@ internal static class ServeCommand
         var mic = new ServeMic(Out);
         var icons = new ServeIcons(Path.Combine(paths.DataDir, "sample-art"));
         var mixer = new MixerService(audio, () => hub.Settings, log.Write) { Save = hub.UpdateAsync, Mic = mic, Icons = icons };
+        var sounds = new SoundBoard(new ServeSounds(Out), audio);
+        var timers = new ButtonTimers(clock);
         hub.Attach(new DeskServices(
             mixer,
             new PadTranslator(hub.Keys, () => hub.Settings, clock),
@@ -159,13 +161,15 @@ internal static class ServeCommand
             photo,
             dashboard,
             mic,
-            new HoldKeys(hub.Keys, () => hub.Settings, Foreground, clock, log.Write, runner.Slot),
+            new HoldKeys(hub.Keys, () => hub.Settings, Foreground, clock, log.Write, runner.Slot, mic),
             nowPlaying,
             icons,
             clipboard,
             () => ["code.exe", "notepad.exe"], // 動いている exe(偽)
-            new PictureStore(paths.Icons).Read));
-        runner.Extras = new PanelExtras(new ServePower(Out), mic, mixer, hub.ShowPageAsync, hub.ShowTabAsync, () => hub.SetPanicAsync(true), new ServeFocus(Out), hub.LiveStateOf);
+            new PictureStore(paths.Icons).Read,
+            sounds,
+            timers));
+        runner.Extras = new PanelExtras(new ServePower(Out), mic, mixer, hub.ShowPageAsync, hub.ShowTabAsync, () => hub.SetPanicAsync(true), new ServeFocus(Out), hub.LiveStateOf, sounds, timers, hub.CountAsync);
 
         var samplePath = Path.Combine(paths.DataDir, SamplePanel.ScriptName);
         if (o.SamplePanel)
@@ -247,6 +251,7 @@ internal static class ServeCommand
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var dashRun = dashboard.RunAsync(stop.Token);
         var extRun = extWatcher?.RunAsync(stop.Token) ?? Task.CompletedTask;
+        var timerRun = Loops.KeepAsync("タイマー", timers.RunAsync, log.Write, stop.Token);
         TaskCompletionSource<string>? pendingCode = null;
         IDisposable? pairing = null;
         if (o.Pair)
@@ -398,6 +403,8 @@ internal static class ServeCommand
         await stop.CancelAsync().ConfigureAwait(false);
         await dashRun.ConfigureAwait(false);
         await extRun.ConfigureAwait(false);
+        await timerRun.ConfigureAwait(false);
+        sounds.StopAll();
         Out("BYE");
         return 0;
     }

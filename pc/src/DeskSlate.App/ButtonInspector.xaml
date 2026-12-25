@@ -77,7 +77,7 @@
 
         <Border Style="{StaticResource Rule}" />
 
-        <!-- 長く押した時: なし・別の動作・長く押した時だけ。「別の動作」は、一覧で選ぶまで何も変えない。押している間だけ押すキーのボタンでは、組ごと押せない -->
+        <!-- 長く押した時: なし・別の動作・長く押した時だけ。「別の動作」は、一覧で選ぶまで何も変えない。押し方に自分の意味がある動作(押している間だけ・つまみ・タイマー類)では、札の代わりに理由を出す -->
         <TextBlock Text="{local:Str Long_Header}" Style="{StaticResource SectionHeader}" Margin="0,0,0,10" />
         <WrapPanel x:Name="LongModes" KeyboardNavigation.TabNavigation="Once" KeyboardNavigation.DirectionalNavigation="Contained">
             <RadioButton Style="{StaticResource Segment}" Margin="0,0,6,6" Content="{local:Str Long_None}" Tag="None" Checked="OnLongMode" />

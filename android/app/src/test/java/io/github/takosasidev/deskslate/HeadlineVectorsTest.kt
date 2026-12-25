@@ -81,6 +81,29 @@ class HeadlineVectorsTest {
         assertEquals(setOf("b-song"), LiveStates.merge(setOf("b-app"), b.states))
     }
 
+    /** 音量のつまみとフォルダのページ(並びの印)、つまみの今の数、動かした時に送る物。 */
+    @Test
+    fun dialAndFolder() {
+        val l = PanelLayout.parse(frame("panel_layout_folder_dial", DsType.PANEL_LAYOUT))
+        assertEquals(PanelButton("b-dial", 0, 0, "音量", "blue", "volumeUp", dial = true), l.button("b-dial"))
+        assertEquals(listOf(false, true), l.pages.map { it.folder })
+        assertEquals("道具", l.pages[1].name)
+        val b = ButtonLive.parse(frame("button_live_levels", DsType.BUTTON_LIVE))
+        assertEquals(mapOf("b-dial" to "45%", "b-gone" to "—"), b.values)
+        assertEquals(mapOf("b-dial" to true, "b-gone" to false), b.states)
+        assertEquals(mapOf("b-dial" to 45, "b-gone" to -1), b.levels)
+        assertArrayEquals(frame("dial_set", DsType.DIAL_SET), DialSet("b-dial", 45).toJson())
+        // 前からある例(印が無い)は、ふつうのボタンとページ
+        val old = PanelLayout.parse(frame("panel_layout_long", DsType.PANEL_LAYOUT))
+        assertFalse(old.pages.any { p -> p.folder || p.buttons.any { it.dial } })
+        assertEquals(emptyMap<String, Int>(), ButtonLive.parse(frame("button_live_states", DsType.BUTTON_LIVE)).levels)
+    }
+
+    @Test
+    fun timerDone() {
+        assertEquals(TimerDone("b-timer"), TimerDone.parse(frame("timer_done", DsType.TIMER_DONE)))
+    }
+
     @Test
     fun nowPlaying() {
         assertEquals(

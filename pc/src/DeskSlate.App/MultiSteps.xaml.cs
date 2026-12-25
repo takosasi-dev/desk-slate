@@ -1,4 +1,4 @@
-// マルチアクション(8 ステップまで)の欄: ステップの札・引いて並べ替え・足す・消す・後の待ち。開いた段の動作は ActionFields で直す。
+// マルチアクション(8 ステップまで。順に全部か、どれか 1 つ)の欄: ステップの札・引いて並べ替え・足す・消す・後の待ち。開いた段の動作は ActionFields で直す。
 // ここは見せて頼むだけで、ボタンを直すのは PanelEditor。札は 8 枚を使い回す(作り直すと、押している最中の札が木から外れる)。
 using System.ComponentModel;
 using System.Globalization;
@@ -104,12 +104,13 @@ public partial class MultiSteps : UserControl
                 row.Kind = ActionCatalog.NameOf(step.Action);
                 var summary = PanelEditor.Summary(step.Action, s.Panel, s.MixerPresets);
                 row.Summary = summary.Equals(row.Kind, StringComparison.OrdinalIgnoreCase) ? "" : summary; // 「次の曲 次の曲」にしない(英語は「Play/pause Play/Pause」)
-                row.Delay = step.DelayMs > 0 ? $"+{step.DelayMs} ms" : "";
+                row.Delay = step.DelayMs > 0 && !m.Random ? $"+{step.DelayMs} ms" : "";
             }
 
             _cards[i].IsChecked = _cards[i].IsTabStop = i == part && i < _count; // Tab は開いた札から、その下の欄へ(ほかの札は矢印で)
         }
 
+        Note.Text = Strings.Get(m.Random ? "Multi_RandomNote" : "Multi_Note");
         FieldKit.Show(Open, _count > 0 && !_drag.Moving);
         Grid.SetRow(Open, (part * 2) + 1);
         PartCaption.Text = Strings.Format("Multi_Step", part + 1);
@@ -125,7 +126,14 @@ public partial class MultiSteps : UserControl
                 FieldKit.SetText(DelayBox, Delay, _same); // 文を出している間は打った字を残す
             }
 
-            if (IsBadDelay(m.Steps[part]))
+            var bad = IsBadDelay(m.Steps[part]);
+            if (m.Random && !bad)
+            {
+                FieldKit.LeaveFor(DelayPart, _cards[part]); // 範囲の外の待ちを直した: 欄は畳む
+            }
+
+            FieldKit.Show(DelayPart, !m.Random || bad); // どれか 1 つを実行する時は待たない(順に実行していた時の、範囲の外の待ちは、直せるように出す)
+            if (bad)
             {
                 error = PanelEditor.ErrorText("multi_delay"); // 前の段の誤りに隠れないように
             }
@@ -253,9 +261,19 @@ public partial class MultiSteps : UserControl
 
     private void OnDelayLeft(object sender, RoutedEventArgs e)
     {
-        if (!_rendering && _multi is not null && _part < _count && DelayBox.Text.Trim() != Delay)
+        if (_rendering || _multi is null || _part >= _count)
+        {
+            return;
+        }
+
+        if (DelayBox.Text.Trim() != Delay)
         {
             SetDelay(DelayBox.Text);
+        }
+        else if (_message is not null)
+        {
+            _message = null; // 断った字を、元の値に打ち直した
+            Owner.RefreshLooks();
         }
     }
 

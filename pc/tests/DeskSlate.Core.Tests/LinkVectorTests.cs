@@ -60,6 +60,8 @@ public class VectorTests
             MessageType.ShowPage => MessageJson.Serialize(MessageJson.Deserialize<ShowPageMsg>(payload)),
             MessageType.ButtonLive => MessageJson.Serialize(MessageJson.Deserialize<ButtonLiveMsg>(payload)),
             MessageType.ShowTab => MessageJson.Serialize(MessageJson.Deserialize<ShowTabMsg>(payload)),
+            MessageType.TimerDone => MessageJson.Serialize(MessageJson.Deserialize<TimerDoneMsg>(payload)),
+            MessageType.DialSet => MessageJson.Serialize(MessageJson.Deserialize<DialSetMsg>(payload)),
             MessageType.MixerState => MessageJson.Serialize(MessageJson.Deserialize<MixerStateMsg>(payload)),
             MessageType.MixerSet => MessageJson.Serialize(MessageJson.Deserialize<MixerSetMsg>(payload)),
             MessageType.MixerPreset => MessageJson.Serialize(MessageJson.Deserialize<MixerPresetMsg>(payload)),
@@ -109,6 +111,11 @@ public class VectorTests
         Assert.Equal(P("button_press_long"), MessageJson.Serialize(new ButtonPressMsg("b-long", 9, true)));
         Assert.Equal(new Dictionary<string, bool> { ["b-song"] = true, ["b-app"] = false }, MessageJson.Deserialize<ButtonLiveMsg>(P("button_live_states")).States);
         Assert.Null(MessageJson.Deserialize<ButtonLiveMsg>(Hex(all["button_live"], "payloadHex")).States);
+        Assert.Equal(new Dictionary<string, int> { ["b-dial"] = 45, ["b-gone"] = -1 }, MessageJson.Deserialize<ButtonLiveMsg>(P("button_live_levels")).Levels);
+        Assert.Equal(new DialSetMsg("b-dial", 45), MessageJson.Deserialize<DialSetMsg>(P("dial_set")));
+        Assert.Equal(new TimerDoneMsg("b-timer"), MessageJson.Deserialize<TimerDoneMsg>(P("timer_done")));
+        var pages = MessageJson.Deserialize<PanelLayoutMsg>(P("panel_layout_folder_dial")).Pages;
+        Assert.Equal((null, true, true), (pages[0].Folder, pages[1].Folder, pages[0].Buttons[0].Dial));
         Assert.Equal(1u, MessageJson.Deserialize<NowPlayingMsg>(P("now_playing")).ArtId);
         Assert.Equal(NowPlayingTracker.Empty, MessageJson.Deserialize<NowPlayingMsg>(P("now_playing_empty")));
         Assert.Equal(1u, BinaryPrimitives.ReadUInt32BigEndian(P("now_playing_art")));

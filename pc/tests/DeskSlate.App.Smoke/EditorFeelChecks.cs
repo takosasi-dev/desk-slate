@@ -237,6 +237,17 @@ internal static partial class Program
         Check(Saved(host, "a")?.Action is ScriptAction s && s.Path == script && ed.ScriptPathBox.Text == script, "スクリプトの場所の引用符も外す");
         Tail(ed.ScriptPathBox, script);
 
+        ed.ChangeAction(ActionCatalog.Get("sound"), inner: false);
+        ed.UpdateLayout();
+        const string sound = @"C:\Users\sample-user\Documents\とても長いフォルダの名前の例\2026\配信の素材と控え\applause-long-version.mp3";
+        FocusOn(ed.Fields.SoundPathBox);
+        ed.Fields.SoundPathBox.Text = $"\"{sound}\"";
+        FocusOn(ed.LabelBox);
+        Check(Saved(host, "a")?.Action is SoundAction a && a.Path == sound && ed.Fields.SoundPathBox.Text == sound, "音の場所の引用符も外す");
+        Tail(ed.Fields.SoundPathBox, sound);
+        ed.ChangeAction(ActionCatalog.Get("script"), inner: false);
+        ed.UpdateLayout();
+
         FocusOn(ed.Fields.ScriptArgsBox);
         ed.Fields.ScriptArgsBox.Text = "\"a b\" c";
         FocusOn(ed.LabelBox);
@@ -266,6 +277,11 @@ internal static partial class Program
         Stays("音量の対象", ed.AudioTargetBox, () => Saved(host, "a")?.Action is AudioAction { Target: "mic" });
         ed.ChangeAction(ActionCatalog.Get("preset"), inner: false);
         Stays("音量プリセット", ed.AudioPresetBox, () => Saved(host, "a")?.Action is AudioAction { Preset: "p2" });
+        ed.ChangeAction(ActionCatalog.Get("output"), inner: false);
+        Stays("切り替える先", ed.Fields.AudioDeviceBox, () => Saved(host, "a")?.Action is AudioAction { Device.Id: Headphones });
+        ed.ChangeAction(ActionCatalog.Get("sound"), inner: false);
+        ed.Fields.SetSound(@"C:\音\ベル.wav");
+        Stays("音の出す先", ed.Fields.SoundOutputBox, () => Saved(host, "a")?.Action is SoundAction { Output.Id: Speakers });
         ed.ChangeAction(ActionCatalog.Get("page"), inner: false);
         Stays("行き先のページ", ed.PageTargetBox, () => Saved(host, "a")?.Action is PageAction { PageId: "game" });
         ed.LiveBox.SelectedItem = ed.LiveBox.Items.OfType<ComboBoxItem>().Single(i => (string)i.Tag == "monitor");
@@ -352,7 +368,7 @@ internal static partial class Program
         ed.PickCell(1, 0);
         Reads("空のマス", ed.SideBody);
         ed.SelectButton("a");
-        foreach (var key in new[] { "openApp", "openFile", "keys", "text", "volUp", "page", "script" })
+        foreach (var key in new[] { "openApp", "openFile", "keys", "text", "volUp", "page", "script", "sound", "soundStop", "timer", "counter", "volDial", "volSet", "output", "micHold", "close", "random", "folder" })
         {
             ed.ChangeAction(ActionCatalog.Get(key), inner: false);
             Reads($"ボタン({key})", ed.SideBody);
@@ -375,7 +391,7 @@ internal static partial class Program
         ed.CreateAt(0, 0, ActionCatalog.Get("playPause"));
         ed.ApplyCurrent(new MediaAction { Command = "next" }, isLong: true);
         Reads("足元(試すが 2 つ)", ed.ButtonFoot);
-        foreach (var key in new[] { "openApp", "keys", "volUp", "script", "multi" })
+        foreach (var key in new[] { "openApp", "keys", "volUp", "script", "sound", "volSet", "output", "close", "multi" })
         {
             ed.ChangeAction(ActionCatalog.Get(key), inner: false, isLong: true);
             Reads($"長く押した時の {key}", ed.SideBody);

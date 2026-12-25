@@ -97,7 +97,16 @@ internal static partial class Program
         ],
     };
 
-    private static void EditorShots(AppHost host, string lang, string outDir, string dir)
+    /// <summary>右の欄の、その所まで送る。</summary>
+    private static void See(PanelEditor ed, FrameworkElement part)
+    {
+        ed.UpdateLayout();
+        part.BringIntoView();
+        ed.UpdateLayout();
+    }
+
+    /// <param name="actsOnly">新しい動作の欄(EditorActShots.cs)だけを写す。</param>
+    private static void EditorShots(AppHost host, string lang, string outDir, string dir, bool actsOnly = false)
     {
         var keep = host.Settings;
         Await(host.ApplySettingsAsync(host.Settings with
@@ -144,6 +153,24 @@ internal static partial class Program
             ed.SelectButton(Id(page, label));
         }
 
+        void Done()
+        {
+            Await(host.ApplySettingsAsync(keep));
+            WaitFor(() => host.AdbMissing); // 次の写真は、adb の案内の帯が出た所から
+            view.Detach();
+            main.AllowClose = true;
+            main.Close();
+        }
+
+        ActShots(host, view, lang, Four);
+        if (actsOnly)
+        {
+            Done();
+            return;
+        }
+
+        Await(host.ApplySettingsAsync(host.Settings with { Panel = EditorSamplePanel(dir) }));
+        view.Refresh();
         Four("ed-none", ed => ed.OpenPage("page-work"), full: true);
         Four("ed-slot", ed => ed.PickCell(1, 3), full: true);
         Four("ed-filter", ed => ed.Gallery.FilterBox.Text = lang == "ja" ? "おん" : "vol");
@@ -196,13 +223,6 @@ internal static partial class Program
         // 長く押した時・自分の画像(欄のその所まで送って写す)
         Await(host.ApplySettingsAsync(host.Settings with { Panel = LongSamplePanel(dir, host.Pictures) }));
         view.Refresh();
-        static void See(PanelEditor ed, FrameworkElement part)
-        {
-            ed.UpdateLayout();
-            part.BringIntoView();
-            ed.UpdateLayout();
-        }
-
         Four("ed-long", ed =>
         {
             On(ed, "page-long", "再生");
@@ -301,11 +321,6 @@ internal static partial class Program
         Await(host.ApplySettingsAsync(host.Settings with { Panel = new Panel() }));
         view.Refresh();
         Four("ed-empty", _ => { });
-
-        Await(host.ApplySettingsAsync(keep));
-        WaitFor(() => host.AdbMissing); // 次の写真は、adb の案内の帯が出た所から
-        view.Detach();
-        main.AllowClose = true;
-        main.Close();
+        Done();
     }
 }

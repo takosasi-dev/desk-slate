@@ -3,6 +3,15 @@
 // 状態と送信は Connector が持つ(ここは描くだけ)。
 package io.github.takosasidev.deskslate
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -59,16 +68,30 @@ private const val STEP_MS = 10_000L
 /** 今の曲のジャケット(番号が合う物だけ)。 */
 fun songArt(ui: UiState): ImageBitmap? = NowPlayingClock.song(ui.nowPlaying)?.artId?.let { id -> ui.nowPlayingArt?.takeIf { it.id == id }?.image }
 
-/** ジャケットの絵。無ければ音符。 */
+/** ジャケットの絵。無ければ音符。曲が変わると、次の絵がにじむように入れ替わる。 */
 @Composable
 fun Cover(art: ImageBitmap?, side: Dp) {
-    Box(Modifier.size(side).clip(MaterialTheme.shapes.small).background(Palette.SurfaceAlt), contentAlignment = Alignment.Center) {
-        if (art != null) {
-            Image(art, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(side))
-        } else {
-            Icon(Glyphs.Music, contentDescription = null, tint = Palette.TextMuted, modifier = Modifier.size(side / 2))
+    Crossfade(art, Modifier.size(side).clip(MaterialTheme.shapes.small).background(Palette.SurfaceAlt), tween(200), label = "cover") {
+        Box(Modifier.size(side), contentAlignment = Alignment.Center) {
+            if (it != null) {
+                Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(side))
+            } else {
+                Icon(Glyphs.Music, contentDescription = null, tint = Palette.TextMuted, modifier = Modifier.size(side / 2))
+            }
         }
     }
+}
+
+/** 曲の題と歌手: 変わると、前の文はすぐ消え、次の文が少し下から現れる。高さはその場で変わる(周りを滑らせない)。 */
+@Composable
+fun SongText(text: String, modifier: Modifier = Modifier, content: @Composable (String) -> Unit) {
+    val rise = with(LocalDensity.current) { 8.dp.roundToPx() }
+    AnimatedContent(
+        text, modifier, label = "song",
+        transitionSpec = {
+            fadeIn(tween(200, 60, OUT)) + slideInVertically(tween(200, 60, OUT)) { rise } togetherWith fadeOut(tween(90)) using SizeTransform(clip = false) { _, _ -> snap() }
+        },
+    ) { content(it) }
 }
 
 /** 前([prev] が偽なら出さない)・再生と一時停止・次。 */
@@ -103,10 +126,14 @@ fun SongSheet(ui: UiState, connector: Connector) {
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(20.dp), Alignment.CenterVertically) {
                 Cover(songArt(ui), if (wide) 176.dp else 96.dp)
                 Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
-                    Text(np?.title ?: stringResource(R.string.dock_no_song), style = MaterialTheme.typography.titleLarge, color = if (np == null) Palette.TextMuted else Palette.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    SongText(np?.title ?: stringResource(R.string.dock_no_song), Modifier.fillMaxWidth()) {
+                        Text(it, style = MaterialTheme.typography.titleLarge, color = if (np == null) Palette.TextMuted else Palette.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
                     val note = mediaNote(ui.mediaRefused)
                     val sub = note ?: np?.let { listOfNotNull(it.artist.ifEmpty { null }, if (it.playing) null else stringResource(R.string.now_playing_paused)).joinToString(" · ") }.orEmpty()
-                    Text(sub, style = MaterialTheme.typography.bodyLarge, color = if (note != null) Palette.Warning else Palette.TextMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    SongText(sub, Modifier.fillMaxWidth()) {
+                        Text(it, style = MaterialTheme.typography.bodyLarge, color = if (note != null) Palette.Warning else Palette.TextMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
                     if (wide) {
                         Spacer(Modifier.height(10.dp))
                         keys()

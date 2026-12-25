@@ -95,6 +95,33 @@ class MixerPadTest {
         assertEquals(2_000 + FaderThrottle.GRACE_MS, f.holdEndsAt())
     }
 
+    /** 何本ものつまみ: 覚えるのは、動かしている物と、離してからしばらくの物だけ。 */
+    @Test
+    fun faderBoardKeepsOnlyTheOnesInUse() {
+        val b = FaderBoard(graceMs = 2_000)
+        assertEquals(10, b.move("a", 10, 1_000))
+        assertNull(b.move("a", 20, 1_010))
+        assertEquals(50, b.move("b", 50, 1_020))
+        assertTrue(b.touched)
+        assertEquals(mapOf("a" to 20, "b" to 50), b.held(1_020))
+        assertEquals(1_050L, b.nextDue())
+        assertEquals(mapOf("a" to 20), b.flush(1_050))
+        assertEquals(emptyMap<String, Int>(), b.flush(1_060))
+        assertEquals(20, b.release("a", 1_100))
+        assertNull(b.release("a", 1_110)) // 離すのは 1 回だけ
+        assertNull(b.release("none", 1_110))
+        assertEquals(50, b.release("b", 1_200))
+        assertFalse(b.touched)
+        assertEquals(3_100L, b.nextDue())
+        assertEquals(mapOf("b" to 50), b.held(3_100))
+        assertEquals(emptyMap<String, Int>(), b.held(3_200))
+        assertNull(b.nextDue())
+        // 断られた・切れた: 手元の値をすぐ捨てる
+        b.move("a", 1, 4_000)
+        b.clear()
+        assertEquals(emptyMap<String, Int>(), b.held(4_000))
+    }
+
     @Test
     fun pcValuesApplyOnlyToRowsNotBeingMoved() {
         val pc = MixerState(MixerChannel(70, false), listOf(MixerRow("a.exe", "a", 10, true, true), MixerRow("b.exe", "b", 20, false, true)))

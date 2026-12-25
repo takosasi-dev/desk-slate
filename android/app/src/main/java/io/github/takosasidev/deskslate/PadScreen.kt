@@ -4,6 +4,8 @@
 package io.github.takosasidev.deskslate
 
 import android.content.res.Configuration
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +33,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -50,6 +53,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 
 private val GAP = 12.dp
 
@@ -200,12 +204,15 @@ private fun statusColor(state: ScanState): Color = when (state) {
     else -> Palette.Warning
 }
 
-/** なぞる面: 暗い地に点の地紋。触れている指の所に輪を描く。触れていない間は使い方の文。 */
+/** なぞる面: 暗い地に点の地紋。触れている指の所に輪を描き、クリックになった時は、その輪が広がって消える。触れていない間は使い方の文。 */
 @Composable
 private fun Touchpad(enabled: Boolean, connector: Connector, modifier: Modifier) {
     val slop = with(LocalDensity.current) { PadGesture.SLOP_DP.dp.toPx() }
     var touches by remember { mutableStateOf(emptyList<Offset>()) }
     val idle by remember { derivedStateOf { touches.isEmpty() } }
+    val scope = rememberCoroutineScope()
+    val ripple = remember { Animatable(1f) } // 1 = 消えている
+    var tapped by remember { mutableStateOf(Offset.Zero) }
     val shape = MaterialTheme.shapes.large
     Box(
         modifier.clip(shape).background(Palette.Bg).border(1.dp, Palette.Border, shape)
@@ -221,6 +228,13 @@ private fun Touchpad(enabled: Boolean, connector: Connector, modifier: Modifier)
                             e.changes.forEach { it.consume() }
                             touches = e.changes.filter { it.pressed }.map { it.position }
                             out.forEach(connector::padOut)
+                            if (out.any { it is PadOut.Click }) {
+                                tapped = e.changes.first().position
+                                scope.launch {
+                                    ripple.snapTo(0f)
+                                    ripple.animateTo(1f, tween(280, easing = OUT))
+                                }
+                            }
                         }
                     }
                 } finally {
@@ -239,6 +253,8 @@ private fun Touchpad(enabled: Boolean, connector: Connector, modifier: Modifier)
                     }
                     y += step
                 }
+                val out = ripple.value
+                if (out < 1f) drawCircle(Palette.Accent.copy(alpha = 0.6f * (1f - out)), (36 + 28 * out).dp.toPx(), tapped, style = Stroke(2.dp.toPx()))
                 touches.forEach {
                     drawCircle(Palette.Accent.copy(alpha = 0.14f), 36.dp.toPx(), it)
                     drawCircle(Palette.Accent.copy(alpha = 0.6f), 36.dp.toPx(), it, style = Stroke(2.dp.toPx()))

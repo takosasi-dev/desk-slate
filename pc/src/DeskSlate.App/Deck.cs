@@ -3,6 +3,8 @@
 // 確かめ(Smoke の --shots)は Motion.Off を立て、動きの途中を写さない。
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using DeskSlate.Core;
@@ -81,6 +83,11 @@ internal static class Glyphs
     public const string Volume = "";
     public const string Power = "";
 
+    // 音とタイマー(2026-12-24)
+    public const string Sound = "\uE8D6";
+    public const string Timer = "\uE916";
+    public const string Close = "\uE711"; // アプリを閉じる(×)
+
     /// <summary>動作の一覧と、ミキサー・操作の記録の行の頭に使う字形(ボタンに出る絵は SymbolOf)。</summary>
     public static readonly IReadOnlyDictionary<string, string> PanelIcons = new Dictionary<string, string>
     {
@@ -88,7 +95,7 @@ internal static class Glyphs
         ["micOff"] = "\uEC54", ["folder"] = "\uE8B7", ["file"] = "\uE8A5", ["web"] = "\uE774", ["lock"] = "\uE72E", ["sleep"] = "\uE708",
     };
 
-    /// <summary>ボタンの記号 48 個の線(24×24 の升)。端末の Glyphs.kt から書き出した docs/test-vectors/key-icons.json をそのまま描く(同じかは、端末の試験が見る)。</summary>
+    /// <summary>ボタンの記号 57 個の線(24×24 の升)。端末の Glyphs.kt から書き出した docs/test-vectors/key-icons.json をそのまま描く(同じかは、端末の試験が見る)。</summary>
     internal static readonly Lazy<IReadOnlyDictionary<string, Geometry>> Symbols = new(() =>
     {
         using var file = typeof(Glyphs).Assembly.GetManifestResourceStream("key-icons.json")!;
@@ -121,6 +128,9 @@ internal static class Glyphs
         AppAction => Panel,
         PowerAction => Power,
         MediaAction => Media,
+        SoundAction => Sound,
+        TimerAction => Timer,
+        CloseAction => Close,
         _ => Warning, // 読めない動作
     };
 
@@ -137,6 +147,42 @@ internal static class Motion
 
     internal static bool Enabled => !Off && SystemParameters.ClientAreaAnimation;
 
+    /// <summary>今の操作がキーから来た。くり返し使うキーの操作は、待たされて見えるので動かさない。</summary>
+    internal static bool Keyed => InputManager.Current.MostRecentInputDevice is KeyboardDevice;
+
+    /// <summary>動きの曲線: 初めが速く、止まり際がなめらか(端末の OUT とほぼ同じ形)。</summary>
+    internal static IEasingFunction Out { get; } = Frozen(new QuinticEase { EasingMode = EasingMode.EaseOut });
+
+    private static QuinticEase Frozen(QuinticEase ease)
+    {
+        ease.Freeze();
+        return ease;
+    }
+
+    /// <summary>場所を移した物: 前にあった所(今の所から from だけ離れた所)から滑ってくる(160 ms)。キーの操作では動かさない。</summary>
+    public static void Slide(UIElement element, double fromX, double fromY)
+    {
+        if (!Enabled || Keyed)
+        {
+            return;
+        }
+
+        var shift = new TranslateTransform();
+        element.RenderTransform = shift;
+        void Run(DependencyProperty p, double from) => shift.BeginAnimation(p, new DoubleAnimation(from, 0, TimeSpan.FromMilliseconds(160)) { EasingFunction = Out });
+        Run(TranslateTransform.XProperty, fromX);
+        Run(TranslateTransform.YProperty, fromY);
+    }
+
+    /// <summary>スイッチを押した: つまみが反対側から滑ってくる(ClickCheckBox が呼ぶ)。</summary>
+    internal static void Flip(CheckBox box)
+    {
+        if (box.Template?.FindName("Knob", box) is UIElement knob)
+        {
+            Slide(knob, box.IsChecked == true ? -14 : 14, 0); // 14 = つまみの真ん中が動く長さ(Theme.xaml の余白と幅から)
+        }
+    }
+
     /// <summary>灯が変わったとき: 少し大きく灯ってから戻る(200 ms)。</summary>
     public static void Pulse(FrameworkElement element)
     {
@@ -148,7 +194,7 @@ internal static class Motion
         var scale = new ScaleTransform(1, 1);
         element.RenderTransformOrigin = new Point(0.5, 0.5);
         element.RenderTransform = scale;
-        var grow = new DoubleAnimation(1.35, 1, TimeSpan.FromMilliseconds(200)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+        var grow = new DoubleAnimation(1.35, 1, TimeSpan.FromMilliseconds(200)) { EasingFunction = Out };
         scale.BeginAnimation(ScaleTransform.ScaleXProperty, grow);
         scale.BeginAnimation(ScaleTransform.ScaleYProperty, grow);
     }
@@ -163,8 +209,7 @@ internal static class Motion
 
         var shift = new TranslateTransform(0, 6);
         element.RenderTransform = shift;
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        shift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(6, 0, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease });
-        element.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease });
+        shift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(6, 0, TimeSpan.FromMilliseconds(180)) { EasingFunction = Out });
+        element.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)) { EasingFunction = Out });
     }
 }

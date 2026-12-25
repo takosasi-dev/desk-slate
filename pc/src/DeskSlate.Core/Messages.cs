@@ -38,6 +38,12 @@ public enum MessageType : byte
     NowPlayingArt = 0x59,
     MediaCommand = 0x5A,
     ButtonArt = 0x5B,
+
+    // タイマーの時間になった(2026-12-24)。PC → 端末
+    TimerDone = 0x5C,
+
+    // 音量のつまみを回した(2026-12-24)。端末 → PC。断った時は Reject(forType 0x5D)
+    DialSet = 0x5D,
     MixerState = 0x60,
     MixerSet = 0x61,
 
@@ -111,10 +117,12 @@ public sealed record FeaturesMsg(bool Panel, bool Mixer, bool Dashboard, bool Sc
 /// <param name="Art">ボタンの絵(ButtonArt で送る PNG)の印。16 桁の 16 進。ある間は記号の代わりに絵を出す。exe の場所と画像のファイル名は載せない。</param>
 /// <param name="Long">長く押した時に動く物があるボタン(別の動作か、長く押した時だけ動くボタン)。真の時だけ書く。端末は、このボタンだけ長く押した時に long の付いた ButtonPress を送る。</param>
 /// <param name="OnArt">状態が真の間の絵の印。無ければ、OnIcon があればその記号、無ければ Art のまま。</param>
+/// <param name="Dial">音量のつまみ(2026-12-24)。上下になぞると DialSet、押すだけなら ButtonPress(消音の切り替え)。今の音量は ButtonLive の levels、消音中は states。真の時だけ書く(古い端末は、押すだけのボタンとして出す)。</param>
 public sealed record PanelButton(string Id, int Row, int Col, string Label, string Color, string? Icon = null, bool? Hold = null,
-    string? OnLabel = null, string? OnColor = null, string? OnIcon = null, string? Art = null, bool? Long = null, string? OnArt = null);
+    string? OnLabel = null, string? OnColor = null, string? OnIcon = null, string? Art = null, bool? Long = null, string? OnArt = null, bool? Dial = null);
 
-public sealed record PanelPage(string Id, string Name, int Rows, int Cols, IReadOnlyList<PanelButton> Buttons);
+/// <param name="Folder">フォルダのページ(2026-12-24)。端末は普段の並びに出さず、ShowPage(force)で開いた時だけ出す。真の時だけ書く(古い端末は、ほかのページと同じに並べる)。</param>
+public sealed record PanelPage(string Id, string Name, int Rows, int Cols, IReadOnlyList<PanelButton> Buttons, bool? Folder = null);
 
 public sealed record PanelLayoutMsg(IReadOnlyList<PanelPage> Pages);
 
@@ -131,7 +139,15 @@ public sealed record ShowPageMsg(string PageId, bool? Force = null);
 
 /// <summary>ボタンの上に出す値(0x55。ボタンの ID → 短い文字)。値のあるボタンだけ載せる。</summary>
 /// <param name="States">ボタンの ID → 状態(真 = 点いている: ミュート中・監視が異常・アプリが動いている・再生中)。変わったボタンだけ。状態を出すのをやめたボタンには偽。無ければ書かない。</param>
-public sealed record ButtonLiveMsg(IReadOnlyDictionary<string, string> Values, IReadOnlyDictionary<string, bool>? States = null);
+/// <param name="Levels">つまみのボタンの ID → 今の音量 0〜100(2026-12-24)。今は動かせない(アプリが鳴っていない・再生デバイスが無い)なら -1。減っていくタイマーのボタンは残りの割合 1〜100 で、戻した・時間になったら -1。変わったボタンだけ。無ければ書かない。</param>
+public sealed record ButtonLiveMsg(IReadOnlyDictionary<string, string> Values, IReadOnlyDictionary<string, bool>? States = null, IReadOnlyDictionary<string, int>? Levels = null);
+
+/// <summary>音量のつまみを回した(0x5D、端末 → PC、2026-12-24)。どの音量かは PC の設定から引く(D-12)。結果のメッセージは無く、断った・動かせなかった時だけ Reject。</summary>
+/// <param name="Volume">入れる音量 0〜100(範囲の外は端まで)。</param>
+public sealed record DialSetMsg(string ButtonId, int Volume);
+
+/// <summary>タイマーの時間になった(0x5C、PC → 端末、2026-12-24)。端末は、そのボタンのラベルを出して震える。知らないボタンなら何もしない。</summary>
+public sealed record TimerDoneMsg(string ButtonId);
 
 /// <summary>再生中の曲(0x58、PC → 端末)。変わった時だけ送る。何も再生の情報が無い時は title が空の文字。</summary>
 /// <param name="PositionMs">送った時点の位置。端末は playing の間、自分の時計で進める。</param>

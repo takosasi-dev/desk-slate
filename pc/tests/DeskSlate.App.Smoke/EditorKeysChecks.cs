@@ -57,6 +57,23 @@ internal static partial class Program
             Fresh(CheckPanelDrag);
             Fresh((h, v, ed) => CheckPanelDrop(h, ed, Path.GetDirectoryName(paths.Settings)!));
             Fresh(CheckGallery);
+            Fresh(CheckActTurns);
+            Fresh(CheckActFaces);
+            Fresh(CheckFolderPlace);
+            Fresh(CheckFolderSwap);
+            Fresh(CheckFolderPages);
+            Fresh((h, v, ed) => CheckSoundFields(h, v, ed, Path.GetDirectoryName(paths.Settings)!));
+            Fresh((h, v, ed) => CheckSoundOutputs(h, v, ed, fakes));
+            Fresh(CheckVolumeSlide);
+            Fresh((h, v, ed) => CheckSoundDrop(h, v, ed, Path.GetDirectoryName(paths.Settings)!));
+            Fresh((h, v, ed) => CheckTimerFields(h, v, ed, Path.GetDirectoryName(paths.Settings)!));
+            Fresh((h, v, ed) => CheckAudioActs(h, v, ed, fakes));
+            Fresh(CheckLiveOwn);
+            Fresh((h, v, ed) => CheckCloseFields(h, v, ed, fakes));
+            Fresh(CheckRandomFields);
+            Fresh(CheckFolderOpen);
+            Fresh(CheckActTabs);
+            Fresh(CheckRefusedBack);
             Fresh(CheckPageList);
             Fresh(CheckDraftUndo);
             Fresh(CheckFixDraft);
@@ -99,8 +116,10 @@ internal static partial class Program
             Fresh(CheckStill);
             Fresh(CheckStages);
             Check(fakes.Opener.Opens == 0 && fakes.Keys.Sends == 0 && fakes.Scripts.Starts == 0, "編集の間に、開く・キー・スクリプトは 1 つも動かない");
+            Check(fakes.Sounds.Played.Count == 0 && fakes.Audio.Switches.Count == 0 && fakes.Audio.Sets.Count == 0 && fakes.Mic.Sets == 0 && fakes.Focus.Calls == 0, "音・再生デバイス・音量・マイク・閉じるも、1 つも動かない");
         });
         CheckLongTry(paths);
+        CheckActTry(paths);
         CheckPictureStuck(paths);
         CheckImportPictures(paths);
     }
@@ -518,8 +537,11 @@ internal static partial class Program
             return Keys();
         }
 
-        Check(Keys().Count == 23 && ed.Gallery.List.Items.OfType<GalleryHead>().Count() == 8, "動作の一覧は 23 行・8 つの塊");
+        Check(Keys().Count == 35 && ed.Gallery.List.Items.OfType<GalleryHead>().Count() == 10, "動作の一覧は 35 行・10 個の塊");
         Check(ActionCatalog.All.All(i => i.Name.Length is > 0 and <= PanelLimits.MaxLabel && i.Line.Length > 0 && Strings.TryGet("ActYomi_" + i.Key) is { Length: > 0 }), "どの動作にも、ラベルに入る長さの名前・説明・よみがある");
+        ed.UpdateLayout();
+        var lines = FindAll<TextBlock>(ed.Gallery.List).Where(t => t.DataContext is GalleryRow r && t.Text == r.Line).ToList();
+        Check(lines.Count == 35 && lines.All(t => t.ActualHeight is > 0 and < 20), $"どの説明も、右の欄の幅で 1 行に入る: {lines.Count} 行、割れた物: {string.Join(" | ", lines.Where(t => t.ActualHeight >= 20).Select(t => t.Text))}");
         foreach (var item in ActionCatalog.All)
         {
             Check(Find(item.Name).Contains(item.Key) && Strings.Get("ActYomi_" + item.Key).Split(' ').All(y => Find(y).Contains(item.Key)), $"名前でも、よみのどれでも見つかる: {item.Key}");
@@ -528,7 +550,7 @@ internal static partial class Program
         Check(Find("OBS と無関係な語").Count == 0 && ed.Gallery.None.Visibility == Visibility.Visible, "当たらなければ、無いと出す");
         Check(Find("ｃｔｒｌ").Contains("keys") && Find("CTRL").Contains("keys"), "全角・大文字でも同じ");
         ed.Gallery.FilterBox.Text = "";
-        Check(Keys().Count == 23 && ed.Gallery.None.Visibility != Visibility.Visible, "空にすると全部に戻る");
+        Check(Keys().Count == 35 && ed.Gallery.None.Visibility != Visibility.Visible, "空にすると全部に戻る");
 
         // PC でオフ: 置けるが、そう添える
         Await(host.ApplySettingsAsync(host.Settings with { AllowPowerActions = false, AllowScriptActions = false, AllowKeyActions = true }));
@@ -544,19 +566,21 @@ internal static partial class Program
 
         // どの動作も、既定の名前・色・記号で置ける
         ed.OpenPage("chat");
+        var bare = HandState(host);
         foreach (var item in ActionCatalog.All)
         {
             ed.CreateAt(0, 0, item);
             var made = Saved(host, ed.SelectedId);
-            Check(made?.Label == item.Name && made.Color == item.Color && made.Icon == item.Icon && ActionCatalog.Of(ed.Draft?.Action) == item, $"置いた時の名前・色・記号: {item.Key}");
+            Check(made?.Label == item.Name && made.Color == item.Color && made.Icon == item.Icon && made.Live == (item.Key == "output" ? "output" : null) && ActionCatalog.Of(ed.Draft?.Action, host.Settings.Panel) == item, $"置いた時の名前・色・記号・値: {item.Key}");
             ed.Undo();
+            Check(HandState(host) == bare, $"元に戻す 1 回で、置く前と同じ: {item.Key}");
         }
 
-        // 中の一覧(トグルの側)には、トグル・マルチ・押している間だけ が無い
+        // 中の一覧(トグルの側)には、トグル・マルチと、押し方に自分の意味がある物と、フォルダが無い
         ed.OpenPage("work");
         ed.SelectButton("b");
         ed.Fields.OpenGallery();
-        Check(ed.Fields.Gallery.Rows.Select(r => r.Item.Key).Order().SequenceEqual(ActionCatalog.All.Select(i => i.Key).Except(["toggle", "multi", "hold"]).Order()), "トグルの側の一覧には、入れられる物だけ");
+        Check(ed.Fields.Gallery.Rows.Select(r => r.Item.Key).Order().SequenceEqual(ActionCatalog.All.Select(i => i.Key).Except(["toggle", "multi", "hold", "micHold", "random", "timer", "stopwatch", "counter", "volDial", "folder"]).Order()), "トグルの側の一覧には、入れられる物だけ");
         ed.Fields.CloseGallery();
     }
 

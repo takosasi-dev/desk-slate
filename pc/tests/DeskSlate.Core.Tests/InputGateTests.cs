@@ -33,7 +33,7 @@ public class InputGateTests
     }
 
     [Fact]
-    public void 表は操作19種と状態4つの全部を持つ()
+    public void 表は操作22種と状態4つの全部を持つ()
     {
         var rows = Vectors().Select(r => (Op: (string)r[0], State: (string)r[1])).ToList();
         Assert.Equal(Enum.GetValues<Operation>().Length * 4, rows.Distinct().Count());
@@ -67,7 +67,7 @@ public class InputGateTests
     public void 新しい種類は機能_パネル_のオフで断る()
     {
         var gate = new GateState(true, AllOn with { Features = new Features { Panel = false } }, "notepad.exe");
-        Operation[] added = [Operation.ButtonText, Operation.ButtonToggle, Operation.ButtonMulti, Operation.ButtonPage, Operation.ButtonAudio, Operation.ButtonApp, Operation.ButtonPower];
+        Operation[] added = [Operation.ButtonText, Operation.ButtonToggle, Operation.ButtonMulti, Operation.ButtonPage, Operation.ButtonAudio, Operation.ButtonApp, Operation.ButtonPower, Operation.ButtonSound, Operation.ButtonTimer, Operation.ButtonClose];
         Assert.All(added, op => Assert.Equal(GateVerdict.Disabled, InputGate.Decide(op, gate)));
     }
 

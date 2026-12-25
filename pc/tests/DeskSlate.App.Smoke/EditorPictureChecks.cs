@@ -1,4 +1,4 @@
-// パネルの編集の記号の確かめ: 自分の画像(選ぶ・エクスプローラーから落とす・待つ間に移る・読めない・しまえない・ファイルが無い)、記号 48 個、ラベルの無い鍵の大きな記号、長く押す印。
+// パネルの編集の記号の確かめ: 自分の画像(選ぶ・エクスプローラーから落とす・待つ間に移る・読めない・しまえない・ファイルが無い)、記号 57 個、ラベルの無い鍵の大きな記号、長く押す印。
 // 画像は全部ここで作る(依頼者のファイルは読まない)。選ぶ窓は偽の選び口、落とすのは本物の DragOver・Drop のイベントを部品に渡す。
 using System.IO;
 using System.Reflection;
@@ -152,11 +152,15 @@ internal static partial class Program
         ed.SelectButton("a");
         ed.Apply(d => d with { Label = "直した" });
         var then = host.Backups.Read(kept)!;
-        read = ed.UsePictureAsync("a", sideB: false, blue);
-        _ = host.ApplySettingsAsync(s => SettingsBackup.Restore(s, then)); // RestoreAsync の中身。待つと読み終わりが先に来うるので、待たない
-        view.Refresh();
-        before = HandState(host);
-        Check(Saved(host, "a")!.Label == "A" && !read.IsCompleted, "読み終わる前に、控えに戻っている");
+        lock (host.Pictures) // しまう手前で待たせる(機械が混んでいると、控えに戻す前に読み終わる)
+        {
+            read = ed.UsePictureAsync("a", sideB: false, blue);
+            _ = host.ApplySettingsAsync(s => SettingsBackup.Restore(s, then)); // RestoreAsync の中身。待つと読み終わりが先に来うるので、待たない
+            view.Refresh();
+            before = HandState(host);
+            Check(Saved(host, "a")!.Label == "A" && !read.IsCompleted, "読み終わる前に、控えに戻っている");
+        }
+
         Await(read);
         Check(HandState(host) == before, "待つ間に設定の控えに戻したら、捨てる");
     }
@@ -272,7 +276,7 @@ internal static partial class Program
 
         Over(0, 0, red);
         HandFiles(board.Host, DragDrop.DropEvent, HandMid(ed, 0, 0), red);
-        Check(!Shown(board.LandMark) && ed.SelectedId == "a" && ed.IsReading("a", sideB: false), "落とすと、そのボタンを選んで読み始める");
+        Check(!Shown(board.LandMark) && ed.SelectedId == "a" && (ed.IsReading("a", sideB: false) || PictureColor(ed, Saved(host, "a")!.Icon) == Colors.Red), "落とすと、そのボタンを選んで読み始める(もう読み終わっていてもよい)");
         Check(WaitFor(() => PictureColor(ed, Saved(host, "a")!.Icon) == Colors.Red) && Saved(host, "a") is { Label: "A", Action: MediaAction } && HandPage(host, ed).Buttons.Count == 3, "落とした画像が、そのボタンの記号になる(動作とラベルは変わらない)");
         HandFiles(board.Host, DragDrop.DropEvent, HandMid(ed, 1, 0), blue);
         Check(HandAt(host, ed, 1, 0) is { Action: OpenAction { Kind: "file" } open } && open.Target == blue, "空のマスに落とした画像は、今までどおり「開く」のボタン");
@@ -323,14 +327,14 @@ internal static partial class Program
         Check(WaitFor(() => PictureColor(ed, Saved(host, "b")!.Icon) == Colors.Blue) && Saved(host, "b")?.Action is ToggleAction a && PictureColor(ed, a.IconB) == Colors.Red, "A の記号の欄に落とせば A の記号に");
     }
 
-    /// <summary>記号の一覧: 48 個が名前と字形付きで並び、新しい名前でも絞り込める。</summary>
+    /// <summary>記号の一覧: 57 個が名前と字形付きで並び、新しい名前でも絞り込める。</summary>
     private static void CheckIconChoices(AppHost host, MainView view, PanelEditor ed)
     {
         var (pick, pickB) = (ed.Inspector.IconPick, ed.Inspector.IconBPick);
         ed.SelectButton("a");
         pick.Open();
         Layout(view);
-        Check(PanelLimits.Icons.Count == 48 && pick.Choices.Count == 50 && pickB.Choices.Count == 49 && pick.Choices.All(c => (c.Glyph.Length == 1) == c.Symbol is null && c.Name.Length > 0 && c.Name != c.Key) && pick.Choices.Select(c => c.Name).Distinct().Count() == 50, "記号は 48 個(と、なし・アプリのアイコン)。どれにも名前と字形がある");
+        Check(PanelLimits.Icons.Count == 57 && pick.Choices.Count == 59 && pickB.Choices.Count == 58 && pick.Choices.All(c => (c.Glyph.Length == 1) == c.Symbol is null && c.Name.Length > 0 && c.Name != c.Key) && pick.Choices.Select(c => c.Name).Distinct().Count() == 59, "記号は 57 個(と、なし・アプリのアイコン)。どれにも名前と字形がある");
         foreach (var key in new[] { "monitor", "headphones", "chat", "calendar", "trash", "game", "image", "bolt" })
         {
             pick.FilterBox.Text = Strings.Get("Icon_" + key);
@@ -381,6 +385,16 @@ internal static partial class Program
             Check(!diff.IsEmpty && Rect.Inflate(box, 1.5, 1.5).Contains(diff) && diff.Width > size * 0.5, $"{what}の印は、面の右上の {size} dp の四角の中: {diff}");
             Check(diff.Height > diff.Width * 0.4 == tall, $"{what}の印の形(横並びの点 3 つは平たく、下向きの矢は高い): {diff}");
         }
+
+        // 輪の入らない低い升のつまみ: 端末と同じく、下の縁に音量の線(左右 12・下 5・太さ 3 dp、見本は半分)
+        var (lw, lh) = KeyFit.Cell(6, 5);
+        var dial = new KeyLook("音量", "teal", Glyphs.SymbolOf("volUp"), null, "50%", Lit: false, Hold: false, Dial: true);
+        Check(DialFit.Of(KeyFit.Of((float)lw, (float)lh), true) is null, $"この升には輪が入らない: {lw}×{lh}");
+        var low = FaceBits(dial, lw, lh);
+        var ink = ((SolidColorBrush)Application.Current.FindResource("BtnTealInk")).Color;
+        var y = (int)(lh - 4 - 5 - 1.5);
+        bool Teal(double x) => (int)(((y * (int)lw) + (int)x) * 4) is var i && Math.Abs(low[i] - ink.B) + Math.Abs(low[i + 1] - ink.G) + Math.Abs(low[i + 2] - ink.R) < 24;
+        Check(Teal(lw * 0.2) && Teal(lw * 0.45) && !Teal(lw * 0.6) && !Teal(6), $"低い升のつまみの、下の縁の線: y={y}");
     }
 
     /// <summary>鍵 1 つを等倍で描いた画素。</summary>

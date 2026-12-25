@@ -6,6 +6,7 @@ using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Windows;
 using DeskSlate.Core;
+using DeskSlate.Link;
 using DeskSlate.Platform;
 
 namespace DeskSlate.App;
@@ -43,15 +44,15 @@ public partial class App : Application
             splash.Show(autoClose: false, topMost: false);
         }
 
-        if (TryCreateHost(() => new AppHost(), text => MessageBox.Show(text, "DeskSlate", MessageBoxButton.OK, MessageBoxImage.Error)) is not { } host)
+        FileLog Log() => _host?.Log ?? new FileLog(DataPaths.Resolve().LogDir, SystemClock.Instance); // AppHost を作る途中で落ちた時も残す
+        LogCrashes(Log);
+        if (TryCreateHost(() => new AppHost(), Log, text => MessageBox.Show(text, "DeskSlate", MessageBoxButton.OK, MessageBoxImage.Error)) is not { } host)
         {
             Shutdown(1);
             return;
         }
 
         _host = host;
-        AppDomain.CurrentDomain.UnhandledException += (_, x) => host.Log.Write($"落ちた: {(x.ExceptionObject is Exception ex ? Loops.Describe(ex) : "不明")}"); // 止められないので、理由だけ残す
-        TaskScheduler.UnobservedTaskException += (_, x) => host.Log.Write($"待っていない処理が失敗していた: {Loops.Describe(x.Exception)}");
         Strings.UseLanguage(host.Settings.Language); // 窓を作る前に 1 回だけ(次の起動から変わる)
         _main = new MainWindow(host);
         MainWindow = _main;
@@ -78,6 +79,13 @@ public partial class App : Application
         }
     }
 
+    /// <summary>思わぬ例外で落ちる前に、理由をログに残す(ここまで来たら止められない)。だれも待っていない処理の失敗も残す。</summary>
+    internal static void LogCrashes(Func<FileLog> log)
+    {
+        AppDomain.CurrentDomain.UnhandledException += (_, x) => log().Write($"落ちた: {(x.ExceptionObject is Exception ex ? Loops.Describe(ex) : "不明")}");
+        TaskScheduler.UnobservedTaskException += (_, x) => log().Write($"待っていない処理が失敗していた: {Loops.Describe(x.Exception)}");
+    }
+
     /// <summary>起動画面を、メインの窓が描き終えたら消す。開く途中で思わぬ例外が出ると、描き終えた知らせは来ないので、その時も消す。</summary>
     internal void EndSplash(SplashScreen splash, Window main)
     {
@@ -102,10 +110,10 @@ public partial class App : Application
     internal static bool ShowsWindow(IEnumerable<string> args) => !args.Contains(StartupRegistration.TrayArgument);
 
     /// <summary>
-    /// 部品を作る。データのファイルを読めなければ(ほかのアプリが 3 秒より長く握っている・権限が無い)、知らせて null。
+    /// 部品を作る。データのファイルを読めなければ(ほかのアプリが 3 秒より長く握っている・権限が無い)、理由をログに残し、知らせて null。
     /// 既定値で始めると次の保存で元の設定を消してしまうので、始めない。
     /// </summary>
-    internal static AppHost? TryCreateHost(Func<AppHost> create, Action<string> tell)
+    internal static AppHost? TryCreateHost(Func<AppHost> create, Func<FileLog> log, Action<string> tell)
     {
         try
         {
@@ -113,6 +121,7 @@ public partial class App : Application
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            log().Write($"始められない: {Loops.Describe(ex)}");
             tell(Strings.Get("Start_Failed"));
             return null;
         }

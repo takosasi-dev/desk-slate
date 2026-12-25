@@ -183,7 +183,7 @@ internal static partial class Program
     {
         File.WriteAllText(paths.Settings, SettingsStore.Serialize(settings with { Port = FreePort(), MixerPollMs = 200 }));
         var host = new AppHost(new FakeRunKey(), new FakeAdb(), new FakeHotKeys().Register, null, f.Opener, f.Keys, f.Scripts, f.Foreground, f.Running,
-            audio, f.Clipboard, f.Metrics, f.Probes, f.Sensors, f.SensorTask, f.Quake, f.Resume.Watch, f.Power, f.Mic, f.Windows, f.NowPlaying, f.Icons, f.Focus);
+            audio, f.Clipboard, f.Metrics, f.Probes, f.Sensors, f.SensorTask, f.Quake, f.Resume.Watch, f.Power, f.Mic, f.Windows, f.NowPlaying, f.Icons, f.Focus, f.Sounds);
         var main = new MainWindow(host);
         try
         {
@@ -823,8 +823,7 @@ internal static partial class Program
             Check(Same(Saved("b"), b) && host.Settings.MixerCurrentPreset == "a" && Card("a").Current && !Card("b").CanUndo && Card("b").Status == Strings.Get("Mixer_PutBack") && Part("b", "ApplyButton").Visibility == Visibility.Visible,
                 $"上書き: 「元に戻す」で中身と、使用中だった物が戻る: {Saved("b").MasterVolume}/{host.Settings.MixerCurrentPreset}");
             audio.Change(x => x with { MasterVolume = 0.5f });
-            Read(4);
-            Check(Same(Saved("b"), b) && WaitFor(() => Saved("a").MasterVolume == 50), "上書き: 戻した後に音量を変えても、戻した物へは書き戻されない(使用中の物だけに保存される)");
+            Check(WaitFor(() => { Read(); return Saved("a").MasterVolume == 50; }) && Same(Saved("b"), b), "上書き: 戻した後に音量を変えても、戻した物へは書き戻されない(使用中の物だけに保存される)");
 
             // 2 度上書き・間に名前を変えた
             Check(mv.OverwritePreset("b"), "上書き 1 回目");

@@ -84,8 +84,10 @@ public sealed class ScanServiceTests
     public async Task AC28_打てない物は_not_typable_で何も送らない()
     {
         var r = await Scan().HandleAsync(new ScanTextMsg(2, "QR_CODE", "日本語"), default);
+        var tooMany = await Scan().HandleAsync(new ScanTextMsg(3, "QR_CODE", new string('A', 257)), default);
 
         Assert.Equal(new ScanResultMsg(2, false, Reasons.NotTypable), r);
+        Assert.Equal(new ScanResultMsg(3, false, Reasons.NotTypable), tooMany);
         Assert.Empty(_keys.Calls);
     }
 

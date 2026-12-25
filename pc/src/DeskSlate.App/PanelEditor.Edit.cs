@@ -24,16 +24,16 @@ public partial class PanelEditor
     /// 普段の動作・見た目・長く押した時の設定は、普段の動作が登録できた時に一緒に入れる。先に見た目だけを入れると、端末で名前と動く物が食い違い、
     /// 「長く押した時だけ」を先に外すと、まだ前のままの動作(スリープなど)が短い押下で動く。長く押した時の動作だけが書きかけなら、そこを除いて保存する。
     /// </summary>
-    internal void Apply(Func<PanelButtonDef, PanelButtonDef> change)
+    internal void Apply(Func<PanelButtonDef, PanelButtonDef> change, PanelPageDef? folder = null)
     {
         if (_draft is { } d)
         {
-            ApplyTo(d.Id, change);
+            ApplyTo(d.Id, change, folder);
         }
     }
 
-    /// <summary>選んでいないボタンにも使える Apply(読み終えた画像を、頼んだボタンへ入れる)。もう無いボタンなら何もしない。</summary>
-    private void ApplyTo(string id, Func<PanelButtonDef, PanelButtonDef> change)
+    /// <summary>選んでいないボタンにも使える Apply(読み終えた画像を、頼んだボタンへ入れる)。もう無いボタンなら何もしない。folder は、一緒に足すページ。</summary>
+    private void ApplyTo(string id, Func<PanelButtonDef, PanelButtonDef> change, PanelPageDef? folder = null)
     {
         if (_host is not { } host || DropIfChanged(host) || host.Settings.Panel.Find(id) is not ({ Id: var pageId }, { } saved))
         {
@@ -47,13 +47,14 @@ public partial class PanelEditor
         }
 
         var drafts = _drafts.Remove(d.Id);
-        var ok = new[] { d, d with { LongAction = saved.LongAction, LongOnly = saved.LongOnly } }.FirstOrDefault(x => CanSave(x, saved, host.Settings.Panel));
+        var panel = PanelEdit.AddPage(host.Settings.Panel, folder);
+        var ok = new[] { d, d with { LongAction = saved.LongAction, LongOnly = saved.LongOnly } }.FirstOrDefault(x => CanSave(x, saved, panel));
         if (ok != d)
         {
             drafts = drafts.SetItem(d.Id, d);
         }
 
-        Save(p => ok is null ? p : PanelEdit.ReplacePage(p, pageId, pg => pg with { Buttons = [.. pg.Buttons.Select(b => b.Id == ok.Id ? ok : b)] }), drafts);
+        Save(p => PanelEdit.ReplacePage(PanelEdit.AddPage(p, folder), pageId, pg => ok is null ? pg : pg with { Buttons = [.. pg.Buttons.Select(b => b.Id == ok.Id ? ok : b)] }), drafts);
     }
 
     /// <summary>保存できる形か。前から保存してある動作は、今は登録できない形(読めない動作・消したページへの切り替えなど)でも、そのまま残せる。</summary>
@@ -61,7 +62,7 @@ public partial class PanelEditor
     {
         var (usual, longer) = (x.Action == saved.Action, x.LongAction == saved.LongAction && x.LongOnly == saved.LongOnly);
         return PanelRules.CheckLooks(x) is null && (usual || PanelRules.CheckAction(x.Action, panel) is null)
-            && ((usual && longer) || PanelRules.CheckLong(x, panel) is not { } code || (longer && code != "long_hold")); // long_hold は、普段の動作を替えた事で起きる
+            && ((usual && longer) || PanelRules.CheckLong(x, panel) is null || (longer && !x.Action.OwnTouch)); // 押し方が重なるのは、普段の動作を替えた事で起きる
     }
 
     /// <summary>今直している動作を next に差し替えて Apply する。</summary>
@@ -85,19 +86,20 @@ public partial class PanelEditor
             return;
         }
 
-        if (_draft is not { } d)
+        if (_draft is not { } d || _host?.Settings.Panel is not { } panel)
         {
             return;
         }
 
-        var (root, before) = (d.Action is not (ToggleAction or MultiAction), ActionCatalog.Of(d.Action));
+        var (root, before) = (d.Action is not (ToggleAction or MultiAction), ActionCatalog.Of(d.Action, panel));
         var next = d with { Action = Replace(d.Action, _part, edit.Action) };
-        if (root && ActionCatalog.Of(next.Action) is { } after && after != before)
+        if (root && ActionCatalog.Of(next.Action, panel) is { } after && after != before)
         {
-            next = ActionCatalog.Dress(next, before, after.Name, after.Color, after.Icon); // 「開く」の種類や音量の操作を、欄の中で替えた
+            next = ActionCatalog.Dress(next, before, after); // 「開く」の種類・音量の操作・移るページを、欄の中で替えた
         }
 
-        if (edit.Label is { } label && (next.Label.Length == 0 || next.Label == Strings.Get("Btn_NewLabel") || next.Label == ActionCatalog.Of(next.Action)?.Name))
+        if (edit.Label is { } label && (next.Label.Length == 0 || next.Label == Strings.Get("Btn_NewLabel") || next.Label == ActionCatalog.Of(next.Action, panel)?.Name
+            || (root && new[] { d.Action, panel.Find(d.Id)?.Button.Action }.OfType<ButtonAction>().Any(a => next.Label == PanelEdit.NameOf(a))))) // 前に選んだ物から付いたままの名前も(閉じる相手を選び直したのに、前の名前が残らないように)。間に登録できない物をはさんでも、保存してある物の名前で分かる
         {
             next = next with { Label = label };
         }
@@ -117,7 +119,8 @@ public partial class PanelEditor
     internal void ChangeAction(ActionItem item, bool inner, bool isLong = false)
     {
         var now = inner ? CurrentOf(isLong) : _draft is null ? null : RootOf(_draft, isLong);
-        var before = ActionCatalog.Of(now);
+        var panel = inner || isLong ? null : _host?.Settings.Panel; // 中の一覧と長い方の一覧には「フォルダ」が無いので、「ページへ移る」と見る
+        var before = ActionCatalog.Of(now, panel);
         if (_draft is not { } d || before == item || (now is null && !isLong)) // 長く押した時の動作は、ここで初めて決まる事がある
         {
             return;
@@ -130,30 +133,52 @@ public partial class PanelEditor
         }
         else
         {
+            var kept = _kinds.GetValueOrDefault((d.Id, isLong, item.Key));
+            kept = ActionCatalog.Of(kept, panel) == item ? kept : null; // 前のフォルダを消したか、普段のページにした
+            PanelPageDef? folder = null;
+            if (kept is null && !NewFolder(item, out folder))
+            {
+                return;
+            }
+
             if (before is not null)
             {
                 _kinds[(d.Id, isLong, before.Key)] = now!;
             }
 
-            var next = turned ?? _kinds.GetValueOrDefault((d.Id, isLong, item.Key)) ?? item.Make(DefaultPageId());
+            var next = turned ?? kept ?? item.Make(folder?.Id ?? DefaultPageId());
             PartOf(isLong) = 0;
-            var icon = next is OpenAction { Kind: "app", Target.Length: > 0 } ? PanelLimits.ExeIcon : item.Icon; // 前に書いたアプリに戻した時は、アイコンも戻す
-            Apply(x => isLong ? With(x, isLong, next) : ActionCatalog.Dress(x with { Action = next }, before, item.Name, item.Color, icon));
+            var icon = next is OpenAction { Kind: "app", Target.Length: > 0 } ? PanelLimits.ExeIcon : null; // 前に書いたアプリに戻した時は、アイコンも戻す
+            Apply(x => isLong ? With(x, isLong, next) : ActionCatalog.Dress(x with { Action = next }, before, item, folder?.Name, icon), folder);
         }
 
         Inspector.FocusNeed(isLong);
     }
 
-    /// <summary>中身を引き継げる替え方: 「キーを送る」と「押している間だけ」はキー、音量の上げる・下げる・ミュートは対象。引き継げなければ null。</summary>
+    /// <summary>中身を引き継げる替え方: 「キーを送る」と「押している間だけ」はキー、音量の上げる・下げる・ミュート・決まった値・つまみは対象と量、マルチと「どれか 1 つ」は段。引き継げなければ null。</summary>
     private static ButtonAction? Turn(ButtonAction now, ButtonAction to) => (now, to) switch
     {
         (KeysAction { Steps.Count: > 0 } k, KeysAction t) => k with { Hold = t.Hold },
-        (AudioAction { Target: not "mic", Command: not "preset" } a, AudioAction { Target: not "mic", Command: not "preset" } t) => a with { Command = t.Command },
+        (AudioAction { Target: not "mic", Command: not ("preset" or "output") } a, AudioAction { Target: not "mic", Command: not ("preset" or "output") } t) => t with { Target = a.Target, Step = a.Step },
+        (MultiAction m, MultiAction t) => m with { Random = t.Random },
         _ => null,
     };
 
-    /// <summary>「ページへ移る」の最初の行き先: 今のページでない最初のページ(無ければ今のページ)。</summary>
-    private string DefaultPageId() => _host?.Settings.Panel.Pages.FirstOrDefault(p => p.Id != _pageId)?.Id ?? _pageId ?? "";
+    /// <summary>「ページへ移る」の最初の行き先: 今のページでない最初のページ。普段のページが先(無ければフォルダ、それも無ければ今のページ)。</summary>
+    private string DefaultPageId() => _host?.Settings.Panel.Pages.Where(p => p.Id != _pageId).OrderBy(p => p.Folder).FirstOrDefault()?.Id ?? _pageId ?? "";
+
+    /// <summary>「フォルダ」の行なら、今のページから開く新しいページを用意する(パネルに足すのは、ボタンと同じ 1 回の保存)。ページの数が上限なら、そう断って偽。ほかの行では何もしない。</summary>
+    private bool NewFolder(ActionItem item, out PanelPageDef? folder)
+    {
+        folder = null;
+        if (item.Key != "folder" || _host is not { } host || CurrentPage is not { } page)
+        {
+            return true;
+        }
+
+        folder = HasRoomForPage(host) ? PanelEdit.Folder(host.Settings.Panel, page) : null;
+        return folder is not null;
+    }
 
     // ===== マルチのステップ =====
 
@@ -228,11 +253,14 @@ public partial class PanelEditor
         }
     }
 
-    /// <summary>そのマスに、動作の既定の名前と色と記号でボタンを作って選び、右の欄の最初に決める所へフォーカスを置く。</summary>
+    /// <summary>そのマスに、動作の既定の名前と色と記号でボタンを作って選び、右の欄の最初に決める所へフォーカスを置く。フォルダは、開く先のページも一緒に作る。</summary>
     internal void CreateAt(int row, int col, ActionItem item)
     {
-        Create([new PanelButtonDef { Label = item.Name, Color = item.Color, Icon = item.Icon, Action = item.Make(DefaultPageId()) }], row, col);
-        Inspector.FocusNeed();
+        if (NewFolder(item, out var folder))
+        {
+            Create([new PanelButtonDef { Label = folder?.Name ?? item.Name, Color = item.Color, Icon = item.Icon, Live = item.Live, Action = item.Make(folder?.Id ?? DefaultPageId()) }], row, col, folder);
+            Inspector.FocusNeed();
+        }
     }
 
     private void OnSlotApps(object sender, RoutedEventArgs e) => ShowSlotApps();
@@ -285,16 +313,16 @@ public partial class PanelEditor
 
     /// <summary>
     /// ボタンを、そのマスから順に空いている所へ作り、最後の物を選ぶ(空きが足りなければ、置けた所まで)。1 回の「元に戻す」で全部戻る。
-    /// まだ登録できない動作(行き先の無い「開く」など)は書きかけに入れ、端末へは押しても何も起きない仮の動作で出す。
+    /// まだ登録できない動作(行き先の無い「開く」など)は書きかけに入れ、端末へは押しても何も起きない仮の動作で出す。folder は、一緒に足すページ。
     /// </summary>
-    private void Create(IEnumerable<PanelButtonDef> buttons, int row, int col)
+    private void Create(IEnumerable<PanelButtonDef> buttons, int row, int col, PanelPageDef? folder = null)
     {
         if (CurrentPage is not { } page || _host is not { } host)
         {
             return;
         }
 
-        var (added, drafts, full) = (new List<PanelButtonDef>(), _drafts, false);
+        var (added, drafts, full, panel) = (new List<PanelButtonDef>(), _drafts, false, PanelEdit.AddPage(host.Settings.Panel, folder));
         foreach (var b in buttons)
         {
             if (PanelEdit.FreeSlot(page with { Buttons = [.. page.Buttons, .. added] }, row, col) is not { } at)
@@ -304,7 +332,7 @@ public partial class PanelEditor
             }
 
             var made = b with { Id = PanelEdit.NewId(), Row = at.Row, Col = at.Col };
-            if (PanelRules.CheckLooks(made) is not null || PanelRules.CheckAction(made.Action, host.Settings.Panel) is not null)
+            if (PanelRules.CheckLooks(made) is not null || PanelRules.CheckAction(made.Action, panel) is not null)
             {
                 drafts = drafts.SetItem(made.Id, made);
                 made = made with { Action = PanelEdit.Blank(page.Id), Icon = made.Icon == PanelLimits.ExeIcon ? null : made.Icon };
@@ -315,7 +343,7 @@ public partial class PanelEditor
 
         if (added.Count > 0)
         {
-            Save(p => PanelEdit.ReplacePage(p, page.Id, pg => pg with { Buttons = [.. pg.Buttons, .. added] }), drafts);
+            Save(p => PanelEdit.ReplacePage(PanelEdit.AddPage(p, folder), page.Id, pg => pg with { Buttons = [.. pg.Buttons, .. added] }), drafts);
             Select(added[^1].Id, null);
         }
 

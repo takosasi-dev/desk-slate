@@ -1,12 +1,36 @@
-// T1 パネルの決まり(時刻は引数でもらう純粋な部分): ページの決め方(新しい並び・ShowPage と force)、ボタンに出す値(ButtonLive)、
+// T1 パネルの決まり(時刻は引数でもらう純粋な部分): ページの決め方(新しい並び・ShowPage と force・フォルダと戻り道)、ボタンに出す値(ButtonLive)、鳴っているタイマー、
 // 押下の追跡(pressId・2 秒の応答なし・結果を出す長さ・遅れて届いた結果)、押している間だけのボタンの送り直しと離す、送る関所、
 // 結果の理由から重ねる文(画面設計書 §4.2 の表)。
 // Compose を参照しない(JVM の単体テストで確かめる)。押下の追跡はメインスレッドだけで触る。
 package io.github.takosasidev.deskslate
 
 object Pages {
-    /** 新しい並びが届いた: 今のページが残っていればそのまま、無ければ先頭(ページが無ければ null)。 */
-    fun afterLayout(layout: PanelLayout, current: String?): String? = layout.page(current)?.id ?: layout.pages.firstOrNull()?.id
+    /** ページの並び(札となぞって送る列)に出す物: フォルダでないページ。全部がフォルダなら(PC は作らない)全部。 */
+    fun row(layout: PanelLayout): List<PanelPage> = layout.pages.filter { !it.folder }.ifEmpty { layout.pages }
+
+    /** 札と列が指すページ(並びにある物): 今のページ。フォルダの中なら、開いた時にいたページ(分からなければ先頭。ページが無ければ null)。 */
+    fun base(layout: PanelLayout, current: String?, trail: List<String>): String? {
+        val row = row(layout).map { it.id }
+        return current.takeIf { it in row } ?: trail.lastOrNull { it in row } ?: row.firstOrNull()
+    }
+
+    /** 開いているフォルダ(並びに無いページ)。フォルダの外なら null。 */
+    fun folder(layout: PanelLayout, current: String?): PanelPage? = layout.page(current)?.takeIf { it !in row(layout) }
+
+    /** 新しい並びが届いた: 今のページが残っていればそのまま、無ければ [back] と同じ(ページが無ければ null)。 */
+    fun afterLayout(layout: PanelLayout, current: String?, trail: List<String> = emptyList()): String? = layout.page(current)?.id ?: back(layout, trail)
+
+    /** フォルダから戻る先: 来た道の最後の、まだあるページ。無ければ並びの先頭。 */
+    fun back(layout: PanelLayout, trail: List<String>): String? = trail.lastOrNull { layout.page(it) != null } ?: row(layout).firstOrNull()?.id
+
+    /**
+     * [from] から [to] へ移った後の戻り道(後ろが新しい)。フォルダへ入れば [from] を足し、道の途中のフォルダへ戻ればそこまで切る。
+     * ふつうのページへ出たら空。消えたページは道からも落とす。
+     */
+    fun trail(layout: PanelLayout?, from: String?, to: String?, trail: List<String>): List<String> {
+        if (layout?.page(to)?.folder != true) return emptyList()
+        return (if (from == null) trail else trail + from).takeWhile { it != to }.filter { layout.page(it) != null }
+    }
 
     /**
      * ShowPage(FR-11): 自動の切り替えがオンか、ボタン(ページへ移る)からの [force] のとき、そのページが並びにあれば移る。
@@ -37,6 +61,29 @@ object Live {
         if (v.isNullOrEmpty()) return null
         return if (v.codePointCount(0, v.length) <= MAX) v else v.substring(0, v.offsetByCodePoints(0, MAX))
     }
+}
+
+/** 鳴っているタイマー 1 つ。[until] を過ぎたら、PC から何も届かなくても帯を消す。 */
+data class Ring(val buttonId: String, val until: Long)
+
+/** 鳴っているタイマー(TimerDone で足し、触って止めるまで上の帯に出す。古い順)。 */
+object Ringing {
+    /** 帯を出しておく上限。PC が点滅させる 1 分より少し長く(値が届かなくなっても、帯が残り続けないように)。 */
+    const val MAX_MS = 65_000L
+    private const val ZERO = "0:00"
+
+    fun start(ringing: List<Ring>, buttonId: String, now: Long): List<Ring> = stop(ringing, buttonId) + Ring(buttonId, now + MAX_MS)
+
+    fun stop(ringing: List<Ring>, buttonId: String): List<Ring> = ringing.filter { it.buttonId != buttonId }
+
+    /** 時が進んだ: 上限を過ぎた物を消す。 */
+    fun tick(ringing: List<Ring>, now: Long): List<Ring> = ringing.filter { it.until > now }
+
+    /** 値が届いた: 「0:00」から別の値に変わったタイマーは、止まった(押した・PC の 1 分が過ぎた・もう一度始めた)。 */
+    fun afterLive(ringing: List<Ring>, before: Map<String, String>, incoming: Map<String, String>): List<Ring> =
+        ringing.filterNot { before[it.buttonId] == ZERO && (incoming[it.buttonId] ?: ZERO) != ZERO }
+
+    fun afterLayout(ringing: List<Ring>, layout: PanelLayout): List<Ring> = ringing.filter { layout.button(it.buttonId) != null }
 }
 
 /** ボタンの上に重ねる結果。[reason] は成功なら null、2 秒返らなければ [PressTracker.NO_RESPONSE]。[until] まで出す。 */

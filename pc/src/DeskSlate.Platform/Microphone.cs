@@ -21,6 +21,31 @@ public sealed class Microphone : IMicrophone
         return true;
     }, false);
 
+    public IReadOnlyList<string> Live => Use<IReadOnlyList<string>>(devices => [.. devices.Where(d => !d.AudioEndpointVolume.Mute).Select(d => d.ID)], []);
+
+    public bool SetMuted(IReadOnlyList<string> ids, bool muted)
+    {
+        var all = true;
+        foreach (var id in ids)
+        {
+            try
+            {
+                using var enumerator = new MMDeviceEnumerator();
+                using var device = enumerator.GetDevice(id);
+                device.AudioEndpointVolume.Mute = muted;
+            }
+            catch (Exception e) when (IsGone(e))
+            {
+                all = false; // 抜かれた機器。ほかの機器は続けて変える
+            }
+        }
+
+        return all;
+    }
+
+    // CoreAudioDevice.IsCoreAudioFailure と同じ型(デバイスが消えた途中など)
+    private static bool IsGone(Exception e) => e is COMException or NotSupportedException or InvalidOperationException;
+
     private static T Use<T>(Func<List<MMDevice>, T> work, T fallback)
     {
         var devices = new List<MMDevice>();
@@ -44,9 +69,8 @@ public sealed class Microphone : IMicrophone
 
             return devices.Count == 0 ? fallback : work(devices);
         }
-        catch (Exception e) when (e is COMException or NotSupportedException or InvalidOperationException)
+        catch (Exception e) when (IsGone(e))
         {
-            // CoreAudioDevice.IsCoreAudioFailure と同じ型(デバイスが消えた途中など)
             return fallback;
         }
         finally

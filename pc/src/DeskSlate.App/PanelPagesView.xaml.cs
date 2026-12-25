@@ -21,6 +21,13 @@ public sealed class PageRow : INotifyPropertyChanged
 
     public string Name { get; internal set => Set(ref field, value); } = "";
 
+    /// <summary>フォルダのページ(端末の並びに出ず、ボタンからだけ開く)。Lost は、開くボタンがどこにも無い物。</summary>
+    public bool Folder { get; internal set => Set(ref field, value); }
+
+    public bool Lost { get; internal set => Set(ref field, value); }
+
+    public string FolderGlyph { get; } = Glyphs.PanelIcons["folder"];
+
     /// <summary>自動で出すアプリ(「chrome.exe ほか 2」。無ければ空)。Tip は全部。</summary>
     public string Apps { get; internal set => Set(ref field, value); } = "";
 
@@ -119,7 +126,7 @@ public partial class PanelPagesView : UserControl
         }
 
         _loading = true;
-        var opened = current != Selected?.Id;
+        var (opened, reachable) = (current != Selected?.Id, PanelEdit.Reachable(panel));
         while (_rows.Count > panel.Pages.Count)
         {
             _rows.RemoveAt(_rows.Count - 1);
@@ -133,13 +140,18 @@ public partial class PanelPagesView : UserControl
             }
 
             var (row, dots) = (_rows[i], PageDots.Of(page, Owner.PictureOf));
-            var apps = panel.PageRules.Where(r => r.PageId == page.Id).Select(r => r.Exe).ToList();
+            var apps = panel.PageRules.Where(r => r.PageId == page.Id && !page.Folder).Select(r => r.Exe).ToList(); // フォルダは、アプリが前に来ても出ない
             row.Editing &= row.Id == page.Id;
             (row.Id, row.Name) = (page.Id, page.Name);
             row.Dots = dots.Same(row.Dots) ? row.Dots : dots;
             row.Apps = apps.Count switch { 0 => "", 1 => apps[0], _ => Strings.Format("Page_AppsMore", apps[0], apps.Count - 1) };
             row.Approvals = approvals(page);
-            row.Status = string.Join(", ", new[] { row.Approvals > 0 ? Strings.Format("Banner_Unapproved", row.Approvals) : "", apps.Count > 0 ? Strings.Format("Page_Auto", string.Join(", ", apps)) : "" }.Where(t => t.Length > 0));
+            (row.Folder, row.Lost) = (page.Folder, !reachable.Contains(page.Id));
+            row.Status = string.Join(", ", new[]
+            {
+                row.Folder ? Strings.Get("Page_FolderMark") : "", row.Lost ? Strings.Get("Page_FolderLost") : "",
+                row.Approvals > 0 ? Strings.Format("Banner_Unapproved", row.Approvals) : "", apps.Count > 0 ? Strings.Format("Page_Auto", string.Join(", ", apps)) : "",
+            }.Where(t => t.Length > 0));
             row.Tip = row.Status.Length > 0 ? $"{page.Name}\n{row.Status}" : page.Name;
         }
 

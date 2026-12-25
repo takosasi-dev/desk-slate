@@ -35,7 +35,7 @@ public sealed class MixerServiceTests
         var m = Mixer();
         m.Refresh();
 
-        Assert.Equal(MixerService.MaxRows, m.Current.Rows.Count);
+        Assert.Equal(16, m.Current.Rows.Count);
         Assert.Equal(17, m.AllRows.Count);
         Assert.Equal("app00.exe", m.Current.Rows[0].Key);
         Assert.DoesNotContain(m.Current.Rows, r => r.Key == "app16.exe");

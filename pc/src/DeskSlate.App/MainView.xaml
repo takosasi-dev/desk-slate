@@ -606,6 +606,8 @@
                                             <Button x:Name="ApproveButton" Style="{StaticResource PrimaryButton}" Content="{local:Str Pair_Approve}" Margin="8,0,0,0" Visibility="Collapsed" IsEnabled="False" Click="OnApprove" />
                                             <Button x:Name="CancelPairButton" Content="{local:Str Pair_Cancel}" Margin="8,0,0,0" Click="OnCancelPair" />
                                         </StackPanel>
+                                        <!-- 要求を断った理由。いちばん下に足す: 番号と「許可」「拒否」の場所を、押そうとしている時に動かさない -->
+                                        <TextBlock x:Name="PairRejectText" TextWrapping="Wrap" LineHeight="20" Margin="0,14,0,0" Foreground="{DynamicResource WarningBrush}" Visibility="Collapsed" />
                                     </StackPanel>
                                 </Border>
                                 <Button x:Name="AddDeviceButton" Style="{StaticResource PrimaryButton}" MinHeight="36" HorizontalAlignment="Left" Click="OnAddDevice">

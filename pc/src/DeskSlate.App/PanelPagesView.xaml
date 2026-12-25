@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:DeskSlate.App">
     <!-- パネルのページの一覧: 広い時は縦の列、狭い時は横並びの札(Flow。違うのは列の数だけで、ListBox の Tag に入れる)。
-         行 = 小さな升目の絵・名前(その場で直せる)・自動で出すアプリ・承認の要る数・「⋯」。行の大きさはどれも同じ(引いて並べ替える時に、行のずれが置き場所の差だけで済む) -->
+         行 = 小さな升目の絵・フォルダの印・名前(その場で直せる)・自動で出すアプリか、開くボタンの無いフォルダの注意・承認の要る数・「⋯」。行の大きさはどれも同じ(引いて並べ替える時に、行のずれが置き場所の差だけで済む) -->
     <Grid>
         <Grid.ColumnDefinitions>
             <ColumnDefinition />
@@ -64,8 +64,13 @@
                                                 </Border>
                                                 <Grid VerticalAlignment="Center">
                                                     <StackPanel x:Name="Texts">
-                                                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                                        <DockPanel>
+                                                            <TextBlock x:Name="FolderMark" DockPanel.Dock="Left" Style="{StaticResource Icon}" FontSize="12" Text="{Binding FolderGlyph}" Foreground="{DynamicResource TextMutedBrush}"
+                                                                       Margin="0,1,5,0" VerticalAlignment="Center" Visibility="Collapsed" />
+                                                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                                        </DockPanel>
                                                         <TextBlock x:Name="Apps" Text="{Binding Apps}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock x:Name="Lost" Text="{local:Str Page_FolderLostShort}" FontSize="11" Foreground="{DynamicResource WarningBrush}" TextTrimming="CharacterEllipsis" Visibility="Collapsed" />
                                                     </StackPanel>
                                                     <TextBox x:Name="NameEdit" MinHeight="28" Padding="4,2" Visibility="Collapsed" AutomationProperties.Name="{local:Str Panel_Rename}"
                                                              PreviewKeyDown="OnNameKey" LostFocus="OnNameLeft" />
@@ -90,6 +95,12 @@
                                             </DataTrigger>
                                             <DataTrigger Binding="{Binding Apps}" Value="">
                                                 <Setter TargetName="Apps" Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding Folder}" Value="True">
+                                                <Setter TargetName="FolderMark" Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding Lost}" Value="True">
+                                                <Setter TargetName="Lost" Property="Visibility" Value="Visible" />
                                             </DataTrigger>
                                             <DataTrigger Binding="{Binding Editing}" Value="True">
                                                 <Setter TargetName="Texts" Property="Visibility" Value="Hidden" />

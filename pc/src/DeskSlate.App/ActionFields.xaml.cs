@@ -3,6 +3,7 @@
 // 同じ所(key)を描き直す間は、打っている途中の欄を触らない。動作の中身はどこにも記録しない(INV-11)。
 using System.Globalization;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -20,7 +21,11 @@ public sealed record StepRow(string Number, IReadOnlyList<string> Caps);
 
 public partial class ActionFields : UserControl
 {
+    private const string Gone = "gone"; // 再生デバイスの選びの、選んであるのに今つながっていない物の印
+
     private (string? Id, int Part) _key; // 出しているボタンと所
+    private (string? Id, int Part)? _slide; // 大きさの棒を引いている所(離すまで決めない)
+    private TextBox? _refused; // 断った字を残している欄
     private ButtonAction? _action;
     private Settings _settings = new();
     private string? _message; // 断った入力の文
@@ -35,14 +40,26 @@ public partial class ActionFields : UserControl
         Fill(AppCommandBox, "App_", ["openTab", "panic"]);
         Fill(AppTabBox, "Feature_", DeskHub.FeatureNames);
         Fill(PowerCommandBox, "Power_", ["lock", "sleep"]);
+        Fill(SoundModeBox, "Sound_", SoundAction.Modes);
+        foreach (var minutes in new[] { 1, 3, 5, 10, 25, 60 })
+        {
+            var chip = new Button { Content = Strings.Format("Timer_Minutes", minutes), MinWidth = 0, Margin = new Thickness(0, 0, 4, 4) };
+            chip.SetResourceReference(StyleProperty, "CompactButton");
+            chip.Click += (_, _) => SetLength(minutes * 60);
+            TimerChips.Children.Add(chip);
+        }
+
+        SoundMark.Text = Strings.Get("Drop_AsSound");
         ShowTail(TargetBox);
         ShowTail(ScriptPathBox);
+        ShowTail(SoundPathBox);
         Gallery.Picked += item =>
         {
             HideGallery();
             Picked?.Invoke(item);
         };
         OpenApps.Picked += row => MakeFromApp(row.Exe, row.Path!);
+        CloseApps.Picked += row => SetCloseExe(row.Exe);
     }
 
     private static void Fill(ComboBox box, string prefix, IEnumerable<string> tags)
@@ -60,7 +77,7 @@ public partial class ActionFields : UserControl
         set => Gallery.ForInner = value;
     }
 
-    /// <summary>長く押した時の動作(トグルと、押している間だけ押すキーは選べない)。</summary>
+    /// <summary>長く押した時の動作(選べる物は ActionCatalog.Long)。</summary>
     public bool ForLong
     {
         get => Gallery.ForLong;
@@ -84,6 +101,9 @@ public partial class ActionFields : UserControl
     /// <summary>「承認する」を押した(確かめを出すのは PanelEditor)。</summary>
     internal event Action? ApproveAsked;
 
+    /// <summary>「中を開く」を押した(フォルダのページの ID)。</summary>
+    internal event Action<string>? FolderAsked;
+
     /// <summary>「キーを押して登録」が待っている。</summary>
     internal bool Capturing => CaptureButton.IsChecked == true;
 
@@ -103,7 +123,11 @@ public partial class ActionFields : UserControl
             Disarm();
             HideGallery();
             OpenApps.Close();
-            foreach (var box in new[] { TargetBox, OpenArgsBox, ScriptPathBox, ScriptArgsBox, TypeBox, AudioExeBox, AudioStepBox })
+            CloseApps.Close();
+            foreach (var box in new[]
+            {
+                TargetBox, OpenArgsBox, ScriptPathBox, ScriptArgsBox, TypeBox, AudioExeBox, AudioStepBox, AudioLevelBox, SoundPathBox, SoundVolumeBox, TimerMinBox, TimerSecBox, TimerStepBox, CloseExeBox,
+            })
             {
                 Put(box, box.Text); // 今は畳んである欄の分も(次に出た時に、前の物の文が戻る)
             }
@@ -123,9 +147,10 @@ public partial class ActionFields : UserControl
 
     private void SetText(TextBox box, string text) => FieldKit.SetText(box, text, _same);
 
-    private void Refuse(string code)
+    /// <summary>動作に入れられない入力を断る。box は、打った字を残す欄。</summary>
+    private void Refuse(string code, TextBox? box = null)
     {
-        _message = PanelEditor.ErrorText(code);
+        (_message, _refused) = (PanelEditor.ErrorText(code), box);
         _same = true;
         Render();
     }
@@ -144,15 +169,16 @@ public partial class ActionFields : UserControl
         {
             var s = _settings;
             var kind = _action is null ? "" : PanelEditor.KindName(_action);
-            KindGlyph.Text = _action is null ? "" : ActionCatalog.Of(_action)?.Glyph ?? Glyphs.KindOf(_action);
-            KindText.Text = _action is null ? "" : ActionCatalog.NameOf(_action);
+            var panel = ForInner || ForLong ? null : s.Panel; // 中と長い方の一覧には「フォルダ」が無いので、「ページへ移る」と出す
+            KindGlyph.Text = _action is null ? "" : ActionCatalog.Of(_action, panel)?.Glyph ?? Glyphs.KindOf(_action);
+            KindText.Text = _action is null ? "" : ActionCatalog.NameOf(_action, panel);
             FieldKit.Show(this, _action is not null || Choosing);
             FieldKit.Show(Head, _action is not null);
             FieldKit.Show(UnknownNote, _action is UnknownAction);
             foreach (var (fields, name) in new (UIElement, string)[]
             {
                 (OpenFields, "open"), (KeysFields, "keys"), (MediaFields, "media"), (ScriptFields, "script"), (TextFields, "text"),
-                (PageFields, "page"), (AudioFields, "audio"), (AppFields, "app"), (PowerFields, "power"),
+                (PageFields, "page"), (AudioFields, "audio"), (AppFields, "app"), (PowerFields, "power"), (TimerFields, "timer"), (SoundFields, "sound"), (CloseFields, "close"),
             })
             {
                 FieldKit.Show(fields, kind == name);
@@ -175,11 +201,12 @@ public partial class ActionFields : UserControl
 
     private void RenderFields(Settings s, string? code, string? error)
     {
-        foreach (var block in new[] { OpenError, ScriptError, KeysError, TextError, PageError, AudioError, AppError, PowerError })
+        foreach (var block in new[] { OpenError, ScriptError, KeysError, TextError, PageError, AudioError, AppError, PowerError, TimerError, SoundError, CloseError })
         {
             ShowError(block, null);
         }
 
+        RenderSoundFile();
         switch (_action)
         {
             case OpenAction o:
@@ -235,30 +262,62 @@ public partial class ActionFields : UserControl
             case PageAction p:
                 SetItems(PageTargetBox, s.Panel.Pages.Select(x => (x.Id, x.Name)));
                 Select(PageTargetBox, p.PageId);
+                FieldKit.Show(OpenFolderButton, OpensFolder(p));
+                PageNote.Text = Strings.Get(OpensFolder(p) ? "Page_FolderTargetNote" : "Page_Note");
 
                 // 自分のページへ移るボタン(作りかけのまま DeskSlate を終えた時の残りも)。トグルの側とマルチの途中(見出しがある)では、戻るのに使う
                 ShowError(PageError, error ?? (Caption.Text.Length == 0 && s.Panel.Pages.Any(x => PanelEdit.IsBlank(p, x.Id) && x.Buttons.Any(b => b.Id == _key.Id)) ? Strings.Get("Page_Same") : null));
                 break;
             case AudioAction a:
-                FieldKit.Show(AudioTargetPanel, a.Command != "preset");
+                var own = a.Command is "set" or "output" || a.OwnTouch; // 一覧の行がそのまま操作なので、操作の選びは出さない
+                FieldKit.Show(AudioTargetPanel, a.Command is not ("preset" or "output" or "hold"));
+                FieldKit.Show(AudioCommandPanel, !own);
                 FieldKit.Show(AudioPresetPanel, a.Command == "preset");
-                if (a.Command == "preset")
+                FieldKit.Show(AudioLevelPanel, a.Command == "set");
+                FieldKit.Show(AudioDevicePanel, a.Command == "output");
+                switch (a.Command)
                 {
-                    FillPresets(a.Preset, s.MixerPresets);
-                }
-                else
-                {
-                    FillTargets(Host, AudioTargetBox, AudioExeBox, a.Target, _manualTarget, SetText);
+                    case "preset":
+                        FillPresets(a.Preset, s.MixerPresets);
+                        break;
+                    case "output":
+                        FillDevices((AudioDeviceBox, a.Device, null), (AudioDevice2Box, a.Device2, "Device_None"));
+                        break;
+                    case not "hold":
+                        FillTargets(Host, AudioTargetBox, AudioExeBox, a.Target, _manualTarget, SetText, mic: !own); // マイクに決まった音量とつまみは無い
+                        break;
                 }
 
                 Select(AudioCommandBox, a.Command);
                 FieldKit.Show(AudioStepPanel, a.Command is "up" or "down");
-                if (_message is null)
-                {
-                    SetText(AudioStepBox, a.Step.ToString(CultureInfo.InvariantCulture)); // 断った文を出している間は打った数字を残す
-                }
-
+                ShowNumber(AudioStepBox, a.Step);
+                ShowSlide(AudioLevelSlider, AudioLevelBox, a.Level);
+                AudioNote.Text = Strings.Get(a.Command switch { "hold" => "Audio_HoldNote", "dial" => "Audio_DialNote", "output" => "Audio_OutputNote", _ => "Audio_Note" });
                 ShowError(AudioError, error);
+                break;
+            case SoundAction so:
+                var play = so.Command != "stopAll";
+                FieldKit.Show(SoundPlayPanel, play);
+                FieldKit.Show(SoundStopNote, !play);
+                Select(SoundModeBox, so.Mode);
+                ShowSlide(SoundVolumeSlider, SoundVolumeBox, so.Volume);
+                FillDevices((SoundOutputBox, so.Output, "Device_Default"), (SoundOutput2Box, so.Output2, "Device_None"));
+                var rest = PanelRules.CheckSound(so with { Path = @"C:\a.wav" }); // 場所の誤りは、その欄の下に出している。ほかの誤りが、それに隠れないように
+                ShowError(SoundError, _message ?? (rest is null ? null : PanelEditor.ErrorText(rest)));
+                break;
+            case TimerAction t:
+                FieldKit.Show(TimerLengthPanel, t.Kind == "countdown");
+                FieldKit.Show(TimerStepPanel, t.Kind == "counter");
+                ShowNumber(TimerMinBox, t.Seconds / 60);
+                ShowNumber(TimerSecBox, t.Seconds % 60);
+                ShowNumber(TimerStepBox, t.Step);
+                TimerNote.Text = Strings.TryGet("Timer_Note_" + t.Kind) ?? "";
+                var length = PanelRules.CheckTimer(t with { Sound = null }); // 音の誤りは、その欄の下
+                ShowError(TimerError, _message ?? (length is null ? null : PanelEditor.ErrorText(length)));
+                break;
+            case CloseAction c:
+                SetText(CloseExeBox, c.Exe);
+                ShowError(CloseError, error);
                 break;
             case AppAction ap:
                 Select(AppCommandBox, ap.Command);
@@ -274,16 +333,87 @@ public partial class ActionFields : UserControl
         }
     }
 
+    /// <summary>この「ページへ移る」の行き先がフォルダか。</summary>
+    private bool OpensFolder(PageAction p) => _settings.Panel.Pages.Any(x => x.Folder && x.Id == p.PageId);
+
+    /// <summary>数の欄。断った文を出している間は、打った字を残す。</summary>
+    private void ShowNumber(TextBox box, int? value)
+    {
+        if (_message is null)
+        {
+            SetText(box, NumberText(value));
+        }
+    }
+
+    /// <summary>大きさの棒と、隣の数。引いている間は、描き直しで戻さない。範囲の外の数では、棒は端に止まる。</summary>
+    private void ShowSlide(Slider slider, TextBox box, int? value)
+    {
+        if (_slide != _key)
+        {
+            slider.Value = value ?? 0;
+            ShowNumber(box, value);
+        }
+    }
+
+    /// <summary>音のファイルの欄: 「音を鳴らす」の音か、タイマーの終わりに鳴らす音(無くてもよい)。ほかの動作では畳む。</summary>
+    private void RenderSoundFile()
+    {
+        var (path, name) = _action switch
+        {
+            SoundAction { Command: not "stopAll" } s => (s.Path, "Field_SoundFile"),
+            TimerAction { Kind: "countdown" } t => (t.Sound ?? "", "Field_TimerSound"),
+            _ => (null, ""),
+        };
+        FieldKit.Show(SoundFileFields, path is not null);
+        if (path is null)
+        {
+            return;
+        }
+
+        SoundFileCaption.Text = Strings.Get(name);
+        AutomationProperties.SetName(SoundPathBox, SoundFileCaption.Text);
+        SetText(SoundPathBox, path);
+        ShowError(SoundPathError, (path.Length > 0 || _action is SoundAction) && PanelRules.CheckSoundFile(path) is { } code ? PanelEditor.ErrorText(code) : null);
+    }
+
     /// <summary>
-    /// 対象の選び(音量と、値の「消音の状態」で同じ): 全体・マイク・音を出しているアプリ(ミキサーの行)・「exe 名を入れる」。
+    /// 再生デバイスの選び 2 つ: None(既定・使わない)と、今つながっている物。2 つ目の欄では、1 つ目で選んだ物を出さない。
+    /// 選んである物が今つながっていなければ、そうと分かる名前で残して、選んだままにする(つなぎ直せば、また使える)。
+    /// </summary>
+    private void FillDevices((ComboBox Box, DeviceRef? Now, string? None) first, (ComboBox Box, DeviceRef? Now, string? None) second)
+    {
+        var outputs = Host?.AudioOutputs() ?? []; // 本物は呼ぶたびにデバイスを数え直すので、2 つの欄で 1 回
+        AudioOutput? used = null;
+        foreach (var (box, now, none) in new[] { first, second })
+        {
+            var at = now?.In(outputs);
+            List<(string, string)> items = [.. outputs.Where(o => o == at || o != used).Select(o => (o.Id, o.Name))];
+            if (none is not null)
+            {
+                items.Insert(0, ("", Strings.Get(none)));
+            }
+
+            if (now is not null && at is null)
+            {
+                items.Add((Gone, Strings.Format("Device_Gone", now.Name)));
+            }
+
+            SetItems(box, items);
+            Select(box, now is null ? "" : at?.Id ?? Gone);
+            used = at;
+        }
+    }
+
+    /// <summary>
+    /// 対象の選び(音量と、値の「消音の状態」で同じ): 全体・マイク(mic が偽なら出さない)・音を出しているアプリ(ミキサーの行)・「exe 名を入れる」。
     /// 今の exe が一覧に無いか「exe 名を入れる」を選んだ後なら、下の欄を出してそこに exe 名を入れる。
     /// </summary>
-    internal static void FillTargets(AppHost? host, ComboBox box, TextBox exeBox, string target, bool manual, Action<TextBox, string> setText)
+    internal static void FillTargets(AppHost? host, ComboBox box, TextBox exeBox, string target, bool manual, Action<TextBox, string> setText, bool mic = true)
     {
         host?.RefreshMixer();
         SetItems(box,
         [
-            ("master", Strings.Get("Audio_master")), ("mic", Strings.Get("Audio_mic")),
+            ("master", Strings.Get("Audio_master")), .. mic ? [("mic", Strings.Get("Audio_mic"))] : Array.Empty<(string, string)>(),
             .. host?.Mixer?.AllRows.Where(r => r.Key != MixerService.SystemKey).Select(r => (r.Key, r.Key)) ?? [],
             ("*", Strings.Get("Audio_Manual")),
         ]);
@@ -396,24 +526,30 @@ public partial class ActionFields : UserControl
     }
 
     /// <summary>開いている一覧(動作・アプリ)を閉じる(Esc)。どれも開いていなければ偽。</summary>
-    internal bool CloseOpen() => CloseGallery() || OpenApps.Close();
+    internal bool CloseOpen() => CloseGallery() || OpenApps.Close() || CloseApps.Close();
 
-    /// <summary>まだ決まっていないか、登録できない形の所。どこも要らなければ null(行き先のページと画面は、いつも選ぶ所を返す)。</summary>
+    /// <summary>まだ決まっていないか、登録できない形の所。どこも要らなければ null(行き先のページ・画面・長さ・決まった音量は、置いてすぐ決める物なので、いつもその欄を返す)。</summary>
     internal FrameworkElement? FirstNeed()
     {
-        var bad = _action is not null && PanelRules.CheckAction(_action, _settings.Panel) is not null;
+        var code = _action is null ? null : PanelRules.CheckAction(_action, _settings.Panel);
+        var bad = code is not null;
         return _action switch
         {
             OpenAction { Kind: "app", Target.Length: 0 } => FromAppButton,
-            PageAction => PageTargetBox,
+            CloseAction { Exe.Length: 0 } => CloseFromAppButton,
+            PageAction p => OpensFolder(p) ? null : PageTargetBox, // フォルダは、置いた時に行き先も決まっている
             AppAction { Command: "openTab" } => AppTabBox,
             OpenAction when bad => TargetBox,
             KeysAction { Steps.Count: > 0 } when bad => HoldCheck,
             KeysAction when bad => CaptureButton,
             ScriptAction when bad => ScriptPathBox,
             TextAction when bad => TypeBox,
-            AudioAction { Command: "preset" } when bad => AudioPresetBox,
-            AudioAction a when bad => PanelRules.CheckAudio(a) == "audio_step" ? AudioStepBox : AudioExeBox,
+            AudioAction when bad => code switch { "audio_preset" => AudioPresetBox, "audio_step" => AudioStepBox, "audio_level" => AudioLevelBox, "audio_device" => AudioDeviceBox, _ => AudioExeBox },
+            AudioAction { Command: "set" } => AudioLevelBox,
+            SoundAction when bad => code switch { "sound_volume" => SoundVolumeBox, "sound_mode" => SoundModeBox, _ => SoundPathBox },
+            TimerAction { Kind: "countdown" } => bad && code != "timer_length" ? SoundPathBox : TimerMinBox,
+            TimerAction { Kind: "counter" } when bad => TimerStepBox,
+            CloseAction when bad => CloseExeBox,
             _ => null,
         };
     }

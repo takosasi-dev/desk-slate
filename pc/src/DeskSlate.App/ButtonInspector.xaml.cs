@@ -36,6 +36,11 @@ public partial class ButtonInspector : UserControl
             fields.Edited += edit => Owner.OnEdited(edit, isLong);
             fields.Picked += item => Owner.ChangeAction(item, inner: fields.ForInner, isLong);
             fields.ApproveAsked += () => Owner.AskApprove(isLong);
+            fields.FolderAsked += id =>
+            {
+                Owner.OpenPage(id);
+                Owner.Board.FocusCell(); // 押したボタンは、開いたページには無い
+            };
             fields.Pick = kind => Owner.Pick(kind);
         }
 
@@ -113,7 +118,7 @@ public partial class ButtonInspector : UserControl
         CanTry = PanelEditor.ErrorOf(d, s.Panel) is null;
         FieldKit.ShowError(LabelError, looks is null or "live_source" or "exe_icon" ? null : PanelEditor.ErrorText(looks));
         FieldKit.ShowError(IconError, looks == "exe_icon" ? PanelEditor.ErrorText(looks) : PictureNote(d.Icon, sideB: false));
-        Live.Show(d.Id, d.Live, s, looks == "live_source" ? PanelEditor.ErrorText(looks) : null);
+        Live.Show(d.Id, d.Live, s, looks == "live_source" ? PanelEditor.ErrorText(looks) : null, own: d.Action is TimerAction or AudioAction { Dial: true });
 
         Root.Show((d.Id, 0), d.Action, s);
         FieldKit.Show(ToggleFields, d.Action is ToggleAction);
@@ -142,14 +147,14 @@ public partial class ButtonInspector : UserControl
         PanelRules.CheckAction(root, s.Panel) is { } code && (PanelEditor.Parts(root).ElementAtOrDefault(part) is not { } at || PanelRules.CheckAction(at, s.Panel) != code) ? PanelEditor.ErrorText(code) : null;
 
     /// <summary>
-    /// 長く押した時の組。普段の動作が押している間だけ押すキーなら、札を押せなくして理由を出す。
-    /// 長く押した時の動作があるまま普段の動作をそのキーに替えた書きかけでは、ここで「なし」を選んで直せるように、押せるままにして赤い文で出す。
+    /// 長く押した時の組。普段の動作が、押し方に自分の意味を持つ物(押している間だけ・つまみ・タイマー類)なら、札を畳んで理由だけを出す。
+    /// 長く押した時の動作があるまま普段の動作をそれに替えた書きかけでは、ここで「なし」を選んで直せるように、札を出したまま赤い文で出す。
     /// </summary>
     private void ShowLong(PanelButtonDef d, int part, Settings s)
     {
         var action = d.LongOnly ? null : d.LongAction;
-        var hold = d.Action is KeysAction { Hold: true };
-        if (hold && action is null)
+        var own = d.Action.OwnTouch;
+        if (own && action is null)
         {
             LongRoot.HideGallery();
         }
@@ -167,10 +172,16 @@ public partial class ButtonInspector : UserControl
             radio.IsChecked = (string)radio.Tag == mode.ToString();
         }
 
-        LongModes.IsEnabled = !hold || mode != LongMode.None;
-        LongNote.Text = !LongModes.IsEnabled ? PanelEditor.ErrorText("long_hold") : mode == LongMode.Only ? Strings.Get("Long_OnlyNote") : "";
+        var none = own && mode == LongMode.None;
+        if (none)
+        {
+            FieldKit.LeaveFor(LongModes, Root.ChangeButton); // 「なし」を選んで直した
+        }
+
+        FieldKit.Show(LongModes, !none);
+        LongNote.Text = none ? PanelEditor.ErrorText(PanelRules.CheckLong(d with { LongOnly = true })!) : mode == LongMode.Only ? Strings.Get("Long_OnlyNote") : "";
         FieldKit.Show(LongNote, LongNote.Text.Length > 0);
-        FieldKit.ShowError(LongError, PanelRules.CheckLong(d, s.Panel) is ("long_hold" or "long_toggle") and { } code ? PanelEditor.ErrorText(code) : null);
+        FieldKit.ShowError(LongError, PanelRules.CheckLong(d, s.Panel) is ("long_hold" or "long_dial" or "long_timer" or "long_toggle") and { } code ? PanelEditor.ErrorText(code) : null);
     }
 
     private void ShowToggle(ToggleAction t, int part, bool on, string? error)

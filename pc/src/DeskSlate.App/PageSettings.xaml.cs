@@ -1,4 +1,4 @@
-// ページの設定(パネルの編集で何も選んでいない時の右の欄): 名前・行と列・「このアプリが前に来たらこのページを出す」の決まり。
+// ページの設定(パネルの編集で何も選んでいない時の右の欄): 名前・行と列・フォルダにする・「このアプリが前に来たらこのページを出す」の決まり(フォルダは自動では出さないので、足せない)。
 // ここは見せて頼むだけで、パネルを直すのは PanelEditor。行き先のページが無い決まり(読み込んだファイルにあり得る)は、どのページでも見えて外せるようにする。
 using System.Windows;
 using System.Windows.Controls;
@@ -33,8 +33,9 @@ public partial class PageSettings : UserControl
     /// <summary>この欄の持ち主。</summary>
     internal PanelEditor Owner { get; set; } = null!;
 
-    internal void Show(PanelPageDef page, IReadOnlyList<PageRule> rules, IReadOnlyList<PanelPageDef> pages)
+    internal void Show(PanelPageDef page, Core.Panel panel)
     {
+        var (rules, pages) = (panel.PageRules, panel.Pages);
         var same = page.Id == _page?.Id;
         if (!same)
         {
@@ -50,7 +51,13 @@ public partial class PageSettings : UserControl
         var rows = rules.Where(r => r.PageId == page.Id).Select(r => new RuleRow(r.Exe, false))
             .Concat(rules.Where(r => pages.All(p => p.Id != r.PageId)).Select(r => new RuleRow(r.Exe, true))).ToList();
         FieldKit.Fill(RulesList, rows, r => (r.Exe, r.Lost), RuleExeBox);
-        FieldKit.Show(RulesNone, rows.Count == 0);
+        FieldKit.Show(RulesNone, rows.Count == 0 && !page.Folder);
+        FieldKit.Show(RuleAddPart, !page.Folder);
+        RulesNote.Text = Strings.Get(page.Folder ? "Page_FolderRules" : "Rules_Note");
+        FolderCheck.IsChecked = page.Folder;
+        FolderCheck.IsEnabled = page.Folder || pages.Any(p => !p.Folder && p.Id != page.Id);
+        FolderWarn.Text = !FolderCheck.IsEnabled ? Strings.Get("Page_FolderLast") : page.Folder && !PanelEdit.Reachable(panel).Contains(page.Id) ? Strings.Get("Page_FolderLost") : "";
+        FieldKit.Show(FolderWarnRow, FolderWarn.Text.Length > 0);
         _rendering = false;
     }
 
@@ -97,6 +104,14 @@ public partial class PageSettings : UserControl
         if (!_rendering && _page is { } page && RowsBox.SelectedItem is int rows && ColsBox.SelectedItem is int cols)
         {
             Owner.SetSize(page, rows, cols);
+        }
+    }
+
+    private void OnFolder(object sender, RoutedEventArgs e)
+    {
+        if (_page is { } page)
+        {
+            Owner.SetFolder(page.Id, FolderCheck.IsChecked == true);
         }
     }
 

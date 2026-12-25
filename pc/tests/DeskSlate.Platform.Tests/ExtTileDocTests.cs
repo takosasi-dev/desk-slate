@@ -31,11 +31,14 @@ public sealed class ExtTileDocTests : IDisposable
         // .ps1 だけは、文書に書いたとおり BOM 付き
         File.WriteAllText(Path.Combine(_root, source + extension), Code(lang), new UTF8Encoding(encoderShouldEmitUTF8Identifier: lang == "powershell"));
         File.WriteAllText(Path.Combine(_root, "NuGet.config"), "<configuration><packageSources><clear /></packageSources></configuration>"); // dotnet run に外へ取りに行かせない
+        File.WriteAllText(Path.Combine(_root, "Directory.Build.targets"), "<Project><PropertyGroup><PublishAot>false</PublishAot></PropertyGroup></Project>"); // AOT の部品が要らない、ふつうのビルドにする
         var start = new ProcessStartInfo(exe, args) { WorkingDirectory = _root, UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true };
         foreach (var name in (string[])["APPDATA", "TEMP", "TMP"])
         {
             start.Environment[name] = _root;
         }
+
+        start.Environment["UseSharedCompilation"] = "false"; // 共有のコンパイラのサーバーがこの TEMP で立ち上がると、中の DLL を 10 分掴み、_root を消せない
 
         Process p;
         try

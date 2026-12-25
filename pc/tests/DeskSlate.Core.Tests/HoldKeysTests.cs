@@ -253,6 +253,21 @@ public sealed class HoldKeysTests : IDisposable
     }
 
     [Fact]
+    public async Task 打ち込みの途中と_手で直した読めないキーは_押さずに断る()
+    {
+        var (hub, hold) = Make(Base with { Panel = Of(Button("ptt", Keys("Ctrl+F13") with { Hold = true }), Button("bad", Keys("Nope") with { Hold = true })) });
+        var (writer, run) = Live(hub);
+        Assert.True(_runner!.Slot.TryEnter()); // ほかのボタンが打っている途中
+        await Send(writer, HoldFrame("ptt", 1, true), HoldFrame("bad", 2, true));
+        Assert.Equal((Reasons.Busy, Reasons.UnknownKey), (ResultOf(1)!.Reason, ResultOf(2)!.Reason));
+        Assert.Null(hold.HeldButton);
+        Assert.Empty(Calls());
+        _runner.Slot.Exit();
+        writer.Complete();
+        await run;
+    }
+
+    [Fact]
     public async Task hold_でないボタンへの_ButtonHold_は_unknown_button_で何も実行しない()
     {
         var (hub, _) = Make(Base);
@@ -322,7 +337,7 @@ public sealed class HoldKeysTests : IDisposable
         await run;
     }
 
-    public static TheoryData<string> Releases => ["panic", "blocked_app", "disconnect", "keys_off", "panel_off", "panel_rewrite"];
+    public static TheoryData<string> Releases => ["panic", "blocked_app", "disconnect", "keys_off", "panel_off", "panel_rewrite", "other_key", "other_mods"];
 
     [Theory]
     [MemberData(nameof(Releases))]
@@ -354,6 +369,12 @@ public sealed class HoldKeysTests : IDisposable
                 break;
             case "panel_rewrite":
                 await hub.UpdateAsync(s => s with { Panel = s.Panel with { Pages = [s.Panel.Pages[0] with { Buttons = [] }] } }); // 押しているボタンが消えた
+                break;
+            case "other_key":
+                await hub.UpdateAsync(s => s with { Panel = Of(Button("ptt", Keys("Ctrl+F14") with { Hold = true })) });
+                break;
+            case "other_mods":
+                await hub.UpdateAsync(s => s with { Panel = Of(Button("ptt", Keys("Shift+F13") with { Hold = true })) });
                 break;
         }
 

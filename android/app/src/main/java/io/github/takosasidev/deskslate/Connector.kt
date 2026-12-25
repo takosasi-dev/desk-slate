@@ -85,14 +85,25 @@ data class UiState(
     val layout: PanelLayout? = null,
     /** 出しているページの ID(つなぎ直しても残し、新しい並びにあればそこへ戻る)。 */
     val pageId: String? = null,
+    /** フォルダを開いている間の、来た道(Pages.trail)。ふつうのページでは空。 */
+    val trail: List<String> = emptyList(),
+    /** ボタンを押したままの間に届いた、自動のページの切り替え先。離したら移る。 */
+    val laterPage: String? = null,
     /** ボタンの ID → 重ねている結果(PressTracker の写し)。 */
     val overlays: Map<String, Overlay> = emptyMap(),
     /** 結果を待っているボタンの ID(PressTracker の写し。長引く時だけ途中の灯を出す)。 */
     val waiting: Set<String> = emptySet(),
     /** 押したままの(hold の)ボタンの ID。沈んだ見た目はこれで決める(断られた・止めた時に指が触れたままでも戻す)。 */
     val holding: String? = null,
+    /** 音量のつまみをなぞっている(指が離れるまで)。 */
+    val dialing: Boolean = false,
     /** ボタンの ID → ボタンに出す値(ButtonLive を足し込んだ物。セッションごとに空から)。 */
     val live: Map<String, String> = emptyMap(),
+    /** 音量のつまみのボタンの ID → 今の音量(PC の値。今は動かせない物は負)と、手元で動かしている値。 */
+    val levels: Map<String, Int> = emptyMap(),
+    val dials: Map<String, Int> = emptyMap(),
+    /** 時間になって鳴っているタイマー(古い順。触って止めるまで、どのタブでも上の帯に出す)。 */
+    val ringing: List<Ring> = emptyList(),
     /** 「このアプリにはキーとマウスを送りません」の帯(blocked_app を受けてから 3 秒)。 */
     val blockedBanner: Boolean = false,
     /** A5「前面のアプリに合わせてパネルを切り替える」(保存する)。 */
@@ -151,6 +162,32 @@ data class UiState(
     /** その操作を PC が断った理由(3 秒だけ出す)。 */
     val presetRefused: String? = null,
 ) {
+    /** ページを移る([id] が無ければ今のまま出す物が無い)。フォルダの来た道も合わせ、別のページへ移ったら、待たせていた切り替えは忘れる。 */
+    fun onPage(id: String?): UiState = copy(pageId = id, trail = Pages.trail(layout, pageId, id, trail), laterPage = laterPage.takeIf { id == pageId })
+
+    /** ShowPage が届いた。ボタンを押したままの間の自動の切り替えは、離すまで待たせる(今替えると、そのボタンが画面から消えて、PC のキーまで離れる)。 */
+    fun onShowPage(s: ShowPage): UiState =
+        if (touching && !s.force) copy(laterPage = s.pageId) else onPage(Pages.onShowPage(layout, pageId, s.pageId, autoPage, s.force))
+
+    /** 押したままをやめた。待たせていた切り替えがあれば、ここで移る。 */
+    fun released(): UiState = copy(holding = null).turnLater()
+
+    /** つまみをなぞり始めた・離した。離したら、待たせていた切り替えへ移る(なぞっている間に替えると、つまみが画面から消えて、途中の音量で止まる)。 */
+    fun dialTouch(on: Boolean): UiState = if (dialing && !on) copy(dialing = false).turnLater() else copy(dialing = on)
+
+    private val touching get() = holding != null || dialing
+
+    private fun turnLater(): UiState = if (touching) this else copy(laterPage = null).onPage(laterPage?.let { Pages.onShowPage(layout, pageId, it, autoPage) } ?: pageId)
+
+    /** DashAlert(FR-21)。知らせでの切り替えは前回のタブ(lastTab)として覚えない(利用者が選んだ物ではないため)。ボタンを押したままの間は、印だけ付ける。 */
+    fun onDashAlert(a: DashAlert): UiState {
+        val o = DashAlerts.decide(dashLayout, a, autoDash && !touching, Tabs.visible(features), tab, dashPageId, dashMark)
+        return copy(tab = o.tab, dashPageId = o.pageId, dashMark = o.mark)
+    }
+
+    /** つまみに見せる音量: 動かしている間は手元の値、ほかは PC の値(まだ届いていなければ、動かせない物と同じ)。 */
+    fun dialLevel(buttonId: String): Int = dials[buttonId] ?: levels[buttonId] ?: ButtonLive.NO_LEVEL
+
     /** 今つながっている PC(操作できる間だけ)。 */
     val connectedPc: PcEntry? get() = shownPc.takeIf { link == Link.ON }
 
@@ -182,9 +219,13 @@ class Connector private constructor(context: Context) {
     /** 音の高さ(毎秒 10 回ほど変わるので UiState に入れず、ミキサーが描く段でだけ読む)と、それを見ているか。 */
     val meters = MeterBoard()
     private var metersWanted = false
-    /** 行の key → 間引き(動かしている間と、離してからしばらく)。 */
-    private val faders = HashMap<String, FaderThrottle>()
+    /** フェーダーの間引き(key は行の key)。 */
+    private val faders = FaderBoard()
     private val mixerTick = Runnable { onMixerTick() }
+    /** パネルの音量のつまみの間引き(key はボタンの ID)。PC の値は 1 秒ごとに届くので、離してからもそれより長く手元の値を見せる。 */
+    private val dials = FaderBoard(DIAL_GRACE_MS)
+    private val dialTick = Runnable { onDialTick() }
+    private val ringTick = Runnable { ui = ui.copy(ringing = Ringing.tick(ui.ringing, SystemClock.uptimeMillis())) }
     /** 押したままのパッドのボタン(1 = 左、2 = 右)。 */
     private val padHeld = HashSet<Int>()
     private val padKeepAlive = Runnable { onPadKeepAlive() }
@@ -447,12 +488,6 @@ class Connector private constructor(context: Context) {
         ui = ui.copy(bannerDismissed = key)
     }
 
-    /** DashAlert(FR-21)。知らせでの切り替えは前回のタブ(lastTab)として覚えない(利用者が選んだ物ではないため)。 */
-    private fun onDashAlert(st: UiState, a: DashAlert): UiState {
-        val o = DashAlerts.decide(st.dashLayout, a, st.autoDash, Tabs.visible(st.features), st.tab, st.dashPageId, st.dashMark)
-        return st.copy(tab = o.tab, dashPageId = o.pageId, dashMark = o.mark)
-    }
-
     // ---- パネル(T1) ----
 
     /**
@@ -466,8 +501,65 @@ class Connector private constructor(context: Context) {
 
     /** ページの札と、なぞってめくった時。 */
     fun openPage(id: String) {
-        ui = ui.copy(pageId = id)
+        ui = ui.onPage(id)
         checkHold()
+    }
+
+    /** フォルダから、開いた時にいたページへ戻る。 */
+    fun closeFolder() {
+        val st = ui
+        openPage(st.layout?.let { Pages.back(it, st.trail) } ?: return)
+    }
+
+    /** 音量のつまみを動かした(間引いて送る)。送る関所はボタンと同じ。 */
+    fun dialMove(buttonId: String, volume: Int) {
+        val s = dialGate(buttonId) ?: return
+        val now = SystemClock.uptimeMillis()
+        dials.move(buttonId, volume, now)?.let { sendLater(s, DsType.DIAL_SET, DialSet(buttonId, it).toJson()) }
+        refreshDials(now)
+    }
+
+    /** つまみから指を離した: 最後の値を必ず送る。 */
+    fun dialRelease(buttonId: String) {
+        val now = SystemClock.uptimeMillis()
+        val v = dials.release(buttonId, now) ?: return
+        dialGate(buttonId)?.let { sendLater(it, DsType.DIAL_SET, DialSet(buttonId, v).toJson()) }
+        refreshDials(now)
+    }
+
+    private fun dialGate(buttonId: String): LinkSocket? = ui.let { st -> socket?.takeIf { panelOpen(st.link == Link.ON, st.features, st.panic, st.layout, buttonId) } }
+
+    private fun onDialTick() {
+        val now = SystemClock.uptimeMillis()
+        for ((id, v) in dials.flush(now)) dialGate(id)?.let { sendLater(it, DsType.DIAL_SET, DialSet(id, v).toJson()) }
+        refreshDials(now)
+    }
+
+    private fun refreshDials(now: Long) {
+        ui = ui.copy(dials = dials.held(now)).dialTouch(dials.touched)
+        main.removeCallbacks(dialTick)
+        dials.nextDue()?.let { main.postAtTime(dialTick, it) }
+    }
+
+    /** Reject(forType 0x5D): 動かせなかった(アプリが鳴っていない・非常停止など)。手元の値をやめて、PC の値に戻す。 */
+    private fun onDialRefused() {
+        dials.clear()
+        refreshDials(SystemClock.uptimeMillis())
+    }
+
+    /** TimerDone: 上の帯に出して震える。暗くしていた画面も戻す(alertAt)。 */
+    private fun onTimerDone(t: TimerDone) {
+        if (ui.layout?.button(t.buttonId) == null) return
+        val now = SystemClock.uptimeMillis()
+        ui = ui.copy(ringing = Ringing.start(ui.ringing, t.buttonId, now), alertAt = now)
+        main.postAtTime(ringTick, now + Ringing.MAX_MS)
+        if (ui.vibrate) buzz(RING_BUZZ_MS)
+    }
+
+    /** 帯に触れて止める: 初めの長さに戻す方(長押しと同じ)を送る。短い押下だと、PC の 1 分がちょうど過ぎていた時に、新しく始まってしまう。 */
+    fun stopRinging(buttonId: String) {
+        press(buttonId, long = true)
+        ui = ui.copy(ringing = Ringing.stop(ui.ringing, buttonId))
     }
 
     /**
@@ -486,7 +578,7 @@ class Connector private constructor(context: Context) {
         if (st.vibrate) buzz()
         val pressId = presses.press(buttonId, SystemClock.uptimeMillis())
         AppLog.i("button press #$pressId${if (long) " long" else ""}")
-        ui = st.copy(overlays = presses.overlays, waiting = presses.waiting)
+        ui = st.copy(overlays = presses.overlays, waiting = presses.waiting, ringing = Ringing.stop(st.ringing, buttonId))
         schedule()
         sendLater(s, DsType.BUTTON_PRESS, ButtonPress(buttonId, pressId, long).toJson())
     }
@@ -524,7 +616,7 @@ class Connector private constructor(context: Context) {
         main.removeCallbacks(holdTick)
         AppLog.i("button hold #${h.pressId} up")
         socket?.takeIf { authed }?.let { sendLater(it, DsType.BUTTON_HOLD, ButtonHold(h.buttonId, h.pressId, false).toJson()) }
-        if (ui.holding != null) ui = ui.copy(holding = null)
+        if (ui.holding != null) ui = ui.released()
         return true
     }
 
@@ -568,7 +660,7 @@ class Connector private constructor(context: Context) {
         if (blocked) armBlocked()
         // 断られた押下はキーを押していないが、down=false も 1 回送る(どの終わり方でも 1 回にそろえる。PC は何も返さない)
         val refused = !r.ok && holds.held?.pressId == r.pressId && releaseHold()
-        return st.copy(overlays = presses.overlays, waiting = presses.waiting, blockedBanner = st.blockedBanner || blocked, holding = if (refused) null else st.holding)
+        return (if (refused) st.released() else st).copy(overlays = presses.overlays, waiting = presses.waiting, blockedBanner = st.blockedBanner || blocked)
     }
 
     /** 入力を送らないアプリの帯を(出し直して)3 秒後に消す。ButtonResult・PadResult・ScanResult の blocked_app で呼ぶ。 */
@@ -600,14 +692,14 @@ class Connector private constructor(context: Context) {
     fun mixerMove(key: String, volume: Int) {
         val s = gate { it.mixer } ?: return
         val now = SystemClock.uptimeMillis()
-        faders.getOrPut(key) { FaderThrottle() }.move(volume, now)?.let { sendLater(s, DsType.MIXER_SET, MixerSet(key, volume = it).toJson()) }
+        faders.move(key, volume, now)?.let { sendLater(s, DsType.MIXER_SET, MixerSet(key, volume = it).toJson()) }
         refreshMixer(now)
     }
 
     /** フェーダーから指を離した: 最後の値を必ず送り、手元の値を先に書く。 */
     fun mixerRelease(key: String) {
         val now = SystemClock.uptimeMillis()
-        val v = faders[key]?.release(now) ?: return
+        val v = faders.release(key, now) ?: return
         mixerPc = mixerPc?.let { MixerView.withVolume(it, key, v) }
         gate { it.mixer }?.let { sendLater(it, DsType.MIXER_SET, MixerSet(key, volume = v).toJson()) }
         refreshMixer(now)
@@ -680,24 +772,17 @@ class Connector private constructor(context: Context) {
     private fun onMixerTick() {
         val now = SystemClock.uptimeMillis()
         val s = gate { it.mixer }
-        for ((key, f) in faders) f.flush(now)?.let { v -> s?.let { sendLater(it, DsType.MIXER_SET, MixerSet(key, volume = v).toJson()) } }
+        for ((key, v) in faders.flush(now)) s?.let { sendLater(it, DsType.MIXER_SET, MixerSet(key, volume = v).toJson()) }
         refreshMixer(now)
     }
 
-    /** 見せるミキサーを作り直し、次の間引きの送りか手元の値の終わりに tick を置く。役目を終えた間引きは捨てる。 */
+    /** 見せるミキサーを作り直し、次の間引きの送りか手元の値の終わりに tick を置く。 */
     private fun refreshMixer(now: Long) {
-        val iter = faders.entries.iterator()
-        while (iter.hasNext()) {
-            val f = iter.next().value
-            if (!f.holding(now) && f.flushAt() == null) iter.remove()
-        }
-        val held = HashMap<String, Int>()
-        for ((key, f) in faders) if (f.holding(now)) f.value?.let { held[key] = it }
+        val held = faders.held(now)
         val shown = ui.mixer?.rows.orEmpty()
-        val touched = faders.values.any { it.dragging }
-        ui = ui.copy(mixer = mixerPc?.let { MixerView.merge(if (touched) it.copy(rows = MixerView.keepOrder(shown, it.rows)) else it, held) })
+        ui = ui.copy(mixer = mixerPc?.let { MixerView.merge(if (faders.touched) it.copy(rows = MixerView.keepOrder(shown, it.rows)) else it, held) })
         main.removeCallbacks(mixerTick)
-        faders.values.mapNotNull { f -> listOfNotNull(f.flushAt(), f.holdEndsAt()).minOrNull() }.minOrNull()?.let { main.postAtTime(mixerTick, it) }
+        faders.nextDue()?.let { main.postAtTime(mixerTick, it) }
     }
 
     // ---- パッド(T5) ----
@@ -853,6 +938,8 @@ class Connector private constructor(context: Context) {
         main.removeCallbacks(hideBlocked)
         faders.clear()
         main.removeCallbacks(mixerTick)
+        dials.clear()
+        main.removeCallbacks(dialTick)
         padHeld.clear()
         main.removeCallbacks(padKeepAlive)
         photoSending = 0
@@ -877,14 +964,14 @@ class Connector private constructor(context: Context) {
         return BitmapFactory.decodeByteArray(p, off, len)?.asImageBitmap()
     }
 
-    private fun buzz() {
+    private fun buzz(ms: Long = BUZZ_MS) {
         val v = vibrator ?: return
         if (!v.hasVibrator()) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            v.vibrate(VibrationEffect.createOneShot(BUZZ_MS, VibrationEffect.DEFAULT_AMPLITUDE))
+            v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
         } else {
             @Suppress("DEPRECATION")
-            v.vibrate(BUZZ_MS)
+            v.vibrate(ms)
         }
     }
 
@@ -1014,7 +1101,7 @@ class Connector private constructor(context: Context) {
                     DsType.PANEL_LAYOUT -> if (ok) {
                         val l = PanelLayout.parse(frame.payload)
                         AppLog.i("panel layout pages=${l.pages.size} buttons=${l.pages.sumOf { it.buttons.size }}")
-                        update(my) { it.copy(layout = l, pageId = Pages.afterLayout(l, it.pageId)) }
+                        update(my) { it.copy(layout = l, ringing = Ringing.afterLayout(it.ringing, l)).onPage(Pages.afterLayout(l, it.pageId, it.trail)) }
                         onMain(my) { checkHold() }
                     }
                     DsType.BUTTON_RESULT -> if (ok) {
@@ -1024,13 +1111,23 @@ class Connector private constructor(context: Context) {
                     }
                     DsType.SHOW_PAGE -> if (ok) {
                         val s = ShowPage.parse(frame.payload)
-                        update(my) { it.copy(pageId = Pages.onShowPage(it.layout, it.pageId, s.pageId, it.autoPage, s.force)) }
+                        update(my) { it.onShowPage(s) }
                         onMain(my) { checkHold() }
                     }
                     // 毎秒届くのでログに書かない
                     DsType.BUTTON_LIVE -> if (ok) {
                         val l = ButtonLive.parse(frame.payload)
-                        update(my) { it.copy(live = Live.merge(it.live, l.values), lit = LiveStates.merge(it.lit, l.states)) }
+                        update(my) {
+                            it.copy(
+                                live = Live.merge(it.live, l.values), lit = LiveStates.merge(it.lit, l.states), levels = it.levels + l.levels,
+                                ringing = Ringing.afterLive(it.ringing, it.live, l.values),
+                            )
+                        }
+                    }
+                    DsType.TIMER_DONE -> if (ok) {
+                        val t = TimerDone.parse(frame.payload)
+                        AppLog.i("timer done")
+                        onMain(my) { onTimerDone(t) }
                     }
                     // 曲の題・歌手と絵はログに書かない(§0)
                     DsType.NOW_PLAYING -> if (ok) {
@@ -1076,6 +1173,7 @@ class Connector private constructor(context: Context) {
                         AppLog.i(String.format(Locale.US, "rejected type 0x%02X: %s", r.forType, r.reason))
                         when (r.forType) {
                             DsType.MEDIA_COMMAND -> onMain(my) { onMediaRefused(r.reason) }
+                            DsType.DIAL_SET -> onMain(my) { onDialRefused() }
                             DsType.MIXER_PRESET, DsType.MIXER_UNDO, DsType.MIXER_PRESET_SAVE, DsType.MIXER_OUTPUT ->
                                 onMain(my) { onPresetRefused(MixerPresets.refusalOf(r.forType, r.reason)) }
                             DsType.TEXT_SEND, DsType.CLIPBOARD_GET -> onMain(my) { onTextRejected(r.forType, r.reason) }
@@ -1106,7 +1204,7 @@ class Connector private constructor(context: Context) {
                     DsType.DASH_ALERT -> if (ok) {
                         val a = DashAlert.parse(frame.payload)
                         AppLog.i("dash alert ${a.kind}")
-                        update(my) { onDashAlert(it, a).copy(alertAt = SystemClock.uptimeMillis()) }
+                        update(my) { it.onDashAlert(a).copy(alertAt = SystemClock.uptimeMillis()) }
                     }
                     // 読んだ文字と写真の中身はログに書かない(INV-11)。結果の種類だけ
                     DsType.SCAN_RESULT -> if (ok) {
@@ -1333,6 +1431,9 @@ class Connector private constructor(context: Context) {
         /** PC が押したままを離す 1 秒(FR-26)より短く。 */
         private const val PAD_KEEP_ALIVE_MS = 400L
         private const val BUZZ_MS = 20L
+        private const val RING_BUZZ_MS = 400L
+        /** PC がボタンの値を送る 1 秒ごとより長く。 */
+        private const val DIAL_GRACE_MS = 2_000L
         private const val SILENCE_MS = 5_000
         private const val PAIR_TIMEOUT_MS = 130_000 // PC の受け付け 120 秒より少し長く待つ
         private const val PAIR_CONNECT_MS = 10_000L

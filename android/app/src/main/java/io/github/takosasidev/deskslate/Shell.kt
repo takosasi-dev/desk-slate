@@ -5,12 +5,20 @@ package io.github.takosasidev.deskslate
 
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -18,7 +26,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -41,6 +48,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -49,16 +57,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -73,14 +83,22 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -95,11 +113,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
 
 /** レールの幅、上の 1 行と下のバーの高さ。 */
-private val RAIL = 84.dp
+private val RAIL = 92.dp
 private val TOP_BAR = 56.dp
 private val BOTTOM_BAR = 76.dp
 
@@ -130,9 +153,12 @@ fun sheetAllowed(sheet: Sheet, ui: UiState, seen: Long = ui.alertAt): Boolean {
     return if (sheet == Sheet.SAVE) ui.link != Link.ON || (!ui.panic && m.canSave) else ui.usable
 }
 
+@Composable
+fun TabsScreen(ui: UiState, connector: Connector) = CompositionLocalProvider(LocalDeck provides remember { Deck() }) { TabsFrame(ui, connector) }
+
 /** 中身はいつも同じ場所に置く(回転しても、撮った写真や打ちかけの欄を作り直さない)。 */
 @Composable
-fun TabsScreen(ui: UiState, connector: Connector) {
+private fun TabsFrame(ui: UiState, connector: Connector) {
     val visible = remember(ui.features) { Tabs.visible(ui.features) }
     // 向きは端末(画面を分けている時は窓)の向きで決める。キーボードが出て高さが縮んでも、置き方を変えない
     val portrait = LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT
@@ -149,6 +175,9 @@ fun TabsScreen(ui: UiState, connector: Connector) {
     val shown = sheet?.takeIf { sheetAllowed(it, ui, seen) && (it != Sheet.TILE || tile != null) }
     // 出せない時に押した物(切れた瞬間など)も忘れる(つなぎ直してから急に出さない)
     LaunchedEffect(sheet, shown) { if (shown == null) sheet = null }
+    // 戻る操作: 小窓が出ていれば小窓、無ければ開いているフォルダを閉じる(後に置いた方が先に受ける)
+    val inFolder = ui.link == Link.ON && ui.tab == Tab.PANEL && ui.layout?.let { Pages.folder(it, ui.pageId) } != null
+    BackHandler(enabled = shown == null && inFolder) { connector.closeFolder() }
     BackHandler(enabled = shown != null) { sheet = null }
 
     Box(Modifier.fillMaxSize().background(Palette.Bg).screenPadding(ui.fullScreen)) {
@@ -160,9 +189,9 @@ fun TabsScreen(ui: UiState, connector: Connector) {
                     if (portrait) Modifier.padding(bottom = BOTTOM_BAR).consumeWindowInsets(PaddingValues(bottom = BOTTOM_BAR)) else Modifier.padding(start = RAIL),
                 ),
             ) {
-                TopBar(ui, portrait) {
+                TopBar(ui, portrait, connector::stopRinging) {
                     when (ui.tab) {
-                        Tab.PANEL -> ui.layout?.takeIf { it.pages.isNotEmpty() }?.let { PanelTools(it, ui.pageId, ui.autoPage, connector) }
+                        Tab.PANEL -> ui.layout?.takeIf { it.pages.isNotEmpty() }?.let { PanelTools(it, ui.pageId, ui.trail, ui.autoPage, connector) }
                         Tab.MIXER -> ui.mixer?.let { MixerTools(ui, it, portrait, connector, open) }
                         Tab.DASHBOARD -> ui.dashLayout?.pages?.takeIf { it.isNotEmpty() }?.let { pages ->
                             PageChips(pages.map { it.name }, maxOf(0, pages.indexOfFirst { it.id == ui.dashPageId }), Modifier.weight(1f)) { connector.openDashPage(pages[it].id) }
@@ -180,7 +209,7 @@ fun TabsScreen(ui: UiState, connector: Connector) {
                 }
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     TabContent(
-                        ui, connector, padMode, photo, onSong = { open(Sheet.SONG) },
+                        ui, connector, padMode, photo, portrait, onSong = { open(Sheet.SONG) },
                         onTile = {
                             tileId = it.id
                             open(if (it.kind == DashKind.MEDIA) Sheet.SONG else Sheet.TILE)
@@ -191,14 +220,19 @@ fun TabsScreen(ui: UiState, connector: Connector) {
             }
             if (portrait) TabBottomBar(visible, ui.tab, ui.dashMark, connector) else TabRail(visible, ui.tab, ui.dashMark, connector)
         }
-        Crossfade(shown, animationSpec = tween(160), label = "sheet") { s ->
+        // 開いた鍵のある側から出てくる(ミキサーは上の行、曲は下の台)。消える時は薄くなるだけ
+        val near = with(LocalDensity.current) { 20.dp.roundToPx() }
+        val move = tween<IntOffset>(220, easing = OUT)
+        AnimatedContent(
+            shown, Modifier.fillMaxSize(), transitionSpec = { ContentTransform(fadeIn(tween(160)), fadeOut(tween(120)), sizeTransform = null) }, label = "sheet",
+        ) { s ->
             val m = ui.mixer
             if (s == Sheet.SONG) {
-                SheetFrame(stringResource(R.string.song_title), wide = true, onClose = { sheet = null }) { SongSheet(ui, connector) }
+                SheetFrame(stringResource(R.string.song_title), slideInVertically(move) { near }, wide = true, onClose = { sheet = null }) { SongSheet(ui, connector) }
             } else if (s == Sheet.TILE) {
-                tile?.let { t -> SheetFrame(t.title.ifBlank { t.kind }, wide = true, onClose = { sheet = null }) { TileSheet(ui, t) } }
+                tile?.let { t -> SheetFrame(t.title.ifBlank { t.kind }, scaleIn(tween(220, easing = OUT), 0.96f), wide = true, onClose = { sheet = null }) { TileSheet(ui, t) } }
             } else if (s != null && m != null) {
-                SheetFrame(stringResource(sheetTitle(s)), onClose = { sheet = null }) {
+                SheetFrame(stringResource(sheetTitle(s)), slideInVertically(move) { -near }, onClose = { sheet = null }) {
                     when (s) {
                         Sheet.OUTPUT -> OutputPicker(m) { id ->
                             sheet = null
@@ -228,10 +262,10 @@ private fun sheetTitle(sheet: Sheet): Int = when (sheet) {
 
 /**
  * 小窓の枠: 暗い覆い(押すと閉じる)の上のカード。別の窓(Dialog や Popup)にしない: 画面いっぱいに使っている間に端末の帯が戻るのを避け、
- * キーボードが出ても隠れない所に置き直せるように。
+ * キーボードが出ても隠れない所に置き直せるように。[enter] はカードの出てくる動き(覆いは薄く現れるだけ)。
  */
 @Composable
-private fun SheetFrame(title: String, wide: Boolean = false, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+private fun AnimatedVisibilityScope.SheetFrame(title: String, enter: EnterTransition, wide: Boolean = false, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val close = stringResource(R.string.btn_close)
     val shape = MaterialTheme.shapes.large
     Box(
@@ -241,7 +275,7 @@ private fun SheetFrame(title: String, wide: Boolean = false, onClose: () -> Unit
         contentAlignment = Alignment.Center,
     ) {
         Column(
-            Modifier.widthIn(max = if (wide) 640.dp else 480.dp).fillMaxWidth().background(Palette.Surface, shape).border(1.dp, Palette.KeyEdge, shape)
+            Modifier.animateEnterExit(enter, ExitTransition.None).widthIn(max = if (wide) 640.dp else 480.dp).fillMaxWidth().background(Palette.Surface, shape).border(1.dp, Palette.KeyEdge, shape)
                 .pointerInput(Unit) { detectTapGestures {} } // カードの空いた所を押しても閉じない
                 .padding(start = 20.dp, top = 12.dp, end = 12.dp, bottom = 16.dp),
         ) {
@@ -257,22 +291,40 @@ private fun SheetFrame(title: String, wide: Boolean = false, onClose: () -> Unit
 
 // ---- 上の 1 行 ----
 
-private enum class Band { NONE, BLOCKED, PANIC }
+/** 上の行に出す物。後ろの物ほど急ぐ(上から滑り降りて、手前の物を隠す)。 */
+private enum class Band { NONE, TIMER, BLOCKED, PANIC }
 
-/** 上の 1 行: つながっている PC・そのタブの道具・時計。非常停止と「入力を送らないアプリ」(3 秒)は、同じ高さの帯に替わる(下のボタンの位置を動かさない)。 */
+/** 上の 1 行: つながっている PC・そのタブの道具・時計。非常停止・「入力を送らないアプリ」(3 秒)・鳴っているタイマーは、同じ高さの帯に替わる(下のボタンの位置を動かさない)。 */
 @Composable
-private fun TopBar(ui: UiState, portrait: Boolean, tools: @Composable RowScope.() -> Unit) {
+internal fun TopBar(ui: UiState, portrait: Boolean, onStopTimer: (String) -> Unit, tools: @Composable RowScope.() -> Unit) {
+    val rung = ui.ringing.firstOrNull()?.let { ui.layout?.button(it.buttonId) }
     val band = when {
         ui.link != Link.ON -> Band.NONE
         ui.panic -> Band.PANIC
         ui.blockedBanner -> Band.BLOCKED
+        rung != null -> Band.TIMER
         else -> Band.NONE
     }
+    // 消えていく間も、止めたタイマーの名前のまま
+    val held = remember { arrayOfNulls<PanelButton>(1) }
+    if (rung != null) held[0] = rung
     val two = portrait && LocalConfiguration.current.screenWidthDp < ONE_LINE
-    Crossfade(band, Modifier.fillMaxWidth().height(if (two) STATUS_LINE + TOP_BAR else TOP_BAR), tween(180), label = "band") { b ->
+    AnimatedContent(
+        band, Modifier.fillMaxWidth().height(if (two) STATUS_LINE + TOP_BAR else TOP_BAR).clipToBounds(),
+        transitionSpec = {
+            val urgent = targetState > initialState
+            ContentTransform(
+                if (urgent) slideInVertically(tween(220, easing = OUT)) { -it } else fadeIn(tween(160)),
+                if (urgent) fadeOut(tween(160)) else slideOutVertically(tween(160, easing = OUT)) { -it },
+                targetContentZIndex = targetState.ordinal.toFloat(), sizeTransform = null,
+            )
+        },
+        label = "band",
+    ) { b ->
         when (b) {
             Band.PANIC -> PanicBanner()
             Band.BLOCKED -> BlockedBanner()
+            Band.TIMER -> held[0]?.let { b -> TimerBanner(b.label, ui.ringing.size - 1, if (two) 2 else 1) { rung?.let { onStopTimer(it.id) } } }
             Band.NONE -> if (two) {
                 Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                     Row(Modifier.fillMaxWidth().height(STATUS_LINE), verticalAlignment = Alignment.CenterVertically) {
@@ -328,18 +380,17 @@ fun BarKey(
     modifier: Modifier = Modifier, enabled: Boolean = true, toggled: Boolean? = null, fill: Boolean = false, onClick: () -> Unit,
     content: @Composable RowScope.() -> Unit,
 ) {
-    val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
-    val press = if (toggled == null) {
-        Modifier.clickable(source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
+    val press = rememberPress()
+    val input = if (toggled == null) {
+        Modifier.clickable(null, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
     } else {
-        Modifier.toggleable(toggled, source, indication = null, enabled = enabled, role = Role.Switch) { onClick() }
+        Modifier.toggleable(toggled, null, indication = null, enabled = enabled, role = Role.Switch) { onClick() }
     }
     val shape = MaterialTheme.shapes.medium
-    Box(modifier.fillMaxHeight().then(press).alpha(if (enabled) 1f else 0.4f), contentAlignment = Alignment.Center) {
+    Box(modifier.fillMaxHeight().press(press, enabled).then(input).alpha(if (enabled) 1f else 0.4f), contentAlignment = Alignment.Center) {
         Row(
             (if (fill) Modifier.fillMaxWidth() else Modifier).height(44.dp)
-                .background(if (pressed) Palette.KeyEdge else Palette.SurfaceAlt, shape).border(1.dp, Palette.KeyEdge.copy(alpha = 0.7f), shape).padding(horizontal = 14.dp),
+                .drawBehind { drawRoundRect(lerp(Palette.SurfaceAlt, Palette.KeyEdge, press.sink.value), cornerRadius = CornerRadius(12.dp.toPx())) }.border(1.dp, Palette.KeyEdge.copy(alpha = 0.7f), shape).padding(horizontal = 14.dp),
             Arrangement.spacedBy(8.dp), Alignment.CenterVertically, content,
         )
     }
@@ -355,18 +406,26 @@ fun BarText(text: String, modifier: Modifier = Modifier, color: Color = Palette.
 @Composable
 fun RowScope.Segments(items: List<Pair<ImageVector?, String>>, selected: Int, onSelect: (Int) -> Unit) {
     val shape = MaterialTheme.shapes.medium
+    val slide = animateFloatAsState(selected.toFloat(), tween(220, easing = MOVE), label = "segment")
+    val spots = remember(items.size) { mutableStateListOf(*Array(items.size) { Rect.Zero }) }
     BoxWithConstraints(Modifier.weight(1f, fill = false)) {
         val (pad, size) = SegmentFit.of(maxWidth.value, items.map { it.second }, items.count { it.first != null }, 16f * LocalDensity.current.fontScale)
         Row(
-            Modifier.height(52.dp).background(Palette.Surface, shape).border(1.dp, Palette.Border, shape).padding(SegmentFit.FRAME.dp).selectableGroup(),
+            Modifier.height(52.dp).background(Palette.Surface, shape).border(1.dp, Palette.Border, shape).padding(SegmentFit.FRAME.dp)
+                .drawBehind {
+                    // 選んだ物の地は、前の物の所から滑ってくる
+                    val at = slide.value.coerceIn(0f, spots.lastIndex.toFloat())
+                    val spot = lerp(spots[floor(at).toInt()], spots[ceil(at).toInt()], at - floor(at))
+                    drawRoundRect(Palette.Accent.copy(alpha = 0.18f), spot.topLeft, spot.size, CornerRadius(8.dp.toPx()))
+                }
+                .selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(SegmentFit.FRAME.dp),
         ) {
             items.forEachIndexed { i, (glyph, label) ->
                 val on = i == selected
                 val ink = if (on) Palette.Accent else Palette.TextMuted
                 Row(
-                    Modifier.fillMaxHeight().clip(MaterialTheme.shapes.small)
-                        .background(if (on) Palette.Accent.copy(alpha = 0.18f) else Color.Transparent)
+                    Modifier.onPlaced { spots[i] = it.boundsInParent() }.fillMaxHeight().clip(MaterialTheme.shapes.small)
                         .selectable(selected = on, role = Role.Tab, onClick = { onSelect(i) }).padding(horizontal = pad.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -387,7 +446,7 @@ private fun Modifier.fadeEnds(list: LazyListState): Modifier = graphicsLayer(com
     if (list.canScrollBackward) drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), 0f, w), size = Size(w, size.height), blendMode = BlendMode.DstIn)
 }
 
-/** ページの札: 選んだ物は枠と青緑の字。入りきらなければ横に流し、選んだ札が隠れていればそこまで流す。1 ページなら名前だけ。 */
+/** ページの札: 選んだ物は枠と青緑の字(めくっている間は、枠も字の色も指に付いて移る)。入りきらなければ横に流し、選んだ札が隠れていればそこまで流す。1 ページなら名前だけ。 */
 @Composable
 fun PageChips(names: List<String>, selected: Int, modifier: Modifier, onSelect: (Int) -> Unit) {
     if (names.size == 1) {
@@ -401,20 +460,42 @@ fun PageChips(names: List<String>, selected: Int, modifier: Modifier, onSelect: 
         val at = view.visibleItemsInfo.firstOrNull { it.index == selected }
         if (at == null || at.offset < view.viewportStartOffset || at.offset + at.size > view.viewportEndOffset) list.animateScrollToItem(maxOf(0, selected), -peek)
     }
-    LazyRow(modifier.fillMaxHeight().fadeEnds(list).selectableGroup(), list, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+    val pager = LocalDeck.current?.pager
+    val slide = animateFloatAsState(selected.toFloat(), tween(220, easing = MOVE), label = "chip")
+    val at = { pager?.run { currentPage + currentPageOffsetFraction } ?: slide.value } // 今の場所(2.5 = 札 2 と 3 の間)
+    LazyRow(
+        modifier.fillMaxHeight().fadeEnds(list).drawBehind { chipMark(list.layoutInfo.visibleItemsInfo, at()) }.selectableGroup(),
+        list, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
         itemsIndexed(names) { i, name ->
-            val on = i == selected
-            val shape = MaterialTheme.shapes.medium
-            Box(Modifier.fillMaxHeight().selectable(selected = on, interactionSource = null, indication = null, role = Role.Tab, onClick = { onSelect(i) }), contentAlignment = Alignment.Center) {
-                Box(
-                    Modifier.height(44.dp).widthIn(min = 56.dp)
-                        .then(if (on) Modifier.background(Palette.Accent.copy(alpha = 0.18f), shape).border(1.5.dp, Palette.Accent, shape) else Modifier)
-                        .padding(horizontal = 16.dp),
-                    contentAlignment = Alignment.Center,
-                ) { BarText(name, color = if (on) Palette.Accent else Palette.TextMuted) }
+            Box(
+                Modifier.fillMaxHeight().widthIn(min = 56.dp)
+                    .selectable(selected = i == selected, interactionSource = null, indication = null, role = Role.Tab, onClick = { onSelect(i) }).padding(horizontal = 16.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                BasicText(
+                    name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = { lerp(Palette.TextMuted, Palette.Accent, (1f - abs(at() - i)).coerceIn(0f, 1f)) },
+                )
             }
         }
     }
+}
+
+/** 選んだ札の枠と地を、[at] の所に描く(隣の札へ移る途中は、場所も幅もその間)。見えている札の分だけ。 */
+private fun DrawScope.chipMark(chips: List<LazyListItemInfo>, at: Float) {
+    val a = chips.firstOrNull { it.index == floor(at).toInt() }
+    val b = chips.firstOrNull { it.index == ceil(at).toInt() }
+    val from = a ?: b ?: return
+    val to = b ?: from
+    val t = at - floor(at)
+    val w = 1.5.dp.toPx()
+    val h = 44.dp.toPx()
+    val spot = Offset(lerp(from.offset.toFloat(), to.offset.toFloat(), t), (size.height - h) / 2)
+    val wide = lerp(from.size.toFloat(), to.size.toFloat(), t)
+    val r = 12.dp.toPx()
+    drawRoundRect(Palette.Accent.copy(alpha = 0.18f), spot, Size(wide, h), CornerRadius(r))
+    drawRoundRect(Palette.Accent, spot + Offset(w / 2, w / 2), Size(wide - w, h - w), CornerRadius(r - w / 2), Stroke(w))
 }
 
 /** 非常停止の帯: 両端に斜線(危険の縞)、上下に Danger の線、真ん中に止めるの記号と文。PC 側で解くまで出し続ける。 */
@@ -422,7 +503,7 @@ fun PageChips(names: List<String>, selected: Int, modifier: Modifier, onSelect: 
 private fun PanicBanner() {
     Row(
         Modifier.fillMaxSize().semantics { liveRegion = LiveRegionMode.Polite }
-            .background(Palette.Danger.copy(alpha = 0.14f))
+            .background(Palette.Danger.copy(alpha = 0.14f).compositeOver(Palette.Bg))
             .drawBehind {
                 val w = 2.dp.toPx()
                 drawLine(Palette.Danger, Offset(0f, w / 2), Offset(size.width, w / 2), w)
@@ -445,7 +526,7 @@ private fun PanicBanner() {
 private fun BlockedBanner() {
     Row(
         Modifier.fillMaxSize().semantics { liveRegion = LiveRegionMode.Polite }
-            .background(Palette.Warning.copy(alpha = 0.12f))
+            .background(Palette.Warning.copy(alpha = 0.12f).compositeOver(Palette.Bg))
             .drawBehind {
                 val w = 1.dp.toPx()
                 drawLine(Palette.Warning, Offset(0f, w / 2), Offset(size.width, w / 2), w)
@@ -460,6 +541,36 @@ private fun BlockedBanner() {
             stringResource(R.string.banner_blocked_app), style = MaterialTheme.typography.titleMedium, color = Palette.Warning,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+/** 時間になったタイマーの帯: 名前と、鳴っているほかの数、「止める」。帯のどこを押しても、そのタイマーを止める。 */
+@Composable
+private fun TimerBanner(label: String, more: Int, lines: Int, onStop: () -> Unit) {
+    val name = label.ifBlank { stringResource(R.string.timer_unnamed) }
+    val stop = stringResource(R.string.timer_stop)
+    Row(
+        Modifier.fillMaxSize().semantics { liveRegion = LiveRegionMode.Polite }
+            .background(Palette.Accent.copy(alpha = 0.16f).compositeOver(Palette.Bg))
+            .drawBehind {
+                val w = 1.dp.toPx()
+                drawLine(Palette.Accent, Offset(0f, w / 2), Offset(size.width, w / 2), w)
+                drawLine(Palette.Accent, Offset(0f, size.height - w / 2), Offset(size.width, size.height - w / 2), w)
+            }
+            .clickable(onClickLabel = stop, role = Role.Button, onClick = onStop)
+            .padding(start = 24.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Glyphs.icon("timer")!!, contentDescription = null, tint = Palette.Accent, modifier = Modifier.size(26.dp))
+        Spacer(Modifier.width(16.dp))
+        Text(
+            if (more > 0) stringResource(R.string.timer_done_more, name, more) else stringResource(R.string.timer_done, name),
+            style = MaterialTheme.typography.titleMedium, color = Palette.Text, maxLines = lines, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(16.dp))
+        Box(Modifier.height(40.dp).background(Palette.Accent, MaterialTheme.shapes.medium).padding(horizontal = 20.dp), contentAlignment = Alignment.Center) {
+            BarText(stop, color = Palette.OnAccent)
+        }
     }
 }
 
@@ -481,7 +592,7 @@ private fun HazardStripes(modifier: Modifier) {
 // ---- 中身 ----
 
 @Composable
-private fun TabContent(ui: UiState, connector: Connector, padMode: Int, photo: Boolean, onSong: () -> Unit, onTile: (DashTileDef) -> Unit, modifier: Modifier) {
+private fun TabContent(ui: UiState, connector: Connector, padMode: Int, photo: Boolean, portrait: Boolean, onSong: () -> Unit, onTile: (DashTileDef) -> Unit, modifier: Modifier) {
     val tab = ui.tab
     // 非常停止の間は、ダッシュボードのほかの中身を薄くする(画面設計書 §4.1)
     val dim by animateFloatAsState(if (ui.panic && tab != null && tab != Tab.DASHBOARD) 0.4f else 1f, tween(200), label = "panicDim")
@@ -491,7 +602,20 @@ private fun TabContent(ui: UiState, connector: Connector, padMode: Int, photo: B
         if (tab == null) {
             EmptyState(stringResource(R.string.tabs_none), Modifier.fillMaxSize(), Glyphs.Tune)
         } else {
-            Crossfade(tab, animationSpec = tween(180), label = "tab") { t ->
+            // 札の並びの向きから入ってくる(レールなら上か下、下のバーなら左か右)
+            val step = with(LocalDensity.current) { 20.dp.roundToPx() }
+            AnimatedContent(
+                tab, Modifier.fillMaxSize(),
+                transitionSpec = {
+                    val from = if (targetState > initialState) step else -step
+                    val move = tween<IntOffset>(220, easing = OUT)
+                    ContentTransform(
+                        fadeIn(tween(160)) + if (portrait) slideInHorizontally(move) { from } else slideInVertically(move) { from },
+                        fadeOut(tween(80)), sizeTransform = null,
+                    )
+                },
+                label = "tab",
+            ) { t ->
                 saved.SaveableStateProvider(t) {
                     when (t) {
                         Tab.PANEL -> PanelTab(ui, connector, onSong, Modifier.fillMaxSize())
@@ -582,7 +706,8 @@ private fun BoxScope.TabRail(visible: List<Tab>, selected: Tab?, mark: Boolean, 
     BoxWithConstraints(Modifier.align(Alignment.CenterStart).fillMaxHeight().width(RAIL)) {
         fun fits(h: Dp) = h.value / (visible.size + 1 + NAV_REST) >= NAV_ITEM
         val logo = fits(maxHeight - TOP_BAR)
-        val size = if (logo || fits(maxHeight)) labelSize(labels + settings, RAIL.value - 6) else 0f
+        val size = if (logo || fits(maxHeight)) labelSize(labels + settings, RAIL.value - 14) else 0f
+        val at = animateFloatAsState(visible.indexOf(selected).toFloat(), tween(220, easing = MOVE), label = "tabMark")
         Column(
             Modifier.fillMaxSize().background(Palette.Surface)
                 .drawBehind { drawLine(Palette.Border, Offset(this.size.width - 0.5f, 0f), Offset(this.size.width - 0.5f, this.size.height), 1.dp.toPx()) }
@@ -593,7 +718,7 @@ private fun BoxScope.TabRail(visible: List<Tab>, selected: Tab?, mark: Boolean, 
                 Image(painterResource(R.drawable.splash_logo), contentDescription = null, modifier = Modifier.size(34.dp))
             }
             val cell = Modifier.weight(1f, fill = false).fillMaxWidth().heightIn(max = 88.dp).fillMaxHeight()
-            visible.forEachIndexed { i, tab -> NavItem(tabGlyph(tab), labels[i], size, tab == selected, mark && tab == Tab.DASHBOARD, rail = true, cell) { connector.selectTab(tab) } }
+            visible.forEachIndexed { i, tab -> NavItem(tabGlyph(tab), labels[i], size, tab == selected, mark && tab == Tab.DASHBOARD, rail = true, cell, { at.value - i }) { connector.selectTab(tab) } }
             Spacer(Modifier.weight(NAV_REST))
             NavItem(Glyphs.Tune, settings, size, selected = null, mark = false, rail = true, cell) { connector.openSettings() }
         }
@@ -606,13 +731,14 @@ private fun BoxScope.TabBottomBar(visible: List<Tab>, selected: Tab?, mark: Bool
     val settings = stringResource(R.string.btn_settings)
     val labels = visible.map { stringResource(tabLabel(it)) }
     val size = labelSize(labels + settings, (LocalConfiguration.current.screenWidthDp / (visible.size + 1) - 4).toFloat())
+    val at = animateFloatAsState(visible.indexOf(selected).toFloat(), tween(220, easing = MOVE), label = "tabMark")
     Row(
         Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(BOTTOM_BAR).background(Palette.Surface)
             .drawBehind { drawLine(Palette.Border, Offset(0f, 0.5f), Offset(this.size.width, 0.5f), 1.dp.toPx()) }
             .selectableGroup(),
     ) {
         val cell = Modifier.weight(1f).fillMaxHeight()
-        visible.forEachIndexed { i, tab -> NavItem(tabGlyph(tab), labels[i], size, tab == selected, mark && tab == Tab.DASHBOARD, rail = false, cell) { connector.selectTab(tab) } }
+        visible.forEachIndexed { i, tab -> NavItem(tabGlyph(tab), labels[i], size, tab == selected, mark && tab == Tab.DASHBOARD, rail = false, cell, { at.value - i }) { connector.selectTab(tab) } }
         NavItem(Glyphs.Tune, settings, size, selected = null, mark = false, rail = false, cell) { connector.openSettings() }
     }
 }
@@ -620,9 +746,12 @@ private fun BoxScope.TabBottomBar(visible: List<Tab>, selected: Tab?, mark: Bool
 /** 札の字の大きさ: いちばん長い札が切れない大きさにそろえる(「ダッシュボード」)。 */
 private fun labelSize(labels: List<String>, width: Float): Float = Fit.size(labels.maxOf { Fit.units(it) }, width, 13f)
 
-/** タブの札 1 つ: 記号と字。選んだ物は青緑で、丸い地と縁の棒を付ける。[mark] は知らせの灯(FR-21)。[selected] が null ならタブではなくボタン(設定)。[textSize] が 0 なら字は出さず、読み上げの名前にする。 */
+/** タブの札 1 つ: 記号と字。選んだ物は青緑で、丸い地と縁の棒を付ける。[mark] は知らせの灯(FR-21)。[selected] が null ならタブではなくボタン(設定)。[textSize] が 0 なら字は出さず、読み上げの名前にする。
+ * 選んだ印(丸い地と縁の棒)は、前に選んでいた札の所から滑ってくる。[away] はまだ離れている分(札いくつ分か)。札はどれも同じ大きさ。 */
 @Composable
-private fun NavItem(glyph: ImageVector, label: String, textSize: Float, selected: Boolean?, mark: Boolean, rail: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun NavItem(
+    glyph: ImageVector, label: String, textSize: Float, selected: Boolean?, mark: Boolean, rail: Boolean, modifier: Modifier, away: () -> Float = { 0f }, onClick: () -> Unit,
+) {
     val on = selected == true
     val ink = if (on) Palette.Accent else Palette.TextMuted
     val alert = stringResource(R.string.dash_mark)
@@ -631,14 +760,20 @@ private fun NavItem(glyph: ImageVector, label: String, textSize: Float, selected
             .then(if (selected == null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier.selectable(on, role = Role.Tab, onClick = onClick))
             .drawBehind {
                 if (!on) return@drawBehind
+                val slide = if (rail) Offset(0f, away() * size.height) else Offset(away() * size.width, 0f)
                 val t = 3.dp.toPx()
                 val l = 36.dp.toPx()
                 val at = if (rail) Offset(0f, (size.height - l) / 2) else Offset((size.width - l) / 2, 0f)
-                drawRoundRect(Palette.Accent, at, if (rail) Size(t, l) else Size(l, t), CornerRadius(t / 2))
+                drawRoundRect(Palette.Accent, at + slide, if (rail) Size(t, l) else Size(l, t), CornerRadius(t / 2))
+                val pill = Size(56.dp.toPx(), 34.dp.toPx())
+                val foot = if (textSize > 0f) (4f + textSize * 1.3f).dp.toPx() else 0f // 記号の下の、間と字の行
+                drawRoundRect(
+                    Palette.Accent.copy(alpha = 0.18f), Offset((size.width - pill.width) / 2, (size.height - pill.height - foot) / 2) + slide, pill, CornerRadius(pill.height / 2),
+                )
             },
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
     ) {
-        Box(Modifier.size(56.dp, 34.dp).background(if (on) Palette.Accent.copy(alpha = 0.18f) else Color.Transparent, RoundedCornerShape(17.dp)), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(56.dp, 34.dp), contentAlignment = Alignment.Center) {
             Icon(glyph, contentDescription = label.takeIf { textSize == 0f }, tint = ink, modifier = Modifier.size(26.dp))
             if (mark) Lamp(Palette.Warning, lit = true, diameter = 12.dp, modifier = Modifier.align(Alignment.TopEnd).offset((-8).dp).semantics { contentDescription = alert })
         }

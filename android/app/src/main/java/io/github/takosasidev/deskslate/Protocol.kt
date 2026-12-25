@@ -29,6 +29,10 @@ object DsType {
     const val MEDIA_COMMAND = 0x5A
     /** PC → 端末。ボタンの絵(バイナリ)。 */
     const val BUTTON_ART = 0x5B
+    /** PC → 端末。タイマーのボタンが時間になった(1 回)。 */
+    const val TIMER_DONE = 0x5C
+    /** 端末 → PC。音量のつまみのボタンを動かした。断られたら Reject(forType 0x5D)。 */
+    const val DIAL_SET = 0x5D
     const val MIXER_STATE = 0x60
     const val MIXER_SET = 0x61
     /** 端末 → PC。保存したミキサーのプリセットを選ぶ。断られたら Reject(forType 0x62)。 */
@@ -349,15 +353,16 @@ data class PadResult(val ok: Boolean, val reason: String?) {
  * パネルのボタンの見た目だけ(D-12。動作の種類と中身は届かない)。[icon] は記号の名前で、無ければ null。
  * [hold] は押している間だけキーを押すボタン(ButtonHold で送る)。[onLabel]・[onColor]・[onIcon] は状態(ButtonLive の states)が真の間の見た目
  * (無ければ普段のまま)。[art] はボタンの絵(ButtonArt)の印で、16 進の小文字 16 桁(形の違う物は null)。[long] は長く押した時に動く物があるボタン。
- * [onArt] は状態が真の間の絵の印。
+ * [onArt] は状態が真の間の絵の印。[dial] は音量のつまみ(上下になぞると DialSet、軽く押すと ButtonPress = 消音)。
  */
 data class PanelButton(
     val id: String, val row: Int, val col: Int, val label: String, val color: String, val icon: String?, val hold: Boolean = false,
     val onLabel: String? = null, val onColor: String? = null, val onIcon: String? = null, val art: String? = null, val long: Boolean = false,
-    val onArt: String? = null,
+    val onArt: String? = null, val dial: Boolean = false,
 )
 
-data class PanelPage(val id: String, val name: String, val rows: Int, val cols: Int, val buttons: List<PanelButton>)
+/** [folder] はフォルダのページ: ページの並びには出さず、ボタン(ShowPage の force)で開いた時だけ出す。 */
+data class PanelPage(val id: String, val name: String, val rows: Int, val cols: Int, val buttons: List<PanelButton>, val folder: Boolean = false)
 
 /** PC から届いたパネル(0x51)。行と列は PC の範囲(行 2〜6・列 2〜8)に丸め、升の外のボタンは捨てる(割り算や描画で落ちないように)。 */
 data class PanelLayout(val pages: List<PanelPage>) {
@@ -374,7 +379,7 @@ data class PanelLayout(val pages: List<PanelPage>) {
 
         /**
          * 必須の項目(ページの id・name・rows・cols・buttons、ボタンの id・row・col・label・color)が無ければ ProtocolException。知らない項目は無視。
-         * hold と long は真の時だけ真(無い・null・真偽でない値は偽。PC は偽なら書かない)。onLabel・onColor・onIcon・art・onArt は無くてよい
+         * hold・long・dial とページの folder は真の時だけ真(無い・null・真偽でない値は偽。PC は偽なら書かない)。onLabel・onColor・onIcon・art・onArt は無くてよい
          * (文字でない値は無いものとする。古い PC は書かない)。
          */
         fun parse(p: ByteArray): PanelLayout = Messages.json(p) { o ->
@@ -390,10 +395,10 @@ data class PanelLayout(val pages: List<PanelPage>) {
                         PanelButton(
                             b.getString("id"), b.getInt("row"), b.getInt("col"), b.getString("label"), b.getString("color"), b.optText("icon"), b.opt("hold") == true,
                             b.opt("onLabel") as? String, b.opt("onColor") as? String, b.opt("onIcon") as? String,
-                            artMark(b.opt("art")), b.opt("long") == true, artMark(b.opt("onArt")),
+                            artMark(b.opt("art")), b.opt("long") == true, artMark(b.opt("onArt")), b.opt("dial") == true,
                         )
                     }.filter { it.row in 0 until rows && it.col in 0 until cols }
-                    PanelPage(pg.getString("id"), pg.getString("name"), rows, cols, buttons)
+                    PanelPage(pg.getString("id"), pg.getString("name"), rows, cols, buttons, pg.opt("folder") == true)
                 },
             )
         }
@@ -440,19 +445,40 @@ data class ShowPage(val pageId: String, val force: Boolean = false) {
 /**
  * ボタンに出す値(0x55。ボタンの ID → 短い文字)。PC は変わった物だけ送る。毎秒届くので甘く読む:
  * 壊れていると見るのは values が無い・オブジェクトでない時だけ(ProtocolException)。文字でない値はその項目だけ飛ばす。
- * [states] はボタンの ID → 状態(真 = 点いている。変わった物だけ)。無い・オブジェクトでなければ空(古い PC)、真偽でない値はその項目だけ飛ばす。
+ * [states] はボタンの ID → 状態(真 = 点いている。変わった物だけ)、[levels] は音量のつまみの ID → 今の音量 0〜100(今は動かせない物は [NO_LEVEL]。変わった物だけ)。
+ * どちらも、無い・オブジェクトでなければ空(古い PC)、形の違う値はその項目だけ飛ばす。
  */
-data class ButtonLive(val values: Map<String, String>, val states: Map<String, Boolean> = emptyMap()) {
+data class ButtonLive(val values: Map<String, String>, val states: Map<String, Boolean> = emptyMap(), val levels: Map<String, Int> = emptyMap()) {
     companion object {
         fun parse(p: ByteArray): ButtonLive = Messages.json(p) { o ->
-            val vs = o.getJSONObject("values")
-            val values = LinkedHashMap<String, String>()
-            for (id in vs.keys()) (vs.opt(id) as? String)?.let { values[id] = it }
-            val states = LinkedHashMap<String, Boolean>()
-            (o.opt("states") as? JSONObject)?.let { ss -> for (id in ss.keys()) (ss.opt(id) as? Boolean)?.let { states[id] = it } }
-            ButtonLive(values, states)
+            ButtonLive(
+                o.getJSONObject("values").only { it as? String },
+                (o.opt("states") as? JSONObject)?.only { it as? Boolean }.orEmpty(),
+                (o.opt("levels") as? JSONObject)?.only { (it as? Number)?.toInt() }.orEmpty(),
+            )
         }
+
+        /** 型の合う値だけを読む。 */
+        private fun <T : Any> JSONObject.only(read: (Any?) -> T?): Map<String, T> {
+            val out = LinkedHashMap<String, T>()
+            for (id in keys()) read(opt(id))?.let { out[id] = it }
+            return out
+        }
+
+        const val NO_LEVEL = -1
     }
+}
+
+/** タイマーのボタンが時間になった(0x5C)。止まるのは、そのボタンを押した時か、PC の 1 分後。 */
+data class TimerDone(val buttonId: String) {
+    companion object {
+        fun parse(p: ByteArray): TimerDone = Messages.json(p) { TimerDone(it.getString("buttonId")) }
+    }
+}
+
+/** 端末が送る音量のつまみ(0x5D、0〜100)。どのアプリの音かは PC の設定が決める。結果は返らず、断られた時だけ Reject が来る。 */
+data class DialSet(val buttonId: String, val volume: Int) {
+    fun toJson(): ByteArray = jsonOf("buttonId" to buttonId, "volume" to volume.coerceIn(0, 100))
 }
 
 // ---- 再生中の曲(0x58〜0x5A) ----

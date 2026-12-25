@@ -28,7 +28,7 @@ public sealed class SettingsStore(string path, IClock clock)
         try
         {
             var loaded = JsonSerializer.Deserialize<Settings>(AtomicFile.Read(path, File.ReadAllText), Options) ?? throw new JsonException("設定が null です");
-            return (loaded.Normalize(), null);
+            return (TimerAction.DropCounters(loaded.Normalize()), null);
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException) // "type" の無い動作は NotSupportedException で来る
         {

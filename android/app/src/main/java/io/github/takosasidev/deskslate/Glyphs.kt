@@ -236,7 +236,7 @@ object Glyphs {
         }
     }
 
-    // ---- パネルのボタンの記号 48 個(名前は PC の PanelLimits.Icons と同じ) ----
+    // ---- パネルのボタンの記号 57 個(名前は PC の PanelLimits.Icons と同じ) ----
 
     /** PC の PanelLimits.Icons と同じ並び。 */
     val ICON_NAMES = listOf(
@@ -246,6 +246,7 @@ object Glyphs {
         "monitor", "headphones", "chat", "mail", "calendar", "clock", "search", "copy", "paste",
         "save", "undo", "refresh", "trash", "settings", "game", "record", "image", "music",
         "bell", "bulb", "sun", "heart", "bolt",
+        "sound", "stop", "timer", "stopwatch", "plus", "minus", "shuffle", "back", "close",
     )
 
     /** 記号の名前 → 絵。知らない名前と null は null(記号なしで出す)。 */
@@ -298,6 +299,15 @@ object Glyphs {
         "sun" -> Sun
         "heart" -> Heart
         "bolt" -> Bolt
+        "sound" -> Sound
+        "stop" -> Square
+        "timer" -> Timer
+        "stopwatch" -> Stopwatch
+        "plus" -> Plus
+        "minus" -> Minus
+        "shuffle" -> Shuffle
+        "back" -> Back
+        "close" -> Close
         else -> null
     }
 
@@ -491,6 +501,39 @@ object Glyphs {
                 val a = Math.toRadians(k * 45.0)
                 moveTo((12 + 7.2 * Math.cos(a)).toFloat(), (12 + 7.2 * Math.sin(a)).toFloat()); lineTo((12 + 9.4 * Math.cos(a)).toFloat(), (12 + 9.4 * Math.sin(a)).toFloat())
             }
+        }
+    }
+
+    /** 止める(音など): 角の丸い四角。非常停止の八角形とは別。 */
+    private val Square by lazy { glyph("square") { rrect(6f, 6f, 18f, 18f, 2f) } }
+
+    /** タイマー: 砂時計(上下の板と、真ん中で交わる 2 つの砂の入れ物)。 */
+    private val Timer by lazy {
+        glyph("timer") {
+            moveTo(5.5f, 3f); lineTo(18.5f, 3f); moveTo(5.5f, 21f); lineTo(18.5f, 21f)
+            moveTo(7.5f, 3f); lineTo(7.5f, 7f); quadTo(7.5f, 9f, 12f, 12f); quadTo(16.5f, 9f, 16.5f, 7f); lineTo(16.5f, 3f)
+            moveTo(7.5f, 21f); lineTo(7.5f, 17f); quadTo(7.5f, 15f, 12f, 12f); quadTo(16.5f, 15f, 16.5f, 17f); lineTo(16.5f, 21f)
+        }
+    }
+
+    /** ストップウォッチ: 上の押しボタンのある円と、斜めの針(時計の 2 本の針と見分ける)。 */
+    private val Stopwatch by lazy {
+        glyph("stopwatch") {
+            circle(12f, 13.5f, 7.5f)
+            moveTo(12f, 6f); lineTo(12f, 2.8f); moveTo(9.5f, 2.8f); lineTo(14.5f, 2.8f)
+            moveTo(18.2f, 6.6f); lineTo(19.8f, 5f); moveTo(12f, 13.5f); lineTo(15f, 10.5f)
+        }
+    }
+
+    private val Minus by lazy { glyph("minus") { moveTo(5f, 12f); lineTo(19f, 12f) } }
+
+    /** どれか 1 つ: 途中で交わる 2 本の矢印。 */
+    private val Shuffle by lazy {
+        glyph("shuffle") {
+            moveTo(3f, 7f); lineTo(6.5f, 7f); curveTo(11f, 7f, 12.5f, 17f, 17f, 17f); lineTo(21f, 17f)
+            moveTo(3f, 17f); lineTo(6.5f, 17f); curveTo(8.3f, 17f, 9.5f, 15.6f, 10.4f, 14f)
+            moveTo(13.4f, 10f); curveTo(14.3f, 8.4f, 15.3f, 7f, 17f, 7f); lineTo(21f, 7f)
+            moveTo(18f, 4f); lineTo(21f, 7f); lineTo(18f, 10f); moveTo(18f, 14f); lineTo(21f, 17f); lineTo(18f, 20f)
         }
     }
 

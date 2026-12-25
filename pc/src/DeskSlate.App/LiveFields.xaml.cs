@@ -13,7 +13,7 @@ public partial class LiveFields : UserControl
     private string? _id, _live;
     private Settings _settings = new();
     private string? _error;
-    private bool _same, _rendering, _manual; // _manual: 消音の状態の対象を「exe 名を入れる」にした
+    private bool _same, _rendering, _own, _manual; // _manual: 消音の状態の対象を「exe 名を入れる」にした
 
     public LiveFields()
     {
@@ -34,8 +34,8 @@ public partial class LiveFields : UserControl
 
     internal event Action<string?>? Edited;
 
-    /// <summary>id のボタンの値を出す(ボタンが替わったら、欄を全部書き直す)。</summary>
-    internal void Show(string id, string? live, Settings settings, string? error)
+    /// <summary>id のボタンの値を出す(ボタンが替わったら、欄を全部書き直す)。own は、動作が自分の値を出す(ここで選んだ物は出ない)。</summary>
+    internal void Show(string id, string? live, Settings settings, string? error, bool own = false)
     {
         _same = id == _id;
         if (!_same)
@@ -46,7 +46,7 @@ public partial class LiveFields : UserControl
             Put(LiveExeBox, LiveExeBox.Text);
         }
 
-        (_id, _live, _settings, _error) = (id, live, settings, error);
+        (_id, _live, _settings, _error, _own) = (id, live, settings, error, own);
         Render();
     }
 
@@ -81,6 +81,8 @@ public partial class LiveFields : UserControl
             item.ToolTip = _settings.Monitors.Count > 0 ? null : Strings.Get("Dash_MonitorNone");
         }
 
+        FieldKit.Show(LiveOwnNote, _own);
+        FieldKit.Show(LiveChoice, !_own || _error is not null); // 前に選んだ値が登録できない形なら、直せるように出しておく
         Select(LiveBox, kind);
         FieldKit.Show(LiveMonitorPanel, kind == "monitor");
         FieldKit.Show(LiveMutePanel, kind == "mute");

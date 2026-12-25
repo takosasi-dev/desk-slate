@@ -265,7 +265,21 @@ public partial class MainView : UserControl
             _ = LoadAddressAsync();
         }
 
-        Motion.Appear(pages[NavList.SelectedIndex]);
+        if (!Motion.Keyed)
+        {
+            Motion.Appear(pages[NavList.SelectedIndex]);
+        }
+
+        SlideMark(e.RemovedItems.OfType<ListBoxItem>().FirstOrDefault());
+    }
+
+    /// <summary>選んだ行の左の棒が、前に選んでいた行 from から滑ってくる。</summary>
+    private void SlideMark(ListBoxItem? from)
+    {
+        if (from is { ActualHeight: > 0 } && NavList.SelectedItem is ListBoxItem to && to.IsDescendantOf(NavList) && from.IsDescendantOf(NavList) && to.Template?.FindName("Bar", to) is UIElement bar)
+        {
+            Motion.Slide(bar, 0, from.TranslatePoint(default, to).Y);
+        }
     }
 
     /// <summary>右の中身(左の一覧と同じ順)。</summary>
@@ -584,7 +598,7 @@ public partial class MainView : UserControl
         }
 
         _pairing?.Dispose();
-        _pairing = _host.OpenPairing(DecideAsync);
+        _pairing = _host.OpenPairing(DecideAsync, reason => Dispatcher.BeginInvoke(() => ShowRejected(reason)));
         _pairEndsAt = DateTime.UtcNow + LinkServer.PairingWindowLength; // 残りの表示だけに使う(判定は LinkServer がする)
         PairPanel.Visibility = Visibility.Visible;
         EmptyDevices.Visibility = Visibility.Collapsed;
@@ -681,6 +695,7 @@ public partial class MainView : UserControl
         PairText.Foreground = (Brush)FindResource("TextBrush");
         CodeCells.ItemsSource = (string[])[.. prompt.Code[..3].Select(c => c.ToString()), " ", .. prompt.Code[3..].Select(c => c.ToString())];
         CodeCells.Visibility = DenyButton.Visibility = ApproveButton.Visibility = Visibility.Visible;
+        PairRejectText.Visibility = Visibility.Collapsed;
         ApproveButton.IsEnabled = false;
         DenyButton.IsEnabled = true; // 前の要求を決めた時に押せなくしてある
         Motion.Appear(CodeCells);
@@ -723,10 +738,36 @@ public partial class MainView : UserControl
         _pairing?.Dispose();
         _pairing = null;
         PairPanel.Visibility = Visibility.Collapsed;
-        CodeCells.Visibility = DenyButton.Visibility = ApproveButton.Visibility = Visibility.Collapsed;
+        CodeCells.Visibility = DenyButton.Visibility = ApproveButton.Visibility = PairRejectText.Visibility = Visibility.Collapsed;
         AddDeviceButton.Visibility = Visibility.Visible;
         FieldKit.LeaveFor(PairPanel, AddDeviceButton);
         EmptyDevices.Visibility = DeviceList.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>LinkServer が要求を断った。10 台で埋まっていれば、待っても足せないので終わる。ほかは理由を足して続ける(知らない相手に、ペアリングを止めさせない)。</summary>
+    internal void ShowRejected(string reason)
+    {
+        var text = reason switch
+        {
+            "full" => Strings.Get("Pair_Full"),
+            "usb_only" => Strings.Get("Pair_UsbOnly"),
+            "busy" => Strings.Get("Pair_Busy"),
+            _ => null, // 表に無い理由。denied は、この画面で断った物
+        };
+        if (text is null || _pairing is null)
+        {
+            return;
+        }
+
+        if (reason == "full" && _decision is null)
+        {
+            ClosePairing();
+            ShowOutcome(Glyphs.Warning, "WarningBrush", text);
+            return;
+        }
+
+        PairRejectText.Text = text;
+        PairRejectText.Visibility = Visibility.Visible;
     }
 
     private void OnApprove(object sender, RoutedEventArgs e) => _decision?.TrySetResult(true);

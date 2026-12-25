@@ -19,6 +19,7 @@ public class ClickCheckBox : CheckBox
 
     protected override void OnClick()
     {
+        var before = IsChecked;
         _clicking = true;
         try
         {
@@ -27,6 +28,11 @@ public class ClickCheckBox : CheckBox
         finally
         {
             _clicking = false;
+        }
+
+        if (IsChecked != before) // 確かめを出すスイッチは、Click の中で元に戻る(押してもまだオフのまま)
+        {
+            Motion.Flip(this);
         }
     }
 

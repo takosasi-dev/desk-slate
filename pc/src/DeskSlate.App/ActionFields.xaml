@@ -2,7 +2,25 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:DeskSlate.App">
-    <!-- 動作 1 つの欄: 上に今の動作の名前と「変える」(動作の一覧が開く)、下にその動作の欄。ボタンの動作・長く押した時の動作・トグルの A と B・マルチの 1 段で同じ物を使う -->
+    <!-- 動作 1 つの欄: 上に今の動作の名前と「変える」(動作の一覧が開く)、下にその動作の欄。ボタンの動作・長く押した時の動作・トグルの A と B・マルチの 1 段で同じ物を使う。
+         欄は、ふだん使う物を上に、めったに触らない物(もう 1 つの出す先など)を下に置く -->
+    <UserControl.Resources>
+        <!-- 大きさの棒(隣に数の欄を置く)。引いている間と、キーを押し続けている間は数だけが動き、離した時に 1 回だけ決まる -->
+        <Style x:Key="VolumeSlide" TargetType="Slider" BasedOn="{StaticResource {x:Type Slider}}">
+            <Setter Property="Maximum" Value="100" />
+            <Setter Property="TickFrequency" Value="1" />
+            <Setter Property="IsSnapToTickEnabled" Value="True" />
+            <Setter Property="IsMoveToPointEnabled" Value="True" />
+            <Setter Property="SmallChange" Value="1" />
+            <Setter Property="LargeChange" Value="10" />
+            <EventSetter Event="ValueChanged" Handler="OnSlide" />
+            <EventSetter Event="Thumb.DragStarted" Handler="OnSlideStart" />
+            <EventSetter Event="Thumb.DragCompleted" Handler="OnSlideEnd" />
+            <EventSetter Event="PreviewKeyDown" Handler="OnSlideKey" />
+            <EventSetter Event="PreviewKeyUp" Handler="OnSlideEnd" />
+            <EventSetter Event="LostKeyboardFocus" Handler="OnSlideEnd" />
+        </Style>
+    </UserControl.Resources>
     <StackPanel>
         <TextBlock x:Name="Caption" Style="{StaticResource FieldCaption}" />
         <DockPanel x:Name="Head">
@@ -146,11 +164,12 @@
             <StackPanel x:Name="PageFields" Margin="0,12,0,0">
                 <TextBlock Text="{local:Str Field_Page}" Style="{StaticResource FieldCaption}" />
                 <ComboBox x:Name="PageTargetBox" AutomationProperties.Name="{local:Str Field_Page}" SelectionChanged="OnPageTargetChanged" />
-                <TextBlock Text="{local:Str Page_Note}" Style="{StaticResource NoteText}" Margin="0,6,0,0" />
+                <Button x:Name="OpenFolderButton" Style="{StaticResource CompactButton}" HorizontalAlignment="Left" Content="{local:Str Page_OpenFolder}" Margin="0,8,0,0" Click="OnOpenFolder" />
+                <TextBlock x:Name="PageNote" Style="{StaticResource NoteText}" Margin="0,6,0,0" />
                 <TextBlock x:Name="PageError" Style="{StaticResource ErrorText}" Margin="0,6,0,0" Visibility="Collapsed" />
             </StackPanel>
 
-            <!-- 音量とマイク: 対象(全体・マイク・音を出しているアプリ・exe 名)・操作・量 -->
+            <!-- 音量とマイク: 対象(全体・マイク・音を出しているアプリ・exe 名)・操作・量。一覧の 1 行がそのまま操作になる物(決まった値・つまみ・出力先・押す間マイク)では、操作の選びを出さない -->
             <StackPanel x:Name="AudioFields" Margin="0,12,0,0">
                 <StackPanel x:Name="AudioTargetPanel" Margin="0,0,0,10">
                     <TextBlock Text="{local:Str Field_AudioTarget}" Style="{StaticResource FieldCaption}" />
@@ -158,7 +177,7 @@
                     <TextBox x:Name="AudioExeBox" FontFamily="{DynamicResource MonoFont}" FontSize="12" Margin="0,6,0,0" ToolTip="{local:Str Field_AudioExe}" AutomationProperties.Name="{local:Str Field_AudioExe}"
                              LostFocus="OnFieldCommit" KeyDown="OnFieldEnter" />
                 </StackPanel>
-                <Grid>
+                <Grid x:Name="AudioCommandPanel">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
@@ -172,14 +191,106 @@
                         <TextBox x:Name="AudioStepBox" Width="86" FontFamily="{DynamicResource MonoFont}" AutomationProperties.Name="{local:Str Field_AudioStep}" LostFocus="OnFieldCommit" KeyDown="OnFieldEnter" />
                     </StackPanel>
                 </Grid>
+                <!-- 「音量を決まった値に」 -->
+                <StackPanel x:Name="AudioLevelPanel">
+                    <TextBlock Text="{local:Str Field_AudioLevel}" Style="{StaticResource FieldCaption}" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Slider x:Name="AudioLevelSlider" Style="{StaticResource VolumeSlide}" AutomationProperties.Name="{local:Str Field_AudioLevel}" />
+                        <TextBox x:Name="AudioLevelBox" Grid.Column="1" Width="66" Margin="10,0,0,0" FontFamily="{DynamicResource MonoFont}" AutomationProperties.Name="{local:Str Field_AudioLevel}" LostFocus="OnFieldCommit" KeyDown="OnFieldEnter" />
+                    </Grid>
+                </StackPanel>
+                <!-- 「出力先を切り替える」: 切り替える先と、行き来するもう 1 つの先(無くてもよい) -->
+                <StackPanel x:Name="AudioDevicePanel">
+                    <TextBlock Text="{local:Str Field_OutputDevice}" Style="{StaticResource FieldCaption}" />
+                    <ComboBox x:Name="AudioDeviceBox" MaxDropDownHeight="320" AutomationProperties.Name="{local:Str Field_OutputDevice}" SelectionChanged="OnDeviceChanged" DropDownOpened="OnDevicesOpened" />
+                    <TextBlock Text="{local:Str Field_OutputDevice2}" Style="{StaticResource FieldCaption}" Margin="0,10,0,5" />
+                    <ComboBox x:Name="AudioDevice2Box" MaxDropDownHeight="320" AutomationProperties.Name="{local:Str Field_OutputDevice2}" SelectionChanged="OnDeviceChanged" DropDownOpened="OnDevicesOpened" />
+                </StackPanel>
                 <!-- 「音量プリセットを当てる」: 保存した音量プリセットから選ぶ(対象と量は使わない) -->
                 <StackPanel x:Name="AudioPresetPanel" Margin="0,10,0,0">
                     <TextBlock Text="{local:Str Field_AudioPreset}" Style="{StaticResource FieldCaption}" />
                     <ComboBox x:Name="AudioPresetBox" MaxDropDownHeight="320" AutomationProperties.Name="{local:Str Field_AudioPreset}" SelectionChanged="OnAudioPresetChanged" />
                     <TextBlock x:Name="AudioPresetNote" Style="{StaticResource NoteText}" Margin="0,6,0,0" />
                 </StackPanel>
-                <TextBlock Text="{local:Str Audio_Note}" Style="{StaticResource NoteText}" Margin="0,6,0,0" />
                 <TextBlock x:Name="AudioError" Style="{StaticResource ErrorText}" Margin="0,6,0,0" Visibility="Collapsed" />
+                <TextBlock x:Name="AudioNote" Style="{StaticResource NoteText}" Margin="0,6,0,0" />
+            </StackPanel>
+
+            <!-- タイマー(長さと、よく使う長さ)・ストップウォッチ(決める物は無い)・カウンター(1 回に足す数) -->
+            <StackPanel x:Name="TimerFields" Margin="0,12,0,0">
+                <StackPanel x:Name="TimerLengthPanel">
+                    <TextBlock Text="{local:Str Field_TimerLength}" Style="{StaticResource FieldCaption}" />
+                    <StackPanel Orientation="Horizontal">
+                        <TextBox x:Name="TimerMinBox" Width="72" FontFamily="{DynamicResource MonoFont}" AutomationProperties.Name="{local:Str Field_TimerMin}" LostFocus="OnFieldCommit" KeyDown="OnFieldEnter" />
+                        <TextBlock Text="{local:Str Timer_Min}" VerticalAlignment="Center" Margin="6,0,14,0" />
+                        <TextBox x:Name="TimerSecBox" Width="56" FontFamily="{DynamicResource MonoFont}" AutomationProperties.Name="{local:Str Field_TimerSec}" LostFocus="OnFieldCommit" KeyDown="OnFieldEnter" />
+                        <TextBlock Text="{local:Str Timer_Sec}" VerticalAlignment="Center" Margin="6,0,0,0" />
+                    </StackPanel>
+                    <WrapPanel x:Name="TimerChips" KeyboardNavigation.TabNavigation="Once" KeyboardNavigation.DirectionalNavigation="Contained" Margin="0,8,0,0" />
+                </StackPanel>
+                <StackPanel x:Name="TimerStepPanel">
+                    <TextBlock Text="{local:Str Field_TimerStep}" Style="{StaticResource FieldCaption}" />
+                    <TextBox x:Name="TimerStepBox" Width="86" HorizontalAlignment="Left" FontFamily="{DynamicResource MonoFont}" AutomationProperties.Name="{local:Str Field_TimerStep}" LostFocus="OnFieldCommit" KeyDown="OnFieldEnter" />
+                </StackPanel>
+                <TextBlock x:Name="TimerError" Style="{StaticResource ErrorText}" Margin="0,6,0,0" Visibility="Collapsed" />
+                <TextBlock x:Name="TimerNote" Style="{StaticResource NoteText}" Margin="0,8,0,0" />
+            </StackPanel>
+
+            <!-- 音のファイル: 「音を鳴らす」の音と、タイマーの終わりに鳴らす音で使い回す。エクスプローラーから落としても入る(字の欄は落とす物を自分で受けてしまうので、下りの知らせで先に受ける) -->
+            <Grid x:Name="SoundFileFields" Margin="0,12,0,0" Background="Transparent" AllowDrop="True" PreviewDragEnter="OnSoundOver" PreviewDragOver="OnSoundOver" PreviewDragLeave="OnSoundLeave" PreviewDrop="OnSoundDrop">
+                <StackPanel>
+                    <TextBlock x:Name="SoundFileCaption" Style="{StaticResource FieldCaption}" />
+                    <DockPanel KeyboardNavigation.TabNavigation="Local">
+                        <Button x:Name="SoundBrowse" DockPanel.Dock="Right" Style="{StaticResource CompactButton}" Content="{local:Str Field_Browse}" Margin="6,0,0,0" Click="OnBrowseSound" />
+                        <TextBox x:Name="SoundPathBox" TabIndex="0" FontFamily="{DynamicResource MonoFont}" FontSize="12" LostFocus="OnFieldCommit" KeyDown="OnFieldEnter" />
+                    </DockPanel>
+                    <TextBlock x:Name="SoundPathError" Style="{StaticResource ErrorText}" Margin="0,6,0,0" Visibility="Collapsed" />
+                    <TextBlock Text="{local:Str Sound_DropNote}" Style="{StaticResource NoteText}" Margin="0,4,0,0" />
+                </StackPanel>
+                <local:DropMark x:Name="SoundMark" />
+            </Grid>
+
+            <!-- 音を鳴らす: もう一度押した時・この音の大きさ・出す先。もう 1 つの出す先は、いちばん下 -->
+            <StackPanel x:Name="SoundFields" Margin="0,12,0,0">
+                <StackPanel x:Name="SoundPlayPanel">
+                    <TextBlock Text="{local:Str Field_SoundMode}" Style="{StaticResource FieldCaption}" />
+                    <ComboBox x:Name="SoundModeBox" AutomationProperties.Name="{local:Str Field_SoundMode}" SelectionChanged="OnSoundModeChanged" />
+                    <TextBlock Text="{local:Str Field_SoundVolume}" Style="{StaticResource FieldCaption}" Margin="0,10,0,5" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Slider x:Name="SoundVolumeSlider" Minimum="1" Style="{StaticResource VolumeSlide}" AutomationProperties.Name="{local:Str Field_SoundVolume}" />
+                        <TextBox x:Name="SoundVolumeBox" Grid.Column="1" Width="66" Margin="10,0,0,0" FontFamily="{DynamicResource MonoFont}" AutomationProperties.Name="{local:Str Field_SoundVolume}" LostFocus="OnFieldCommit" KeyDown="OnFieldEnter" />
+                    </Grid>
+                    <TextBlock x:Name="SoundError" Style="{StaticResource ErrorText}" Margin="0,6,0,0" Visibility="Collapsed" />
+                    <TextBlock Text="{local:Str Field_SoundOutput}" Style="{StaticResource FieldCaption}" Margin="0,10,0,5" />
+                    <ComboBox x:Name="SoundOutputBox" MaxDropDownHeight="320" AutomationProperties.Name="{local:Str Field_SoundOutput}" SelectionChanged="OnDeviceChanged" DropDownOpened="OnDevicesOpened" />
+                    <TextBlock Text="{local:Str Field_SoundOutput2}" Style="{StaticResource FieldCaption}" Margin="0,10,0,5" />
+                    <ComboBox x:Name="SoundOutput2Box" MaxDropDownHeight="320" AutomationProperties.Name="{local:Str Field_SoundOutput2}" SelectionChanged="OnDeviceChanged" DropDownOpened="OnDevicesOpened" />
+                    <TextBlock Text="{local:Str Sound_Output2Note}" Style="{StaticResource NoteText}" Margin="0,6,0,0" />
+                </StackPanel>
+                <TextBlock x:Name="SoundStopNote" Text="{local:Str Sound_StopNote}" Style="{StaticResource NoteText}" />
+            </StackPanel>
+
+            <!-- アプリを閉じる: 開いているアプリから選ぶか、exe 名を打つ -->
+            <StackPanel x:Name="CloseFields" Margin="0,12,0,0">
+                <Button x:Name="CloseFromAppButton" Style="{StaticResource CompactButton}" HorizontalAlignment="Left" Click="OnShowCloseApps">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Icon}" FontSize="11" Text="{x:Static local:Glyphs.Apps}" Margin="0,1,6,0" />
+                        <TextBlock Text="{local:Str Rules_Pick}" />
+                    </StackPanel>
+                </Button>
+                <local:AppPicker x:Name="CloseApps" Margin="0,8,0,0" />
+                <TextBlock Text="{local:Str Field_CloseExe}" Style="{StaticResource FieldCaption}" Margin="0,10,0,5" />
+                <TextBox x:Name="CloseExeBox" FontFamily="{DynamicResource MonoFont}" FontSize="12" AutomationProperties.Name="{local:Str Field_CloseExe}" LostFocus="OnFieldCommit" KeyDown="OnFieldEnter" />
+                <TextBlock x:Name="CloseError" Style="{StaticResource ErrorText}" Margin="0,6,0,0" Visibility="Collapsed" />
+                <TextBlock Text="{local:Str Close_Note}" Style="{StaticResource NoteText}" Margin="0,6,0,0" />
             </StackPanel>
 
             <!-- DeskSlate の操作: 端末のタブを開く・非常停止を入れる(解く動作は無い) -->

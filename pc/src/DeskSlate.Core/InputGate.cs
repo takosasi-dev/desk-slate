@@ -27,6 +27,13 @@ public enum Operation
     RemoteType,
     RemoteClipboardSet,
     RemoteClipboardGet,
+
+    // 音を鳴らす・タイマーとカウンター(2026-12-24)。どちらも入力の注入ではない(ゲームが前面でも使える)
+    ButtonSound,
+    ButtonTimer,
+
+    // 動いているアプリを閉じる(2026-12-24)。窓に頼むだけで、入力の注入ではない
+    ButtonClose,
 }
 
 public enum GateVerdict
@@ -88,14 +95,15 @@ public static class InputGate
     private static bool FeatureOn(Operation op, Features f) => op switch
     {
         Operation.ButtonOpen or Operation.ButtonKeys or Operation.ButtonMedia or Operation.ButtonScript or Operation.ButtonText or Operation.ButtonToggle
-            or Operation.ButtonMulti or Operation.ButtonPage or Operation.ButtonAudio or Operation.ButtonApp or Operation.ButtonPower => f.Panel,
+            or Operation.ButtonMulti or Operation.ButtonPage or Operation.ButtonAudio or Operation.ButtonApp or Operation.ButtonPower
+            or Operation.ButtonSound or Operation.ButtonTimer or Operation.ButtonClose => f.Panel,
         Operation.MixerSet => f.Mixer,
         Operation.ScanType or Operation.ScanClipboard or Operation.Photo => f.Scan,
         Operation.Pad or Operation.RemoteType or Operation.RemoteClipboardSet or Operation.RemoteClipboardGet => f.Pad,
         _ => false,
     };
 
-    // キー・文字・マウスを注入する操作だけが、入力を送らないアプリの対象(FR-3)。音量とマイク・電源・クリップボードは注入ではない
+    // キー・文字・マウスを注入する操作だけが、入力を送らないアプリの対象(FR-3)。音量とマイク・電源・クリップボード・音・タイマー・アプリを閉じるのは注入ではない
     private static bool InjectsInput(Operation op) =>
         op is Operation.ButtonKeys or Operation.ButtonMedia or Operation.ButtonText or Operation.ScanType or Operation.Pad or Operation.RemoteType;
 
