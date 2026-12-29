@@ -51,7 +51,7 @@ internal static partial class Program
         Turn("next");
         ed.Apply(d => d with { LongAction = new MediaAction { Command = "prev" } });
         var kept = HandState(host);
-        foreach (var (key, code) in new[] { ("timer", "long_timer"), ("counter", "long_timer"), ("volDial", "long_dial"), ("keyDial", "long_dial"), ("micHold", "long_hold") })
+        foreach (var (key, code) in new[] { ("timer", "long_timer"), ("counter", "long_timer"), ("volDial", "long_dial"), ("balance", "long_dial"), ("keyDial", "long_dial"), ("micHold", "long_hold") })
         {
             Turn(key);
             Check(HandState(host) == kept && Shown(ed.DraftNote) && Shown(ed.Inspector.LongError) && ed.Inspector.LongError.Text == PanelEditor.ErrorText(code), $"長い方があるまま {key} に替えると、保存せずに文: {ed.Inspector.LongError.Text}");
@@ -184,7 +184,7 @@ internal static partial class Program
         PageRow Row(string id) => list.Rows.Single(r => r.Id == id);
         ed.OpenPage("game");
         Layout(view);
-        Check(props.FolderCheck.IsEnabled && props.FolderCheck.IsChecked == false && !Shown(props.FolderWarn) && !Row("game").Folder && Shown(props.RuleAddPart), "普段のページには、印も注意も無い");
+        Check(props.FolderCheck.IsEnabled && props.FolderCheck.IsChecked == false && !Shown(props.FolderWarn) && !Row("game").Folder && Shown(props.RuleAddPart) && props.RulesNote.Text == Strings.Get("Rules_NotePanel"), "普段のページには、印も注意も無い(説明は、端末の「パネル」が替わる方)");
 
         UiaToggle(props.FolderCheck);
         ed.UpdateLayout();

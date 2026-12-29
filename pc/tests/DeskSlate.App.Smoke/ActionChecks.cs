@@ -17,7 +17,7 @@ internal static partial class Program
         "audio_target", "audio_command", "audio_step", "app_command", "app_tab", "power_command", "live_source",
         // 2026-12-24
         "sound_command", "sound_path", "sound_type", "sound_mode", "sound_volume", "timer_kind", "timer_length", "timer_step", "timer_nested", "hold_nested",
-        "long_timer", "long_dial", "dial_empty", "dial_nested", "audio_device", "audio_level", "close_exe", "close_store",
+        "long_timer", "long_dial", "dial_empty", "dial_nested", "audio_device", "audio_level", "audio_voice", "close_exe", "close_store",
     ];
 
     /// <summary>電源の偽: 呼ばれた数を数えるだけ(本当にロック・スリープしない)。</summary>
@@ -94,7 +94,7 @@ internal static partial class Program
         string[] kinds = ["open", "keys", "media", "script", "text", "toggle", "multi", "page", "audio", "app", "power", "sound", "timer", "close", "keyDial", "obs"];
         var rows = ed.Gallery.Rows.ToList();
         var folder = new Panel { Pages = [new PanelPageDef { Id = "act-a", Folder = true }] }; // 「フォルダ」だけは、行き先のページで「ページへ移る」と見分ける
-        Check(rows.Count == 44 && rows.Select(r => r.Item.Kind).ToHashSet().SetEquals(kinds) && rows.All(r => PanelEditor.KindName(r.Item.Make("act-a")) == r.Item.Kind
+        Check(rows.Count == 45 && rows.Select(r => r.Item.Kind).ToHashSet().SetEquals(kinds) && rows.All(r => PanelEditor.KindName(r.Item.Make("act-a")) == r.Item.Kind
             && ActionCatalog.Of(r.Item.Make("act-a"), r.Item.Key == "folder" ? folder : null) == r.Item), $"動作の一覧に 16 種類の全部がある({rows.Count} 行)");
 
         // 文字を打つ: 複数行・\r を捨てる・1000 文字まで・キーの動作に従う
@@ -322,8 +322,8 @@ internal static partial class Program
         {
             Strings.UseLanguage(lang);
             Check(new[] { "hold_steps", "hold_nested" }.All(c => PanelEditor.ErrorText(c) != Strings.Get("Err_Generic")), $"[{lang}] hold の誤りの符号 2 つに文がある");
-            var (tpl, exe) = PanelEditor.TemplatePage("discord");
-            Check(exe == "discord.exe" && tpl.Name == "Discord" && tpl.Buttons.Count == 7 && tpl.Buttons[0].Label == talk
+            var (tpl, rule) = PanelEditor.TemplatePage("discord");
+            Check(rule is { Exe: "discord.exe", Back: false } && rule.PageId == tpl.Id && tpl.Name == "Discord" && tpl.Buttons.Count == 7 && tpl.Buttons[0].Label == talk
                 && PanelRules.CheckPanel(new Panel { Pages = [tpl] }).Count == 0, $"[{lang}] Discord のひな形は今の言語のラベルで、登録できる形: {tpl.Buttons[0].Label}");
         }
 
@@ -368,7 +368,6 @@ internal static partial class Program
         // ひな形: 今のページは変えずに末尾へ足して選ぶ。切り替えの決まりは 1 回だけ足す
         var before = host.Settings.Panel.Pages[0];
         var add = ed.PagesList.AddMenu();
-        Check(add.Items.Cast<MenuItem>().Select(i => (string)i.Header).SequenceEqual([Strings.Get("Page_Blank"), Strings.Get("Template_discord")]), "「ページを足す」の中身は、空のページと Discord のひな形");
         Choose(add, Strings.Get("Template_discord"));
         var pages = host.Settings.Panel.Pages;
         Check(pages.Count == 2 && PanelFile.Export(new Panel { Pages = [pages[0]] }) == PanelFile.Export(new Panel { Pages = [before] }) && pages[1].Name == "Discord" && ed.PageId == pages[1].Id

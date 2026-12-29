@@ -119,6 +119,8 @@ data class DialFit(val radius: Float, val number: Float, val glyph: Float) {
         /** 輪の中心から、その下のラベルまで(輪の半径に対する割合。輪は下の 90 度が開いている)と、つまみの半径。 */
         const val FOOT = 0.8f
         const val KNOB = 0.7f
+        /** 真ん中のあるつまみの数字は、符号の分だけ長いので小さくする(数字に対する割合)。 */
+        const val MID = 0.85f
         private const val MIN = 34f
         private const val MAX = 98f
         /** 輪と鍵の縁の間を空ける。 */

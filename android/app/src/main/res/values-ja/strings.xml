@@ -70,6 +70,7 @@
     <string name="panel_auto">自動</string>
     <string name="panel_turn_up">1 段上へ回す</string>
     <string name="panel_turn_down">1 段下へ回す</string>
+    <string name="panel_dial_center">真ん中に戻す</string>
     <string name="panel_button_at">%1$d 行 %2$d 列のボタン</string>
     <string name="panel_hold_state">押している間だけキーを押します</string>
     <string name="panel_long_label">長く押した時の動作</string>
@@ -141,13 +142,15 @@
     <string name="settings_full_screen">画面いっぱいに使う</string>
     <string name="settings_full_screen_note">端末の上下の帯を隠します。画面の端からなぞると、しばらくだけ出ます</string>
     <string name="settings_dim">触らない間は画面を暗くする</string>
-    <string name="settings_dim_note">暗い間に触ると、明るくなるだけでボタンは押されません。監視と地震の知らせが来た時も明るくなります</string>
+    <string name="settings_dim_note">暗い間に触ると、明るくなるだけでボタンは押されません。監視と地震の知らせが来た時、タイマーが終わった時、アプリに合わせて画面が替わった時(パネルのページは、「離れたら、前の画面に戻す」がオンの物だけ)も明るくなります</string>
     <string name="settings_dim_off">しない</string>
     <string name="settings_dim_min">%1$d 分</string>
+    <string name="settings_clock">触らない間は時計を出す</string>
+    <string name="settings_clock_note">大きな時計と、再生中の曲・動いているタイマーを出します。触ると元の画面に戻るだけで、ボタンは押されません。ダッシュボードと読み取りの画面は覆いません。選んでいる間、パネル・ミキサー・パッドの画面は、PC とつながっている限り消えません(非常停止の間と、キーボードを出したままの時は、端末の設定どおりに消えます)</string>
     <string name="battery_desc">端末の電池 %1$d%%</string>
     <string name="battery_charging_desc">端末の電池 %1$d%%、充電中</string>
     <string name="settings_section_panel">パネル</string>
-    <string name="settings_auto_page">前面のアプリに合わせてパネルを切り替える</string>
+    <string name="settings_auto_page">前面のアプリに合わせて画面を切り替える</string>
     <string name="settings_vibrate">ボタンを押したときに震える</string>
     <string name="settings_version_title">この端末の版</string>
     <string name="settings_version">アプリ %1$s / プロトコル %2$d</string>

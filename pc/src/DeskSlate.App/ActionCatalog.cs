@@ -1,6 +1,6 @@
 // 動作の一覧の中身(パネルの編集): 並び・塊・名前・1 行の説明・よみ・記号・置いた時の名前と色と記号・最初の形。画面は持たない。
-// 動作の型は 16 種類(Kind)だが、一覧では目的で分けて 44 行にする(「開く」はアプリ・ファイル・フォルダ・Web、音量は上げる・下げる…)。
-// 文言は Act_(名前。ボタンのラベルにもなるので 20 文字まで)・ActLine_(説明)・ActYomi_(よみ)・ActGroup_(塊)に鍵を付けた物。
+// 動作の型は 16 種類(Kind)だが、一覧では目的で分けて 45 行にする(「開く」はアプリ・ファイル・フォルダ・Web、音量は上げる・下げる…)。
+// 文言は Act_(名前。ボタンのラベルにもなるので 20 文字まで)・ActLabel_(置いた時のラベルが、名前と違う物だけ)・ActLine_(説明)・ActYomi_(よみ)・ActGroup_(塊)に鍵を付けた物。
 using DeskSlate.Core;
 
 namespace DeskSlate.App;
@@ -26,6 +26,9 @@ internal sealed class ActionItem(string group, string key, string kind, string g
     public string? Live => key == "output" ? "output" : null;
 
     public string Name => Strings.Get("Act_" + key);
+
+    /// <summary>置いた時のラベル。ふつうは名前と同じ(名前だけでは、端末で回す向きが分からない物に、別の物がある)。</summary>
+    public string Label => Strings.TryGet("ActLabel_" + key) ?? Name;
 
     public string Line => Strings.Get("ActLine_" + key);
 
@@ -55,6 +58,7 @@ internal static class ActionCatalog
         Audio("volUp", Glyphs.PanelIcons["volumeUp"], "teal", "volumeUp", new AudioAction { Command = "up" }),
         Audio("volDown", Glyphs.PanelIcons["volumeDown"], "teal", "volumeDown", new AudioAction { Command = "down" }),
         Audio("volDial", "\uE8CB", "teal", "volumeUp", new AudioAction { Command = "dial" }),
+        Audio("balance", Glyphs.Switch, "teal", "headphones", new AudioAction { Command = "balance" }), // 声のアプリは PanelEditor が見当を付けるか、欄で選ぶ
         Audio("volSet", "\uE994", "teal", "volumeUp", new AudioAction { Command = "set", Level = 50 }),
         Audio("output", "\uE7F6", "teal", "headphones", new AudioAction { Command = "output" }),
         Audio("mic", Glyphs.PanelIcons["mic"], "red", "mic", new AudioAction { Target = "mic" }),
@@ -114,6 +118,7 @@ internal static class ActionCatalog
             AudioAction { Command: "preset" } => "preset",
             AudioAction { Command: "output" } => "output",
             AudioAction { Command: "dial" } => "volDial",
+            AudioAction { Command: "balance" } => "balance",
             AudioAction { Command: "set" } => "volSet",
             AudioAction { Command: "hold" } => "micHold",
             AudioAction { Target: "mic" } => "mic",
@@ -165,7 +170,7 @@ internal static class ActionCatalog
     /// </summary>
     public static PanelButtonDef Dress(PanelButtonDef d, ActionItem? before, ActionItem after, string? label = null, string? icon = null) => d with
     {
-        Label = d.Label.Length == 0 || d.Label == Strings.Get("Btn_NewLabel") || d.Label == before?.Name ? label ?? after.Name : d.Label,
+        Label = d.Label.Length == 0 || d.Label == Strings.Get("Btn_NewLabel") || d.Label == before?.Label ? label ?? after.Label : d.Label,
         Color = d.Color == before?.Color || Untouched(d) ? after.Color : d.Color,
         Icon = d.Icon == before?.Icon || (d.Icon == PanelLimits.ExeIcon && before?.Key == "openApp") || Untouched(d) ? icon ?? after.Icon : d.Icon,
         Live = d.Live == before?.Live ? after.Live : d.Live,

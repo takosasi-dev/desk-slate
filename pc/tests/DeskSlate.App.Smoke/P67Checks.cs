@@ -281,8 +281,11 @@ internal static partial class Program
         // 状態は別のスレッドで進むので、画面が追い付くのを待つ
         Check(WaitFor(() => host.Settings.QuakeEnabled && dv.QuakeCheck.IsChecked == true
             && dv.QuakeStateText.Text == Strings.Get("Quake_State_" + DashboardView.QuakeStateOf(host))), $"「表示する」でオン、状態の文: {dv.QuakeStateText.Text}");
-        view.RefreshDashboard();
-        Check(WaitFor(() => view.FooterText.Text.Contains(Strings.Get("Quake_State_" + DashboardView.QuakeStateOf(host)), StringComparison.Ordinal))
+        Check(WaitFor(() =>
+            {
+                view.RefreshDashboard(); // 本物は 1 秒ごとに描き直す。1 回だけだと、描いた後に状態が変わった時に追い付かない
+                return view.FooterText.Text.Contains(Strings.Get("Quake_State_" + DashboardView.QuakeStateOf(host)), StringComparison.Ordinal);
+            })
             && view.FooterText.Text.Contains(Strings.Get("Footer_Sensor_disabled"), StringComparison.Ordinal), $"下の行にセンサーと地震: {view.FooterText.Text}");
         dv.SetQuake(false);
         Check(!host.Settings.QuakeEnabled && dv.QuakeStateText.Text == Strings.Get("Quake_State_off"), "地震を切る");

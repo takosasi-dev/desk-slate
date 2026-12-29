@@ -506,12 +506,13 @@ public partial class MainView : UserControl
         (OverlayOk.IsEnabled, _okTimer.IsEnabled) = (ok, !ok);
     }
 
-    /// <summary>重ね(確かめ、無ければ監視の追加と編集)が出ていれば閉じて真(Esc)。ダッシュボードのタイルを引いている間は、引くのをやめる。パネルの画面の Esc は PanelEditor が決める。</summary>
+    /// <summary>重ね(確かめ、無ければ監視の追加と編集)が出ていれば閉じて真(Esc)。ダッシュボードでは、タイルを引くのをやめるか、開いているアプリの一覧を閉じる。パネルの画面の Esc は PanelEditor が決める。</summary>
     internal bool CloseOverlay()
     {
         if (_asking is null)
         {
-            return (NavList.SelectedIndex == PanelSection && PanelPage.Escape()) || DashboardPage.CancelDrag() || MonitorPage.CloseDialog();
+            return (NavList.SelectedIndex == PanelSection && PanelPage.Escape()) || DashboardPage.CancelDrag()
+                || (NavList.SelectedIndex == DashboardSection && DashboardPage.CloseApps()) || MonitorPage.CloseDialog();
         }
 
         _asking = null;

@@ -150,12 +150,14 @@ class DashTest {
         assertEquals(AlertOutcome(Tab.SCAN, "p1", true), DashAlerts.decide(layout, alert, false, all, Tab.SCAN, "p1", true))
     }
 
-    /** 押して話すの途中の知らせは、印だけ付ける(タブを替えると、押しているのが切れる)。離した後の知らせは今までどおり。 */
+    /** 押して話すの途中の知らせは、印だけ付け(タブを替えると、押しているのが切れる)、離したら開く。離した後の知らせは、すぐ開く。 */
     @Test
     fun anAlertOnlyMarksWhileAButtonIsHeld() {
         val free = UiState(features = Features(panel = true, mixer = true, dashboard = true, scan = true, pad = true, panic = false), tab = Tab.PANEL, dashLayout = layout, dashPageId = "p1")
         fun UiState.look() = AlertOutcome(tab, dashPageId, dashMark)
-        assertEquals(AlertOutcome(Tab.PANEL, "p1", true), free.copy(holding = "talk").onDashAlert(alert).look())
+        val held = free.copy(holding = "talk").onDashAlert(alert)
+        assertEquals(AlertOutcome(Tab.PANEL, "p1", true), held.look())
+        assertEquals(AlertOutcome(Tab.DASHBOARD, "p2", false), held.released().look())
         assertEquals(AlertOutcome(Tab.DASHBOARD, "p2", false), free.onDashAlert(alert).look())
     }
 

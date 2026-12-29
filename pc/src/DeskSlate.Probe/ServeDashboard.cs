@@ -127,7 +127,7 @@ internal sealed class ServeWeather(bool ok, IClock clock, Action<string> output)
 
 internal static class SampleDashboard
 {
-    /// <summary>見本のページ 1 つ(帯・cpu・memory・disk C:・net・clock・監視 2 つ・地震の一覧・CPU 温度)と、監視 2 つ(片方は名前に down を含むので失敗する)。置いてある外部タイルがあれば 2 ページ目に、天気があれば最後のページに 3 つの大きさで並べる。</summary>
+    /// <summary>見本のページ 1 つ(帯・cpu・memory・disk C:・net・clock・監視 2 つ・地震の一覧・CPU 温度)と、監視 2 つ(片方は名前に down を含むので失敗する)。2 ページ目「ゲーム」は game.exe が前に来ると出て、離れると戻る。置いてある外部タイルがあれば 3 ページ目に、天気があれば最後のページに 3 つの大きさで並べる。</summary>
     public static (Dashboard Dashboard, IReadOnlyList<MonitorDef> Monitors) Create(IReadOnlyList<ExtChoice> ext, bool weather)
     {
         static DashTileDef T(string id, string kind, string title, string? unit = null, string? drive = null, string? monitorId = null) =>
@@ -153,6 +153,12 @@ internal static class SampleDashboard
                         T("d-quake", "quakeList", "直近の地震"),
                         T("d-temp", "cpuTemp", "CPU 温度", "℃"),
                     ],
+                },
+                new DashPageDef
+                {
+                    Id = "sample-game", Name = "ゲーム",
+                    Tiles = [T("g-cpu", "cpu", "CPU", "%"), T("g-gpu", "gpu", "GPU", "%"), T("g-mem", "memory", "メモリ", "%"), T("g-clock", "clock", "時計")],
+                    Apps = [new DashApp { Exe = "game.exe", Back = true }],
                 },
             ],
         };

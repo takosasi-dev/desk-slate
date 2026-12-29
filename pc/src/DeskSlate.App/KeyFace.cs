@@ -9,8 +9,8 @@ using DeskSlate.Core;
 
 namespace DeskSlate.App;
 
-/// <summary>鍵の見た目の全部。Long は長く押すと動く物があるか(点 3 つ)、Marks は右上の角に並べる注意の印、Kind は右下の動作の種類の薄い印、Dial は音量のつまみ(Lit は消音)、Turn はキーのつまみ(値は出さない)。</summary>
-public sealed record KeyLook(string Label, string Color, Geometry? Symbol, BitmapSource? Art, string? Value, bool Lit, bool Hold, bool Long = false, string Marks = "", string Kind = "", bool Dial = false, bool Turn = false)
+/// <summary>鍵の見た目の全部。Long は長く押すと動く物があるか(点 3 つ)、Marks は右上の角に並べる注意の印、Kind は右下の動作の種類の薄い印、Dial は音量のつまみ(Lit は消音)、Mid は真ん中のある物(声とゲームの音。値は真ん中からの振れ)、Turn はキーのつまみ(値は出さない)。</summary>
+public sealed record KeyLook(string Label, string Color, Geometry? Symbol, BitmapSource? Art, string? Value, bool Lit, bool Hold, bool Long = false, string Marks = "", string Kind = "", bool Dial = false, bool Turn = false, bool Mid = false)
 {
     /// <summary>
     /// ボタンの見た目。lit は「点いている時」: トグルは B の見た目(無い項目は A のまま)、状態を持つ物は灯も点く。
@@ -21,14 +21,15 @@ public sealed record KeyLook(string Label, string Color, Geometry? Symbol, Bitma
     {
         var side = lit ? b.Action as ToggleAction : null;
         var icon = side?.IconB ?? b.Icon;
-        return new(side?.LabelB ?? b.Label ?? "", side?.ColorB ?? b.Color, Glyphs.SymbolOf(icon), art(icon), b.Action is KeyDialAction ? null : Own(b.Action) ?? Sample(b.Live, lit) ?? (b is { Live: null, Action: ObsAction { Timed: true } } ? "0:00" : null),
-            lit && CanLight(b), b.Action.WhileHeld, b.ActionFor(longPress: true) is not null, Dial: b.Action is AudioAction { Dial: true }, Turn: b.Action is KeyDialAction);
+        return new(side?.LabelB ?? b.Label ?? "", side?.ColorB ?? b.Color, Glyphs.SymbolOf(icon), art(icon), b.Action is KeyDialAction ? null : Own(b.Action) ?? Sample(b.Live, lit) ?? (b is { Live: null, Action: ObsAction o } ? Sample(o, lit) : null),
+            lit && CanLight(b), b.Action.WhileHeld, b.ActionFor(longPress: true) is not null, Dial: b.Action is AudioAction { Dial: true }, Turn: b.Action is KeyDialAction, Mid: b.Action is AudioAction { Command: "balance" });
     }
 
     /// <summary>動作が自分で出す値の見本。無ければ null(値の元の物を出す)。</summary>
     internal static string? Own(ButtonAction action) => action switch
     {
         TimerAction t => ButtonTimers.Idle(t),
+        AudioAction { Command: "balance" } => LiveValues.Swing(50),
         AudioAction { Dial: true } => "50%",
         _ => null,
     };
@@ -37,11 +38,14 @@ public sealed record KeyLook(string Label, string Color, Geometry? Symbol, Bitma
     {
         TimerAction t => t.Kind != "counter",
         AudioAction { Command: "preset" or "output" or "dial" } => true,
-        KeyDialAction => false,
-        ObsAction o => o.Command != "replaySave",
+        KeyDialAction or AudioAction { Command: "balance" } => false,
+        ObsAction => true,
         SoundAction or MultiAction when b.Action.Parts().Any(a => a is SoundAction { Command: "play" }) => true, // 鳴っている間
         _ => LiveSources.HasState(b.Live),
     };
+
+    // リプレイの保存は、残ると点いて時刻と数が出る
+    private static string? Sample(ObsAction o, bool lit) => o.Timed ? "0:00" : lit && o.Command == "replaySave" ? Strings.Get("Live_SampleSaved") : null;
 
     /// <summary>値を出すボタンに入れる見本(本物の値は端末にだけ、1 秒ごとに送る)。</summary>
     internal static string? Sample(string? live, bool lit) => live?.Split(':')[0] switch
@@ -66,6 +70,7 @@ public sealed class KeyFace : FrameworkElement
 
     private const double Corner = 12, Side = 4, Lamp = 5, LampAt = 16;
     private const double MarkSize = 16; // 画面の px
+    private const float MidNumber = 0.85f, MidUnits = 2.4f; // 真ん中のあるつまみの数字: 輪の中での大きさの割合と、いちばん長い「-100」の幅(端末の DialFit.MID・MidDial.UNITS)
 
     // 英数字は Segoe UI、和文は字の幅が全角 1 つぶんの Yu Gothic(UI 用の Yu Gothic UI はかなが詰まっていて、端末と折り返しが変わる)
     private static readonly Typeface LabelFont = new(new FontFamily("Segoe UI, Yu Gothic"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
@@ -233,7 +238,7 @@ public sealed class KeyFace : FrameworkElement
     {
         var muted = look.Dial && look.Lit;
         var value = look.Dial ? look.Value!.TrimEnd('%') : look.Value!;
-        var v = ValueFit.Of(fit, look.Dial ? 1.8f : KeyFit.Units(value), named, muted || look.Symbol is not null || look.Art is not null);
+        var v = ValueFit.Of(fit, look.Mid ? MidUnits : look.Dial ? 1.8f : KeyFit.Units(value), named, muted || look.Symbol is not null || look.Art is not null);
         var ink = Paint.Of(muted ? "TextMutedBrush" : "TextBrush");
 
         // 数字は等幅(端末で 1 秒ごとに変わっても揺れない)、言葉は普通の字
@@ -269,9 +274,9 @@ public sealed class KeyFace : FrameworkElement
 
         if (look.Dial) // 輪の入らない低い升のつまみは、下の縁の線で音量を見せる(端末の LevelLine と同じ寸法)
         {
-            var (line, share) = (Cell.Width - 24, int.Parse(value, CultureInfo.InvariantCulture) / 100.0);
+            var (line, share, from) = (Cell.Width - 24, ShareOf(look), look.Mid ? 0.5 : 0);
             dc.DrawRoundedRectangle(Under, null, new Rect(12, height - 8, line, 3), 1.5, 1.5);
-            dc.DrawRoundedRectangle(Paint.Of(muted ? "TextMutedBrush" : InkToken(look.Color)), null, new Rect(12, height - 8, Math.Max(3, line * share), 3), 1.5, 1.5);
+            dc.DrawRoundedRectangle(Paint.Of(muted ? "TextMutedBrush" : InkToken(look.Color)), null, new Rect(12 + (line * Math.Min(from, share)), height - 8, Math.Max(3, line * Math.Abs(share - from)), 3), 1.5, 1.5);
         }
 
         return busy;
@@ -279,7 +284,8 @@ public sealed class KeyFace : FrameworkElement
 
     /// <summary>
     /// つまみ(端末の DialKey と同じ形): 目盛りの輪・つまみ・中の物・下のラベル。
-    /// 音量は、下の開いた輪と、中に数字と記号(見本の値で描く)。キーのつまみは終わりが無いので、1 周つながった輪と、中に記号、その上下になぞる向き。
+    /// 音量は、下の開いた輪と、中に数字と記号(見本の値で描く)。真ん中のある物は、輪が真ん中から動かした側へ点き、数字は符号の分だけ小さい。
+    /// キーのつまみは終わりが無いので、1 周つながった輪と、中に記号、その上下になぞる向き。
     /// </summary>
     private Rect DrawDial(DrawingContext dc, KeyLook look, KeyFit fit, DialFit dial, bool named, double height)
     {
@@ -291,14 +297,16 @@ public sealed class KeyFace : FrameworkElement
         double ring = dial.Radius * (1 + DialFit.Foot), r = look.Turn ? ring / 2 : dial.Radius; // キーのつまみは下も閉じた輪なので、同じ高さに収まる半径にする
         var top = (height - ring - (name?.Height ?? 0)) / 2;
         var c = new Point(Cell.Width / 2, top + r);
+        var wide = Math.Max(2 * r, name?.Width ?? 0); // 長いラベルは輪より広い(右下の印を重ねない)
+        var busy = new Rect(c.X - (wide / 2), top, wide, ring + (name?.Height ?? 0));
         var w = Math.Max(2, r * 0.055);
         Pen Line(Brush b) => FrozenPen(b, w);
         var (on, off) = (Line(ink), Line(TickOff));
-        var value = look.Turn ? 0.5 : int.Parse(look.Value!.TrimEnd('%'), CultureInfo.InvariantCulture) / 100.0;
+        var value = look.Turn ? 0.5 : ShareOf(look);
         for (var i = 0; i < ticks; i++)
         {
             var d = look.Turn ? Around(i / (double)ticks) : Towards(i / (ticks - 1.0));
-            dc.DrawLine(!look.Turn && (value * ticks) - i >= 0.5 ? on : off, c + (d * (r * 0.81)), c + (d * (r - (w / 2))));
+            dc.DrawLine(!look.Turn && TickLit(look.Mid, value, i, ticks) ? on : off, c + (d * (r * 0.81)), c + (d * (r - (w / 2))));
         }
 
         var knob = r * DialFit.Knob; // フェーダーのつまみと同じ作り: 下に影、上の縁が明るい面
@@ -314,11 +322,12 @@ public sealed class KeyFace : FrameworkElement
             DrawSymbol(dc, Rise, arrow, new Rect(c.X - (chevron / 2), c.Y - (r * 0.4) - (chevron / 2), chevron, chevron));
             DrawSymbol(dc, Arrow, arrow, new Rect(c.X - (chevron / 2), c.Y + (r * 0.4) - (chevron / 2), chevron, chevron));
             Label();
-            return new Rect(c.X - r, top, 2 * r, ring + (name?.Height ?? 0));
+            return busy;
         }
 
-        var number = Text(look.Value!.TrimEnd('%'), NumberFont(), dial.Number, Paint.Of(muted ? "TextMutedBrush" : "TextBrush"));
-        var (line, at) = (dial.Number * (double)ValueFit.Line, c.Y - (dial.Middle / 2));
+        var size = look.Mid ? dial.Number * MidNumber : dial.Number;
+        var number = Text(look.Value!.TrimEnd('%'), NumberFont(), size, Paint.Of(muted ? "TextMutedBrush" : "TextBrush"));
+        var (line, at) = (size * (double)ValueFit.Line, c.Y - (dial.Middle / 2));
         dc.DrawText(number, new Point(c.X - (number.Width / 2), at + ((line - number.Height) / 2)));
         var box = new Rect(c.X - (dial.Glyph / 2), at + line, dial.Glyph, dial.Glyph);
         if (muted)
@@ -331,7 +340,7 @@ public sealed class KeyFace : FrameworkElement
         }
 
         Label();
-        return new Rect(c.X - r, top, 2 * r, ring + (name?.Height ?? 0));
+        return busy;
 
         void Label()
         {
@@ -340,6 +349,20 @@ public sealed class KeyFace : FrameworkElement
                 dc.DrawText(name, new Point(KeyFit.Pad, top + ring));
             }
         }
+    }
+
+    /// <summary>音量のつまみの、今の所(0 が左下、1 が右下)。真ん中のある物の値は、真ん中からの振れ(-100〜+100)。</summary>
+    private static double ShareOf(KeyLook look)
+    {
+        var value = int.Parse(look.Value!.TrimEnd('%'), CultureInfo.InvariantCulture);
+        return (look.Mid ? 50 + (value / 2.0) : value) / 100;
+    }
+
+    /// <summary>輪の i 番目の目盛りが点くか。真ん中のある物は、真ん中の目盛りがいつも点き、そこから今の所まで(端末の MidDial.lit と同じ)。</summary>
+    internal static bool TickLit(bool mid, double share, int i, int ticks)
+    {
+        var (at, center) = (share * (ticks - 1), ticks / 2);
+        return !mid ? (share * ticks) - i >= 0.5 : i == center || (i > center ? at - i : i - at) >= -0.5;
     }
 
     /// <summary>真上(0)から時計回りに 1 周(1)の向き。</summary>

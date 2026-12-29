@@ -51,9 +51,18 @@
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate DataType="{x:Type local:DashPageTab}">
                                     <RadioButton GroupName="DashPages" Style="{StaticResource Segment}" IsChecked="{Binding Selected}" Tag="{Binding Id}" Margin="0,0,6,5"
-                                                 ToolTip="{Binding Name}" AutomationProperties.Name="{Binding Name}" Checked="OnPageTab">
-                                        <TextBlock Text="{Binding Name}" MaxWidth="150" TextTrimming="CharacterEllipsis" />
+                                                 ToolTip="{Binding Tip}" AutomationProperties.Name="{Binding Name}" AutomationProperties.ItemStatus="{Binding Status}" Checked="OnPageTab">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{Binding Name}" MaxWidth="150" TextTrimming="CharacterEllipsis" />
+                                            <!-- アプリが前に来たら出るページの印 -->
+                                            <TextBlock x:Name="Auto" Style="{StaticResource Icon}" FontSize="11" Text="{x:Static local:Glyphs.Switch}" Margin="7,1,0,0" />
+                                        </StackPanel>
                                     </RadioButton>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding Status}" Value="">
+                                            <Setter TargetName="Auto" Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
@@ -314,8 +323,24 @@
                     <StackPanel x:Name="CardsBeside" />
                 </StackPanel>
 
-                <!-- 横の欄: 選んでいない時は種類の一覧、選んでいる時はそのタイルの欄 -->
-                <GroupBox x:Name="SideBox" Grid.Column="2" Padding="12">
+                <!-- 横の欄: 選んでいない時はこのページを出すアプリと種類の一覧、選んでいる時はそのタイルの欄 -->
+                <StackPanel x:Name="Side" Grid.Column="2">
+                <GroupBox x:Name="AppsBox" Header="{local:Str Rules_Header}" Tag="{x:Static local:Glyphs.Switch}" Padding="12">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition MaxWidth="460" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <local:PageApps x:Name="Rules" />
+                            <!-- ほかのページから移した知らせ(次に何かをするまで) -->
+                            <DockPanel x:Name="AppMoved" Margin="0,10,0,0" Visibility="Collapsed">
+                                <TextBlock DockPanel.Dock="Left" Style="{StaticResource Icon}" FontSize="12" Text="{x:Static local:Glyphs.Info}" Foreground="{DynamicResource AccentBrush}" Margin="0,2,8,0" VerticalAlignment="Top" />
+                                <TextBlock x:Name="AppMovedText" Style="{StaticResource NoteText}" AutomationProperties.LiveSetting="Polite" />
+                            </DockPanel>
+                        </StackPanel>
+                    </Grid>
+                </GroupBox>
+                <GroupBox x:Name="SideBox" Padding="12">
                     <Grid>
                         <ItemsControl x:Name="Palette" Focusable="False">
                             <ItemsControl.ItemsPanel>
@@ -444,6 +469,7 @@
                         </Grid>
                     </Grid>
                 </GroupBox>
+                </StackPanel>
             </Grid>
 
             <StackPanel x:Name="CardsBelow">

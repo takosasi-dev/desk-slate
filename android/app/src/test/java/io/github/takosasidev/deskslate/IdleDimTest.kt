@@ -41,6 +41,19 @@ class IdleDimTest {
         assertTrue(dim.on)
     }
 
+    /** 触れたままの間は、画面いっぱいの時計も数え始めない(MainActivity が見る)。 */
+    @Test
+    fun itKnowsThatAFingerIsStillDown() {
+        assertFalse(dim.touching)
+        down()
+        assertTrue(dim.touching)
+        move()
+        dim.wake()
+        assertTrue(dim.touching)
+        up()
+        assertFalse(dim.touching)
+    }
+
     @Test
     fun typingKeepsTheScreenBright() {
         dim.expire(typing = true)

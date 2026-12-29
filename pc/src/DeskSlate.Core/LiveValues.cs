@@ -3,8 +3,9 @@
 // 状態(点く・消える)は LiveSources.HasState の元だけ: mute:*(ミュート中)・monitor:*(異常)・running:<exe>(動いている)・media(再生中)。分からなければ null(送る時は偽)。
 // ほかに、Live が無くても点く・値を出すボタン: 音量プリセットを当てるボタンは、そのプリセットが今のプリセットの間だけ点く(2026-12-07)。
 // タイマー・ストップウォッチ・カウンターはいつも自分の値を出し(Live より先)、走っている間は点く。減っていくタイマーは、残りの割合も数(Levels)で送る。音は鳴っている間だけ点いて残りを出す。出力先を切り替えるボタンは、行き来する 2 つ目(1 つだけならそこ)の間だけ点く(どれも 2026-12-24)。
-// 音量のつまみはいつも今の音量を出し(Live より先)、数(Levels)も送り、消音の間だけ点く。
+// 音量のつまみはいつも今の音量を出し(Live より先)、数(Levels)も送り、消音の間だけ点く。声とゲームの音のつまみ(2026-12-26)は、真ん中からの振れ(+50・0・-50)と位置を出し、点かない。
 // OBS のボタン(2026-12-25)は、その物が動いている・選ばれている間だけ点き、配信と録画は経った時間を出す。つながっていない間は点けず、時間は「—」。
+// 「リプレイを保存」は、残ってから 5 秒だけ点き、最後に残った時刻と数を出す(つながっていなくても、値は残る)。
 // 仮決め: 文字は言語によらず clock「HH:mm」、cpu・memory「12%」、監視「OK」「NG」、消音「MUTE」「ON」、media は曲の題、output は出力先の名前。running: は値を出さない(状態だけ)。
 using System.Globalization;
 
@@ -43,7 +44,7 @@ public static class LiveValues
         // 音量プリセットを当てるボタン(2026-12-07): そのプリセットが今のプリセットの間だけ点ける。状態を持つ Live のあるボタンは Live の状態を優先する
         var presets = all.Where(b => b.Action is AudioAction { Command: "preset", Preset: not null } && !LiveSources.HasState(b.Live)).ToList();
         var snap = new LiveSnapshot(new(StringComparer.Ordinal), new(StringComparer.Ordinal));
-        if (all.Exists(b => FromMixer(b.Live) || b.Action is AudioAction { Command: "preset" or "output" or "dial" }))
+        if (all.Exists(b => FromMixer(b.Live) || b.Action is AudioAction { Command: "preset" or "output" or "dial" or "balance" }))
         {
             x.Mixer?.Refresh();
         }
@@ -101,6 +102,11 @@ public static class LiveValues
 
             Within(look.Next);
         }
+        else if (b.Action is AudioAction { Command: "balance" } mid)
+        {
+            var pos = x.Mixer?.BalanceOf(mid.Target);
+            (snap.Values[b.Id], snap.Levels[b.Id], snap.States[b.Id]) = (pos is { } p ? Swing(p) : Missing, pos ?? NoLevel, false);
+        }
         else if (b.Action is AudioAction { Dial: true } d)
         {
             var level = x.Mixer?.LevelOf(d.Target);
@@ -124,15 +130,15 @@ public static class LiveValues
         else if (b.Action is ObsAction o)
         {
             var look = x.Obs?.Look(o) ?? ObsLook.Offline(o);
+            Within(look.Next); // 残った印は、値に別の物を選んであっても消える
             if (!LiveSources.HasState(b.Live))
             {
                 snap.States[b.Id] = look.Lit;
             }
 
-            if (b.Live is null && look.Text is { } text)
+            if (b.Live is null && (look.Saved is { } saved ? Text(saved, s.Language) : look.Text) is { } text)
             {
                 snap.Values[b.Id] = text;
-                Within(look.Next);
             }
         }
     }
@@ -157,6 +163,16 @@ public static class LiveValues
     private static bool FromMixer(string? live) => live == "output" || (live is not null && live.StartsWith("mute:", StringComparison.Ordinal) && live != "mute:mic");
 
     private static IEnumerable<string> Sources(Settings s) => s.Panel.Pages.SelectMany(p => p.Buttons).Select(b => b.Live).OfType<string>();
+
+    private static string Text(ObsReplays saved, string language)
+    {
+        var at = saved.At.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture);
+        var count = saved.Count.ToString(CultureInfo.InvariantCulture);
+        return MixerService.Japanese(language) ? $"{at} 保存・{count} 本" : $"{at} · {count} saved";
+    }
+
+    /// <summary>真ん中のあるつまみの位置(0〜100)の出し方: 真ん中からの振れ。上へ +100、下へ -100 まで(端末も同じ形で出す)。</summary>
+    public static string Swing(int pos) => ((pos - 50) * 2).ToString("+0;-0;0", CultureInfo.InvariantCulture);
 
     private static string Percent(double? v) =>
         v is { } p ? ((int)Math.Round(Math.Clamp(p, 0, 100), MidpointRounding.AwayFromZero)).ToString(CultureInfo.InvariantCulture) + "%" : Missing;

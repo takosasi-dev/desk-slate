@@ -1,4 +1,4 @@
-// 今の設定を持ち、非常停止と機能のオンとオフを切り替えて保存し、つないでいる端末へ Features・Notice(panic)・PanelLayout・ShowPage・ShowTab・ButtonLive を送る(FR-2・FR-4・FR-5・FR-11)。
+// 今の設定を持ち、非常停止と機能のオンとオフを切り替えて保存し、つないでいる端末へ Features・Notice(panic)・PanelLayout・AutoScreen・ShowPage・ShowTab・ButtonLive を送る(FR-2・FR-4・FR-5・FR-11)。
 // 端末からの機能の枠(0x52・0x57・0x61・0x80・0x82〜0x84・0x90)を InputGate で振り分け(0x57 は HoldKeys が門番を見る)、断りは §9.3 の結果のメッセージで返し、通った物だけを実行器と Attach の部品へ渡す。セッションの間はミキサーとパッドを見回り、ダッシュボードを送る。
 // ソケットは知らない(Link も Platform も参照しない)。送るのは FrameSender、受けるのは Frame の列。Trace は Probe の serve が 1 行ずつ出す。
 // 2026-11-29 の目玉の 4 機能: ButtonLive の状態(states)、再生中の曲(NowPlaying・NowPlayingArt・MediaCommand)、ボタンの絵(ButtonArt と PanelButton.Art)、
@@ -36,6 +36,7 @@ public sealed class DeskHub
     private uint? _notedPhoto; // 最近の操作に入れた写真(1 枚を 1 回だけ。接続のたびに無しから)
     private readonly TypingSlot _ownSlot = new(); // 読み取りの部品(と同じ枠を持つ実行器)が無い時の打ち込みの枠
     private readonly Lock _saveLock = new();
+    private readonly AutoScreens _screens = new(); // _lock の中で使う
     private Settings _settings;
     private Tablet? _session;
     private Task _scans = Task.CompletedTask; // バーコードの打ち込みの列(受け取りの順に 1 つずつ)
@@ -60,11 +61,13 @@ public sealed class DeskHub
     /// つないでいる端末 1 本と、そこへ最後に送った物。機能と並びは、1 つずつ順番に「今の設定が、最後に送った物と違えば送る」。
     /// 変えた時の設定をそのまま送ると、絵を送っている間に次の直しが追い越し、端末に古い方が残る。機能は、絵を待たずに届くよう別の順番にする。
     /// </summary>
-    private sealed class Tablet(FrameSender send, CancellationToken ct)
+    private sealed class Tablet(FrameSender send, CancellationToken ct, string device)
     {
         public FrameSender Send { get; } = send;
 
         public CancellationToken Ct { get; } = ct;
+
+        public string Device { get; } = device;
 
         public SemaphoreSlim FeaturesTurn { get; } = new(1, 1);
 
@@ -79,6 +82,15 @@ public sealed class DeskHub
 
         /// <summary>送った絵(ボタンとミキサーの行)の印。</summary>
         public HashSet<string> Arts { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>つないだ直後の DashLayout を送り終えた(機能がオフなら、送る物が無いと分かった)。</summary>
+        public volatile bool DashTold;
+
+        /// <summary>つないだ直後の画面の切り替えを、送る列に入れた(前面のアプリがまだ分からなければ、待たない事にした)。知らせは、この後に送る。</summary>
+        public TaskCompletionSource Greeted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>画面の切り替え(AutoScreen と ShowPage)の列の最後。_lock の中で読み書きする。</summary>
+        public Task Screens { get; set; } = Task.CompletedTask;
     }
 
     public Settings Settings
@@ -248,45 +260,74 @@ public sealed class DeskHub
     public static readonly TimeSpan PadTickInterval = TimeSpan.FromMilliseconds(250);
 
     /// <summary>
-    /// 前面のアプリが変わった(IForegroundWatcher.Changed から呼ぶ)。pageRules に当たれば ShowPage を送る(FR-11・AC-14)。
-    /// exe が不明(null)・つないでいない・機能「パネル」がオフ・当たる行が無い・行のページが無いときは何も送らない(D-17)。
+    /// 前面のアプリが変わった(IForegroundWatcher.Changed から呼ぶ)。決まりに当たれば端末の画面を替え、離れたら戻す(AutoScreens。FR-11・AC-14)。
+    /// exe が不明(null)の時は、画面はそのまま(D-17)。
     /// </summary>
     public async Task ForegroundChangedAsync(string? exe)
     {
-        Tablet? session;
-        Settings s;
-        lock (_lock)
-        {
-            session = _session;
-            s = _settings;
-        }
-
         // 入力を送らないアプリ(か不明)が前に来たら、押したままのキーとボタンをすぐ離す(INV-10。パッドの 1 秒の見張りを待たない)
-        if (exe is null || s.BlockedApps.Contains(exe, StringComparer.OrdinalIgnoreCase))
+        if (exe is null || Settings.BlockedApps.Contains(exe, StringComparer.OrdinalIgnoreCase))
         {
             _services.Hold?.Recheck(exe); // 先に離す(押したままの覚えも消す)。残りは ReleaseAll。押している間だけ切っているマイクは、入力ではないのでそのまま
             Keys.ReleaseAll();
         }
 
-        if (exe is null || session is not { } live || !s.Features.Panel)
+        if (exe is not null)
         {
-            return;
+            await SwitchScreenAsync((s, device) => _screens.Front(s, exe, device, _clock.NowUs)).ConfigureAwait(false);
         }
+    }
 
-        var rule = s.Panel.PageRules.FirstOrDefault(r => string.Equals(r.Exe, exe, StringComparison.OrdinalIgnoreCase));
-        if (rule is null || !s.Panel.Pages.Any(p => p.Id == rule.PageId))
+    /// <summary>
+    /// 端末の画面を替える・戻す。前面の知らせと見回りは別のスレッドから来るので、_lock の中で決めて、決めた順に 1 つずつ送る。
+    /// 端末がつながっていなければ決めない(覚えだけを進めると、端末が覚えている物とずれる)。今の画面は、つないだ直後に送る。
+    /// </summary>
+    private Task SwitchScreenAsync(Func<Settings, string, ScreenMove> decide)
+    {
+        lock (_lock)
         {
-            return;
-        }
+            if (_session is not { } live)
+            {
+                return Task.CompletedTask;
+            }
 
+            var move = decide(_settings, live.Device);
+            return move.Nothing ? Task.CompletedTask : live.Screens = SendScreenAsync(live, move, live.Screens);
+        }
+    }
+
+    private async Task SendScreenAsync(Tablet to, ScreenMove move, Task before)
+    {
+        // _lock の中から呼ばれるので、前の分がもう済んでいても、続きは必ず外で動かす
+        await before.ConfigureAwait(ConfigureAwaitOptions.ForceYielding | ConfigureAwaitOptions.SuppressThrowing);
         try
         {
-            await live.Send(MessageType.ShowPage, MessageJson.Serialize(new ShowPageMsg(rule.PageId)), live.Ct).ConfigureAwait(false);
-            Trace?.Invoke("SENT ShowPage");
+            if (move.Restore)
+            {
+                await Say(MessageType.AutoScreen, new AutoScreenMsg(Restore: true), " restore=true").ConfigureAwait(false);
+            }
+
+            if ((move.Back.Dash ?? move.Stay.Dash) is { } dash)
+            {
+                bool? back = move.Back.Dash is null ? null : true;
+                await Say(MessageType.AutoScreen, new AutoScreenMsg(dash, back), back is null ? "" : " back=true").ConfigureAwait(false);
+            }
+
+            if ((move.Back.Page ?? move.Stay.Page) is { } page)
+            {
+                bool? back = move.Back.Page is null ? null : true;
+                await Say(MessageType.ShowPage, new ShowPageMsg(page, Back: back), back is null ? "" : " back=true").ConfigureAwait(false);
+            }
         }
         catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException)
         {
-            // 端末が切れた
+            // 端末が切れた。戻す決まりの分は、つなぎ直した時に送り直す
+        }
+
+        async Task Say<T>(MessageType type, T msg, string how)
+        {
+            await to.Send(type, MessageJson.Serialize(msg), to.Ct).ConfigureAwait(false);
+            Trace?.Invoke($"SENT {type}{how}");
         }
     }
 
@@ -354,9 +395,10 @@ public sealed class DeskHub
     }
 
     /// <summary>認証の済んだ 1 本のセッション: 最初に Features を送り、受けた枠を振り分ける。戻ったら接続を閉じてよい。</summary>
-    public async Task RunSessionAsync(FrameSender send, ChannelReader<Frame> incoming, CancellationToken ct)
+    /// <param name="device">端末の ID。前につないだ端末と同じかを見るだけ(画面を戻す決まりの覚えは、端末ごとに違う)。</param>
+    public async Task RunSessionAsync(FrameSender send, ChannelReader<Frame> incoming, CancellationToken ct, string device = "")
     {
-        var live = new Tablet(send, ct);
+        var live = new Tablet(send, ct, device);
         lock (_lock)
         {
             _session = live;
@@ -381,8 +423,8 @@ public sealed class DeskHub
             background =
             [
                 services.Mixer is { } mixer ? MixerLoopAsync(mixer, live, loops.Token) : Task.CompletedTask,
-                services.Pad is not null || services.Hold is not null ? HoldLoopAsync(services, loops.Token) : Task.CompletedTask,
-                services.Dashboard is { } dash ? DashLoopAsync(dash, send, loops.Token) : Task.CompletedTask,
+                HoldLoopAsync(services, live, loops.Token),
+                services.Dashboard is { } dash ? DashLoopAsync(dash, live, loops.Token) : Task.CompletedTask,
                 LiveLoopAsync(send, loops.Token),
                 services.NowPlaying is { } media ? NowPlayingLoopAsync(media, send, loops.Token) : Task.CompletedTask,
             ];
@@ -399,6 +441,7 @@ public sealed class DeskHub
             lock (_lock)
             {
                 _session = null;
+                _screens.Ended(_clock.NowUs);
             }
 
             // 先に離す(INV-10)。下の見回りの終わりを待つ間は、音のデバイスなどが返らないと長くなる
@@ -494,16 +537,37 @@ public sealed class DeskHub
     /// <summary>
     /// 機能「ダッシュボード」がオンの間: つないだ直後と並びが変わった時に DashLayout、1 秒ごとに DashData(全量。D-18)、Alert で DashAlert を送る。
     /// 並びを送った直後に警報の帯が出ていれば DashAlert も送る(§10)。オフの間は何も送らず、オンに戻ったら並びから送り直す。
+    /// 端末は、後に届いた方の画面を出す。DashAlert は、先に決めた画面の切り替え(つないだ直後の分も)を送り終えてから送る(追い越すと、開いた知らせのページがすぐ替わる)。
     /// </summary>
-    private async Task DashLoopAsync(DashboardService dash, FrameSender send, CancellationToken ct)
+    private async Task DashLoopAsync(DashboardService dash, Tablet live, CancellationToken ct)
     {
+        var send = live.Send;
         byte[]? layout = null;
         string? traced = null;
 
-        async Task SendAlertAsync(DashAlertMsg a)
+        var alerts = Task.CompletedTask; // 知らせの列の最後。つないだ直後に待たせている分も、起きた順に送る
+
+        void Alert(DashAlertMsg a)
         {
+            lock (_lock)
+            {
+                alerts = SendAlertAsync(a, alerts);
+            }
+        }
+
+        async Task SendAlertAsync(DashAlertMsg a, Task before)
+        {
+            await before.ConfigureAwait(ConfigureAwaitOptions.ForceYielding | ConfigureAwaitOptions.SuppressThrowing);
             try
             {
+                await live.Greeted.Task.WaitAsync(ct).ConfigureAwait(false);
+                Task screens;
+                lock (_lock)
+                {
+                    screens = live.Screens;
+                }
+
+                await screens.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
                 await send(MessageType.DashAlert, MessageJson.Serialize(a), ct).ConfigureAwait(false);
                 Trace?.Invoke($"SENT DashAlert kind={a.Kind}"); // 文は監視の名前を含むので出さない
             }
@@ -517,7 +581,7 @@ public sealed class DeskHub
         {
             if (Volatile.Read(ref layout) is not null && Settings.Features.Dashboard)
             {
-                _ = SendAlertAsync(a);
+                Alert(a);
             }
         }
 
@@ -542,7 +606,7 @@ public sealed class DeskHub
                         Trace?.Invoke($"SENT DashLayout pages={current.Pages.Count.ToString(CultureInfo.InvariantCulture)} tiles={current.Pages.Sum(p => p.Tiles.Count).ToString(CultureInfo.InvariantCulture)}");
                         if (first && dash.BannerAlert() is { } banner)
                         {
-                            await SendAlertAsync(banner).ConfigureAwait(false);
+                            Alert(banner); // 送るのは待たない。待つと、この先の DashTold が立たず、画面の切り替えも始まらない
                         }
                     }
 
@@ -561,6 +625,7 @@ public sealed class DeskHub
                     }
                 }
 
+                live.DashTold = true;
                 await Task.Delay(DashInterval, ct).ConfigureAwait(false);
             }
         }
@@ -577,9 +642,11 @@ public sealed class DeskHub
     /// <summary>DashData を送る間隔(D-18)。</summary>
     public static readonly TimeSpan DashInterval = TimeSpan.FromSeconds(1);
 
-    // パッドの左右と、押している間だけのキーの 1 秒の見張り
-    private static async Task HoldLoopAsync(DeskServices services, CancellationToken ct)
+    // パッドの左右と、押している間だけのキーの 1 秒の見張り。端末の画面を戻す待ちと、つないだ直後に今の画面へ替えるのも、ここで見る。
+    // 画面の切り替えは、送り終わるのを待たない(遅い線で、押したままを離す見張りを止めない)
+    private async Task HoldLoopAsync(DeskServices services, Tablet live, CancellationToken ct)
     {
+        var greeted = false;
         try
         {
             while (!ct.IsCancellationRequested)
@@ -587,6 +654,24 @@ public sealed class DeskHub
                 await Task.Delay(PadTickInterval, ct).ConfigureAwait(false);
                 services.Pad?.Tick();
                 services.Hold?.Tick();
+                if (greeted)
+                {
+                    _ = SwitchScreenAsync((_, device) => _screens.Tick(device, _clock.NowUs));
+                }
+                else if (live.Layout is not null && (live.DashTold || services.Dashboard is null)) // 端末は、まだ知らないページへの切り替えを読み飛ばす
+                {
+                    _ = SwitchScreenAsync((s, device) =>
+                    {
+                        if (_foregroundExe() is not { } exe)
+                        {
+                            return default; // 前面のアプリが不明の間は、分かるまで待つ(D-17。次の見回りで見直す)
+                        }
+
+                        greeted = true;
+                        return _screens.Connected(s, exe, device, _clock.NowUs);
+                    });
+                    live.Greeted.TrySetResult();
+                }
             }
         }
         catch (OperationCanceledException)
@@ -649,7 +734,7 @@ public sealed class DeskHub
             return b with { Art = Art(icon, def.Action), OnArt = Art(on, def.Action) };
         }
 
-        var pages = layout.Pages.Zip(s.Panel.Pages, (p, def) => p with { Buttons = p.Buttons.Zip(def.Buttons, WithArt).ToList() }).ToList();
+        var pages = layout.Pages.Zip(s.Panel.Shown(), (p, def) => p with { Buttons = p.Buttons.Zip(def.Buttons, WithArt).ToList() }).ToList();
         return (new PanelLayoutMsg(pages), arts);
     }
 
@@ -1410,7 +1495,8 @@ public sealed class DeskHub
     private async Task<bool> DialAsync(DialSetMsg dial, GateState gate, Tablet live)
     {
         string? reason = null;
-        var target = (gate.Settings.Panel.Find(dial.ButtonId)?.Button.Action as AudioAction) is { Dial: true } a ? a.Target : null;
+        var knob = (gate.Settings.Panel.Find(dial.ButtonId)?.Button.Action as AudioAction) is { Dial: true } a ? a : null;
+        var target = knob?.Target;
         var verdict = InputGate.Decide(Operation.ButtonAudio, gate);
         if (verdict != GateVerdict.Allow)
         {
@@ -1423,6 +1509,10 @@ public sealed class DeskHub
         else if (target is null)
         {
             reason = Reasons.UnknownButton;
+        }
+        else if (knob!.Command == "balance")
+        {
+            reason = _services.Mixer is { } mixer ? mixer.Balance(target, dial.Volume) : Reasons.NotFound; // 来たのは位置で、target の音量ではない
         }
         else if (_services.Mixer?.LevelOf(target) is null)
         {

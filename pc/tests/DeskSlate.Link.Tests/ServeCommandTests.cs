@@ -141,7 +141,7 @@ public sealed class ServeCommandTests
             var input = Channel.CreateUnbounded<string>();
             var output = new LineWriter();
             var run = ServeCommand.RunAsync(new ServeCommand.Options(0, Pair: true, Foreground: "notepad.exe", SamplePanel: true), new LineReader(input.Reader), output, CancellationToken.None);
-            Assert.Equal("SAMPLE panel pages=9 buttons=56", await output.WaitAsync("SAMPLE "));
+            Assert.Equal("SAMPLE panel pages=10 buttons=61", await output.WaitAsync("SAMPLE "));
             var port = int.Parse((await output.WaitAsync("LISTEN 127.0.0.1:"))["LISTEN 127.0.0.1:".Length..], System.Globalization.CultureInfo.InvariantCulture);
             await output.WaitAsync("PAIRING OPEN");
 
@@ -168,10 +168,11 @@ public sealed class ServeCommandTests
                 await output.WaitAsync("SENT Features");
                 // アプリのアイコン付きボタンの絵は、並びより先に 1 回([印 8 バイト][PNG])
                 Assert.StartsWith("SENT ButtonArt bytes=", await output.WaitAsync("SENT ButtonArt"), StringComparison.Ordinal);
-                Assert.Equal("SENT PanelLayout pages=9 buttons=56", await output.WaitAsync("SENT PanelLayout"));
+                Assert.Equal("SENT PanelLayout pages=10 buttons=65", await output.WaitAsync("SENT PanelLayout")); // 固定の s-mic が、ほかの 4 ページにも入る
                 var art = (await HubOverLinkTests.NextAsync(d, MessageType.ButtonArt)).Payload.ToArray();
                 var layout = MessageJson.Deserialize<PanelLayoutMsg>((await HubOverLinkTests.NextAsync(d, MessageType.PanelLayout)).Payload.Span);
-                Assert.Equal(["sample-p1", "sample-p2", "sample-p3", "sample-p4", "sample-p5", "sample-p6", "sample-p7", "sample-f1", "sample-f2"], layout.Pages.Select(p => p.Id));
+                Assert.Equal(["sample-p1", "sample-p2", "sample-p3", "sample-p4", "sample-p5", "sample-p6", "sample-p7", "sample-p8", "sample-f1", "sample-f2"], layout.Pages.Select(p => p.Id));
+                Assert.Equal(["sample-p2", "sample-p3", "sample-p4", "sample-p6", "sample-f2"], layout.Pages.Where(p => p.Buttons.Any(b => b is { Id: "s-mic", Row: 1, Col: 0 })).Select(p => p.Id)); // 2 行 1 列目の空いているページ
                 var notepad = layout.Pages[3].Buttons.Single(b => b.Id == "s-notepad");
                 Assert.Equal(Convert.ToHexStringLower(art[..8]), notepad.Art);
                 Assert.Equal([0x89, 0x50, 0x4E, 0x47], art[8..12]); // PNG
@@ -179,7 +180,7 @@ public sealed class ServeCommandTests
                 Assert.Equal(new PanelButton("s-mute", 0, 1, "消音する", "blue", "volumeUp", OnLabel: "消音中", OnColor: "red", OnIcon: "mute"), layout.Pages[3].Buttons.Single(b => b.Id == "s-mute"));
                 // つないだ直後はボタンに出す値と状態を全部送る(時計・マイクの消音・cpu・memory・曲の題・全体の消音、状態は消音・曲・動いているアプリ)
                 var live = MessageJson.Deserialize<ButtonLiveMsg>((await HubOverLinkTests.NextAsync(d, MessageType.ButtonLive)).Payload.Span);
-                Assert.Equal(["s-count", "s-dial", "s-dial-app", "s-dial-gone", "s-mic", "s-mute", "s-noodle", "s-page", "s-song", "s-tab", "s-tea", "s-volume", "s-watch"], live.Values.Keys.Order(StringComparer.Ordinal));
+                Assert.Equal(["s-balance", "s-balance-gone", "s-balance-web", "s-count", "s-dial", "s-dial-app", "s-dial-gone", "s-mic", "s-mute", "s-noodle", "s-page", "s-song", "s-tab", "s-tea", "s-voice", "s-volume", "s-watch", "s-web"], live.Values.Keys.Order(StringComparer.Ordinal));
                 Assert.Equal("ON", live.Values["s-mic"]);
                 Assert.Equal("Sample Song", live.Values["s-song"]);
                 Assert.Equal(["s-notepad", "s-obs-game", "s-song"], live.States!.Where(x => x.Value).Select(x => x.Key).Order(StringComparer.Ordinal)); // ほかは消えている
@@ -224,6 +225,9 @@ public sealed class ServeCommandTests
                 await output.WaitAsync("FOREGROUND code.exe");
                 await output.WaitAsync("SENT ShowPage");
                 Assert.Equal("sample-p2", MessageJson.Deserialize<ShowPageMsg>((await HubOverLinkTests.NextAsync(d, MessageType.ShowPage)).Payload.Span).PageId);
+                await input.Writer.WriteAsync("w editor.exe"); // 離れたら戻す決まり
+                await output.WaitAsync("SENT ShowPage back=true");
+                Assert.Equal(new ShowPageMsg("sample-p6", Back: true), MessageJson.Deserialize<ShowPageMsg>((await HubOverLinkTests.NextAsync(d, MessageType.ShowPage)).Payload.Span));
                 await input.Writer.WriteAsync("w -");
                 await output.WaitAsync("FOREGROUND unknown");
                 await Press("s-keys");
@@ -231,7 +235,7 @@ public sealed class ServeCommandTests
 
                 await Press("gone");
                 await output.WaitAsync("SENT ButtonResult ok=false reason=unknown_button");
-                await output.WaitAsync("SENT PanelLayout pages=9 buttons=56");
+                await output.WaitAsync("SENT PanelLayout pages=10 buttons=65");
 
                 // 2026-11-26 の 7 種(3 ページ目)。前面は不明のまま
                 await Press("s-text"); // 文字を打つは入力を送らないアプリ(不明)で断る
@@ -270,7 +274,7 @@ public sealed class ServeCommandTests
 
                 await Press("s-toggle"); // A を実行して On にし、B の見た目で並びを送り直す
                 await output.WaitAsync("RUN media");
-                await output.WaitAsync("SENT PanelLayout pages=9 buttons=56");
+                await output.WaitAsync("SENT PanelLayout pages=10 buttons=65");
                 var toggled = MessageJson.Deserialize<PanelLayoutMsg>((await HubOverLinkTests.NextAsync(d, MessageType.PanelLayout)).Payload.Span);
                 Assert.Equal("red", toggled.Pages[2].Buttons.Single(b => b.Id == "s-toggle").Color);
                 await output.WaitAsync("SENT ButtonResult ok=true");
@@ -434,7 +438,7 @@ public sealed class ServeCommandTests
                 Assert.Equal(new RejectMsg((int)MessageType.DialSet, Reasons.NotFound), await Next<RejectMsg>(MessageType.Reject));
 
                 // キーのつまみ: なぞった数だけキーを送り(上と下で別のキー)、押すと決めたキー。軽く押す時のキーが無ければ、何も送らずに成功
-                Assert.True(layout.Pages.Single(p => p.Id == "sample-p6").Buttons.All(b => b.Turn == true && b.Dial is null));
+                Assert.True(layout.Pages.Single(p => p.Id == "sample-p6").Buttons.Where(b => b.Id != "s-mic").All(b => b.Turn == true && b.Dial is null)); // s-mic は、固定でほかのページから来る
                 await d.SendAsync(MessageType.DialTurn, MessageJson.Serialize(new DialTurnMsg("s-zoom", 2)));
                 Assert.Equal(new RejectMsg((int)MessageType.DialTurn, Reasons.Disabled), await Next<RejectMsg>(MessageType.Reject)); // 既定では、キーを送らない
                 await input.Writer.WriteAsync("k");
@@ -469,6 +473,32 @@ public sealed class ServeCommandTests
                 Assert.Null(await Press("s-stop"));
                 await output.WaitAsync("RUN sound stop");
 
+                // 声とゲームの音のつまみ: 上で声(ほかの行が下がる)・下でほかの音。別の声のアプリのつまみを動かすと、前のは真ん中へ。軽く押すと真ん中。居ないアプリは断る
+                Assert.Equal(["s-balance", "s-balance-web", "s-balance-gone"], layout.Pages.Single(p => p.Id == "sample-p8").Buttons.Where(b => b is { Dial: true, Mid: true }).Select(b => b.Id));
+                Assert.Equal((50, "0", -1, "—"), (first.Levels["s-balance"], first.Values["s-balance"], first.Levels["s-balance-gone"], first.Values["s-balance-gone"]));
+                var levels = new Dictionary<string, int>(first.Levels); // 届くのは変わった分だけなので、重ねて見る
+                Task Levels(params (string Id, int Level)[] want) => Live(m =>
+                {
+                    m.Levels?.ToList().ForEach(x => levels[x.Key] = x.Value);
+                    return want.All(w => levels[w.Id] == w.Level);
+                });
+
+                await d.SendAsync(MessageType.DialSet, MessageJson.Serialize(new DialSetMsg("s-balance", 75)));
+                await output.WaitAsync("RUN audio browser.exe volume=40");
+                await output.WaitAsync("RUN audio system volume=25");
+                await Levels(("s-balance", 75), ("s-web", 40));
+                await d.SendAsync(MessageType.DialSet, MessageJson.Serialize(new DialSetMsg("s-balance-web", 0)));
+                await output.WaitAsync("RUN audio browser.exe volume=0");
+                await output.WaitAsync("RUN audio system volume=50");
+                await Levels(("s-balance", 50), ("s-balance-web", 0), ("s-web", 0));
+                Assert.Null(await Press("s-balance-web"));
+                await output.WaitAsync("RUN audio browser.exe volume=80");
+                await Levels(("s-balance-web", 50), ("s-web", 80));
+                Assert.Equal(Reasons.NotFound, await Press("s-balance-gone"));
+                await d.SendAsync(MessageType.DialSet, MessageJson.Serialize(new DialSetMsg("s-balance-gone", 30)));
+                Assert.Equal(new RejectMsg((int)MessageType.DialSet, Reasons.NotFound), await Next<RejectMsg>(MessageType.Reject));
+                Assert.DoesNotContain(output.All, l => l.StartsWith("RUN audio voice-chat.exe", StringComparison.Ordinal)); // 声の側は、上へ寄せても別のつまみでも、動いていない
+
                 // OBS(偽): 時間と点灯・場面・消音・無い名前。閉じるとすぐ断り、値は「—」、点いていた物は消える。開き直してもためた命令は走らない
                 Assert.Equal(11, layout.Pages.Single(p => p.Id == "sample-p7").Buttons.Count);
                 Assert.Contains(output.All, l => l.EndsWith("obs connected", StringComparison.Ordinal));
@@ -484,6 +514,11 @@ public sealed class ServeCommandTests
                 Assert.Equal(Reasons.NotFound, await Press("s-obs-no-scene"));
                 Assert.Equal(Reasons.NotFound, await Press("s-obs-no-input"));
                 Assert.Equal(Reasons.LaunchFailed, await Press("s-obs-save")); // リプレイが止まっている間は OBS が断る
+                Assert.Null(await Press("s-obs-replay"));
+                await Live(m => m.States?.GetValueOrDefault("s-obs-replay") == true);
+                Assert.Null(await Press("s-obs-save")); // 少し後に「残った」の知らせが来て、点いて時刻と数が出る(言葉は PC の言語)
+                await Live(m => m.States?.GetValueOrDefault("s-obs-save") == true && m.Values.GetValueOrDefault("s-obs-save") is { } saved && (saved.EndsWith("・1 本", StringComparison.Ordinal) || saved.EndsWith("1 saved", StringComparison.Ordinal)));
+                Assert.DoesNotContain(output.All, l => l.Contains("sample-replay", StringComparison.Ordinal)); // 保存先のパスは、どこにも出ない
 
                 await input.Writer.WriteAsync("u");
                 await output.WaitAsync("OBS off");
@@ -515,17 +550,20 @@ public sealed class ServeCommandTests
                 await d.SendAsync(MessageType.ButtonHold, MessageJson.Serialize(new ButtonHoldMsg("s-cough", ++pressId, true)));
                 await output.WaitAsync("RUN mic muted=true");
                 Assert.Equal(new ButtonResultMsg(pressId, true), await Next<ButtonResultMsg>(MessageType.ButtonResult));
+                await d.SendAsync(MessageType.DialSet, MessageJson.Serialize(new DialSetMsg("s-balance", 75))); // 寄せたまま切れて、そのまま終わる
+                await output.WaitAsync("RUN audio browser.exe volume=40");
                 Assert.Null(await Press("s-loop"));
                 await output.WaitAsync("RUN sound start volume=40 loop=true");
             }
 
-            // 端末が切れたら、鳴っている音を止め、切ったマイクを戻す(どちらが先でもよい)
+            // 端末が切れたら、鳴っている音を止め、切ったマイクを戻す(どちらが先でもよい)。PC が終わる時は、つまみで下げた音量を戻す
             await output.WaitAsync("DISCONNECTED");
             await input.Writer.WriteAsync("q");
             Assert.Equal(0, await run.WaitAsync(TimeSpan.FromSeconds(10)));
             var tail = output.All.Skip(output.All.FindLastIndex(l => l.StartsWith("RUN sound start", StringComparison.Ordinal))).ToList();
             Assert.Contains("RUN sound stop", tail);
             Assert.Contains("RUN mic muted=false", tail);
+            Assert.Equal("RUN audio browser.exe volume=80", tail.FindLast(l => l.StartsWith("RUN audio browser.exe", StringComparison.Ordinal)));
 
             // INV-11: ラベル・ファイルの場所・閉じるアプリの名前を出さない
             Assert.DoesNotContain(output.All, l => l.Contains("sample.wav", StringComparison.Ordinal) || l.Contains("お茶", StringComparison.Ordinal) || l.Contains("効果音", StringComparison.Ordinal) || l.Contains("Talk", StringComparison.Ordinal));
@@ -646,7 +684,7 @@ public sealed class ServeCommandTests
             var output = new LineWriter();
             var options = new ServeCommand.Options(0, Pair: true, Foreground: null, SampleDashboard: true, Sensors: true, QuakeFile: quakeFile);
             var run = ServeCommand.RunAsync(options, new LineReader(input.Reader), output, CancellationToken.None);
-            Assert.Equal("SAMPLE dashboard pages=1 tiles=10 monitors=2", await output.WaitAsync("SAMPLE "));
+            Assert.Equal("SAMPLE dashboard pages=2 tiles=14 monitors=2", await output.WaitAsync("SAMPLE "));
             var port = int.Parse((await output.WaitAsync("LISTEN 127.0.0.1:"))["LISTEN 127.0.0.1:".Length..], System.Globalization.CultureInfo.InvariantCulture);
             await output.WaitAsync("ALERT quake"); // 端末がつながる前に受けた警報
 
@@ -667,12 +705,23 @@ public sealed class ServeCommandTests
             {
                 await d.SendJsonAsync(MessageType.Hello, FakeDevice.Hello(deviceId, token));
                 Assert.True((await d.ReadJsonAsync<HelloAckMsg>(MessageType.HelloAck)).Ok);
-                Assert.Equal("SENT DashLayout pages=1 tiles=10", await output.WaitAsync("SENT DashLayout"));
+                Assert.Equal("SENT DashLayout pages=2 tiles=14", await output.WaitAsync("SENT DashLayout"));
                 await output.WaitAsync("SENT DashAlert kind=quake"); // 帯が出ている間につないだ(§10)
                 var layout = MessageJson.Deserialize<DashLayoutMsg>((await HubOverLinkTests.NextAsync(d, MessageType.DashLayout)).Payload.Span);
                 Assert.Equal("d-banner", layout.Pages[0].Tiles[0].Id);
                 var alert = MessageJson.Deserialize<DashAlertMsg>((await HubOverLinkTests.NextAsync(d, MessageType.DashAlert)).Payload.Span);
                 Assert.Equal(new DashAlertMsg("d-banner", "quake", "緊急地震速報(警報) 21:04 宗谷地方北部 参考の情報です"), alert);
+
+                // 前面のアプリに合わせる: 前面が分かったら 1 回戻し(端末に残った古い覚えを消す)、ゲームが前に出ると 2 枚目へ、離れると戻す
+                async Task<AutoScreenMsg> Auto() => MessageJson.Deserialize<AutoScreenMsg>((await HubOverLinkTests.NextAsync(d, MessageType.AutoScreen)).Payload.Span);
+                await input.Writer.WriteAsync("w notepad.exe");
+                Assert.Equal(new AutoScreenMsg(Restore: true), await Auto());
+                await input.Writer.WriteAsync("w game.exe");
+                await output.WaitAsync("SENT AutoScreen back=true");
+                Assert.Equal(new AutoScreenMsg(layout.Pages[1].Id, Back: true), await Auto());
+                await input.Writer.WriteAsync("w notepad.exe");
+                await output.WaitAsync("SENT AutoScreen restore=true");
+                Assert.Equal(new AutoScreenMsg(Restore: true), await Auto());
 
                 // 落ちた見本の監視が異常になり(0〜5 秒ずらして始める)、センサーの値が来るまで DashData を読む。
                 // 異常になるのが並びを送る前なら端末への DashAlert は出ない(ALERT の行だけ)ので、ここでは DashData で見る
@@ -767,7 +816,7 @@ public sealed class ServeCommandTests
             var input = Channel.CreateUnbounded<string>();
             var output = new LineWriter();
             var run = ServeCommand.RunAsync(new ServeCommand.Options(0, Pair: true, Foreground: null, SampleDashboard: true, Ext: extDir), new LineReader(input.Reader), output, CancellationToken.None);
-            Assert.Equal("SAMPLE dashboard pages=2 tiles=12 monitors=2", await output.WaitAsync("SAMPLE "));
+            Assert.Equal("SAMPLE dashboard pages=3 tiles=16 monitors=2", await output.WaitAsync("SAMPLE "));
             var port = int.Parse((await output.WaitAsync("LISTEN 127.0.0.1:"))["LISTEN 127.0.0.1:".Length..], System.Globalization.CultureInfo.InvariantCulture);
 
             const string deviceId = "6f1c2d4e-0000-4000-8000-00000000000d";
@@ -788,7 +837,7 @@ public sealed class ServeCommandTests
                 await d.SendJsonAsync(MessageType.Hello, FakeDevice.Hello(deviceId, token));
                 Assert.True((await d.ReadJsonAsync<HelloAckMsg>(MessageType.HelloAck)).Ok);
                 var layout = MessageJson.Deserialize<DashLayoutMsg>((await HubOverLinkTests.NextAsync(d, MessageType.DashLayout)).Payload.Span);
-                Assert.Equal([new DashTile("ext:obs:rec", "ext", "録画"), new DashTile("ext:obs:fps", "ext", "FPS", "fps")], layout.Pages[1].Tiles);
+                Assert.Equal([new DashTile("ext:obs:rec", "ext", "録画"), new DashTile("ext:obs:fps", "ext", "FPS", "fps")], layout.Pages[2].Tiles);
 
                 async Task<DashDataMsg> Until(Func<DashTileData, bool> done)
                 {
@@ -845,7 +894,7 @@ public sealed class ServeCommandTests
             var input = Channel.CreateUnbounded<string>();
             var output = new LineWriter();
             var run = ServeCommand.RunAsync(new ServeCommand.Options(0, Pair: true, Foreground: null, SampleDashboard: true, Weather: mode), new LineReader(input.Reader), output, CancellationToken.None);
-            Assert.Equal("SAMPLE dashboard pages=2 tiles=13 monitors=2", await output.WaitAsync("SAMPLE "));
+            Assert.Equal("SAMPLE dashboard pages=3 tiles=17 monitors=2", await output.WaitAsync("SAMPLE "));
             var port = int.Parse((await output.WaitAsync("LISTEN 127.0.0.1:"))["LISTEN 127.0.0.1:".Length..], System.Globalization.CultureInfo.InvariantCulture);
             await output.WaitAsync(mode == "ok" ? "RUN weather ok" : "RUN weather timeout");
 
@@ -867,7 +916,7 @@ public sealed class ServeCommandTests
                 await d.SendJsonAsync(MessageType.Hello, FakeDevice.Hello(deviceId, token));
                 Assert.True((await d.ReadJsonAsync<HelloAckMsg>(MessageType.HelloAck)).Ok);
                 var layout = MessageJson.Deserialize<DashLayoutMsg>((await HubOverLinkTests.NextAsync(d, MessageType.DashLayout)).Payload.Span);
-                Assert.Equal([("d-weather-small", "small"), ("d-weather-wide", "wide"), ("d-weather-large", "large")], layout.Pages[1].Tiles.Select(t => (t.Id, t.Size!)));
+                Assert.Equal([("d-weather-small", "small"), ("d-weather-wide", "wide"), ("d-weather-large", "large")], layout.Pages[2].Tiles.Select(t => (t.Id, t.Size!)));
                 // つないだ直後の 1 枚目は、天気が届く前の値のことがある(次の 1 秒で追いつく)
                 DashTileData tile;
                 do

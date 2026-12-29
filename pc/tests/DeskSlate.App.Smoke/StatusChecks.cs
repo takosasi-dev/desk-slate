@@ -407,7 +407,7 @@ internal static partial class Program
             var draws = 0;
             volume.PropertyChanged += (_, _) => draws++;
             var start = Environment.TickCount64;
-            while (Environment.TickCount64 - start < 1000)
+            for (var added = 0; added < 21 || Environment.TickCount64 - start < 1000; added++) // 混んだ PC でも、下の「20 回より多い」に足りるまで足す
             {
                 host.Recent.Add(RecentKinds.Volume, "chrome");
                 Thread.Sleep(5);

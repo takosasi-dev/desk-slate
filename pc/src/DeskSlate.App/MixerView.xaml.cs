@@ -248,6 +248,7 @@ public partial class MixerView : UserControl
         var s = host.Settings;
         var state = Mixer?.Current;
         FeatureOff.Visibility = Show(!s.Features.Mixer);
+        DrawLean();
         DrawOutputs(state);
 
         MasterSlot.Visibility = Show(_hasDevice);
@@ -505,6 +506,41 @@ public partial class MixerView : UserControl
             Refresh();
             SetStatus(ShelfStatus, reason switch { null => "", Reasons.NotFound => Strings.Get("Mixer_PresetNotFound"), _ => Strings.Get("Mixer_PresetWriteFailed") }, reason is not null);
         }
+    }
+
+    /// <summary>声とゲームの音のつまみで寄せている間の帯。中のボタンにフォーカスがあるまま消える時は、卓の最初へ移す。</summary>
+    private void DrawLean()
+    {
+        if (Strips.Prepend(Master).Any(s => s.Busy))
+        {
+            return; // つまみを引いている間は出し入れしない(下の卓がずれて、音量が跳ぶ)。離した後の読み直しで直る
+        }
+
+        var (on, held) = (Mixer?.Leaning == true, Focused == LeanCenter);
+        LeanBar.Visibility = Show(on);
+        if (held && !on)
+        {
+            MoveFocus(Master.FirstStop);
+        }
+    }
+
+    private void OnLeanCenter(object sender, RoutedEventArgs e) => _ = CenterAsync();
+
+    /// <summary>つまみを真ん中に戻す(元の音量に戻る)。</summary>
+    internal async Task CenterAsync()
+    {
+        if (Mixer is not { } mixer)
+        {
+            return;
+        }
+
+        await Queue(() =>
+        {
+            mixer.Center();
+            return true;
+        });
+        Refresh();
+        Announce(Strings.Get("Mixer_Centered"));
     }
 
     private static IReadOnlyList<string> With(IReadOnlyList<string> list, string key, bool on) =>

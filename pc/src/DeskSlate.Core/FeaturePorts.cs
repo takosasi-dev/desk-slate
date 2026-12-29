@@ -6,8 +6,9 @@ namespace DeskSlate.Core;
 /// <param name="Exe">exe 名(小文字)。取れないときは null。</param>
 /// <param name="IsSystem">システムの音のセッション(pid 0)。</param>
 /// <param name="Active">いま音を出している(セッションの状態が Active)。</param>
-/// <param name="ExePath">exe の場所(行の絵を引くためだけに使う。端末へ送らず、ログにも書かない)。取れなければ null。</param>
-public sealed record AudioSessionInfo(string Id, string? Exe, bool IsSystem, float Volume, bool Muted, bool Active, string? ExePath = null);
+/// <param name="ExePath">exe の場所(行の絵を引く時に使う。端末へ送らず、ログにも設定にも書かない)。取れなければ null。</param>
+/// <param name="Unit">Windows がこのセッションの音量を覚える単位(IAudioSessionControl2.GetSessionIdentifier。デバイスと、exe の場所かストアのアプリの名前と、アプリが付けたセッションの番号を並べた文字)。閉じて開き直しても同じで、1 つのアプリが 2 つ以上持つ事がある。場所が入るので、端末へ送らず、ログにも設定にもそのままは書かない。システムの音と、取れない時は null。</param>
+public sealed record AudioSessionInfo(string Id, string? Exe, bool IsSystem, float Volume, bool Muted, bool Active, string? ExePath = null, string? Unit = null);
 
 /// <param name="HasDevice">既定の再生デバイスがあるか。偽なら残りは既定値(§10「音のデバイスが 1 つも無い」)。</param>
 /// <param name="DeviceId">既定のデバイスの ID(変わったら作り直したと分かる)。</param>

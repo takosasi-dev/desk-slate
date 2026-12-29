@@ -14,7 +14,7 @@ namespace DeskSlate.Core;
 /// <param name="Art">アプリの絵の印(中身は ArtPng)。取れなければ null。</param>
 public sealed record MixerAppRow(string Key, string Name, int Volume, bool Muted, bool Active, bool Pinned, bool Hidden, string? Art = null);
 
-public sealed class MixerService : IAudioSessions
+public sealed partial class MixerService : IAudioSessions
 {
     /// <summary>端末へ送る行の上限(FR-13)。</summary>
     public const int MaxRows = 16;
@@ -53,6 +53,8 @@ public sealed class MixerService : IAudioSessions
             Remember(current.Id, current.DeviceId); // 前の起動で使っていた物を続ける
         }
 
+        _owed = OwedVolume.Clean(s.MixerOwed); // 前の起動で返せなかった分
+        _held = [.. (_owed ?? []).Select(o => new Held(o.Row, o.Session, o.Volume))];
         _current = Build(_snapshot, s, null, out var all);
         _all = all;
         _currentJson = MessageJson.Serialize(_current);
@@ -81,9 +83,15 @@ public sealed class MixerService : IAudioSessions
 
     public IClock Clock { get; init; } = SystemClock.Instance;
 
-    /// <summary>当てる前の状態。Levels は当てる前のデバイスと全部の行の音量(プリセットの形)、Target は切り替えた先のデバイスの当てる前の音量(切り替えなかった時は null)。</summary>
+    /// <summary>
+    /// 当てる前の状態。Levels は当てる前のデバイスと全部の行の音量(プリセットの形)、Target は切り替えた先のデバイスの当てる前の音量(切り替えなかった時は null)。
+    /// Preset は当てる前の今のプリセット(無ければ null)。戻す時に設定にある中身がこれと違えば、人が替えた物なので、今の物にしない。音量の変化が自動で保存された分には付いて行き、人が自分で保存し直したら null にする。_lock の中で触る。
+    /// </summary>
     /// <remarks>Roles は当てる前の役割ごとの既定(切り替えなかった時・読めない時は null)。通信だけ別のデバイスにしている人の分も戻す。</remarks>
-    private sealed record UndoPoint(MixerPreset Levels, MixerPreset? Target, string? PresetId, string PresetDevice, long AtUs, AudioRoles? Roles);
+    private sealed record UndoPoint(MixerPreset Levels, MixerPreset? Target, string PresetDevice, long AtUs, AudioRoles? Roles)
+    {
+        public MixerPreset? Preset { get; set; }
+    }
 
     private UndoPoint? _undo;
 
@@ -148,11 +156,16 @@ public sealed class MixerService : IAudioSessions
         return null;
     }
 
-    /// <summary>PC の画面で今の状態から作った・上書きしたプリセットを、今のプリセットにする。</summary>
+    /// <summary>PC の画面で今の状態から作った・上書きしたプリセットを、今のプリセットにする。空の物を渡すと、今のプリセットは無し(設定を控えに戻す時。プリセットが丸ごと替わる)。</summary>
     public void SetCurrent(MixerPreset preset)
     {
         lock (_lock)
         {
+            if (_undo is { Preset: { } p } u && p.Id == preset.Id)
+            {
+                u.Preset = null; // 中身が同じでも、人が残した物。この後に動かした分も、「元に戻す」で消さない
+            }
+
             Remember(preset.Id, preset.DeviceId);
         }
 
@@ -226,7 +239,7 @@ public sealed class MixerService : IAudioSessions
         _seenDevice = now;
         _nextDevice = null;
         if (!s.MixerAutoPreset || s.Panic || !s.Features.Mixer || now.Length == 0
-            || (_presetId is { } id && _presetDevice == now && s.MixerPresets.Any(p => p.Id == id)))
+            || (_presetDevice == now && PresetOf(s) is not null))
         {
             return null;
         }
@@ -242,9 +255,12 @@ public sealed class MixerService : IAudioSessions
         return _lastByDevice.TryGetValue(now, out var last) && mine.FirstOrDefault(p => p.Id == last) is { } l ? l : mine.FirstOrDefault();
     }
 
+    /// <summary>今のプリセットの、設定にある中身(無い・消された時は null)。_lock の中で呼ぶ。</summary>
+    private MixerPreset? PresetOf(Settings s) => _presetId is { } id ? s.MixerPresets.FirstOrDefault(p => p.Id == id) : null;
+
     /// <summary>端末と画面に「今のプリセット」として見せる ID。プリセットが消えた・既定のデバイスが別の物の間は null。_lock の中で呼ぶ。</summary>
     private string? ShownPreset(AudioSnapshot snap, Settings s) =>
-        _presetId is { } id && snap.HasDevice && snap.DeviceId == _presetDevice && s.MixerPresets.Any(p => p.Id == id) ? id : null;
+        snap.HasDevice && snap.DeviceId == _presetDevice ? PresetOf(s)?.Id : null;
 
     /// <summary>音量がこの間変わらなければ、動かし終わったと見て今のプリセットに書き戻す(端末のフェーダーとつまみは 80 ミリ秒ごとに送る)。</summary>
     public static readonly TimeSpan LevelSettle = TimeSpan.FromMilliseconds(200);
@@ -260,14 +276,9 @@ public sealed class MixerService : IAudioSessions
             return null;
         }
 
-        var preset = _presetId is null ? null : s.MixerPresets.FirstOrDefault(p => p.Id == _presetId);
-        if (preset is null)
-        {
-            _presetId = null; // 消された
-        }
-
+        var preset = PresetOf(s); // 消されていれば null。覚えは残す: 消したのを取り消したら、また今の物になる(その間に別の物を当てた・元に戻したら、ならない)
         MixerPreset? now = null;
-        if (preset is not null && _settling == 0 && snap.HasDevice && snap.DeviceId == _presetDevice)
+        if (preset is not null && _settling == 0 && snap.HasDevice && snap.DeviceId == _presetDevice && Untouched(snap))
         {
             var levels = $"{Percent(snap.MasterVolume)},{snap.MasterMuted};" + string.Join(';', _all.Select(r => $"{r.Key},{r.Volume},{r.Muted}"));
             if (levels != _lastLevels)
@@ -280,11 +291,16 @@ public sealed class MixerService : IAudioSessions
             }
         }
 
-        var id = _presetId ?? "";
+        var id = preset?.Id ?? "";
         var folded = now is not null && !SameLevels(now, preset!) ? now : null;
         if (folded is null && s.MixerCurrentPreset == id)
         {
             return null;
+        }
+
+        if (folded is not null && _undo is { Preset: { } p } u && p.Id == id)
+        {
+            u.Preset = folded; // 今の物を当て直した後の、音量の変化
         }
 
         return st => st with
@@ -394,6 +410,11 @@ public sealed class MixerService : IAudioSessions
         lock (_lock)
         {
             target = choose(_device.Outputs());
+            if (_owed is not null && target is not null && target.Id != _snapshot.DeviceId)
+            {
+                ReadCentered(); // つまみで下げた音量を返せるのは、既定の間だけ
+            }
+
             ok = target is not null && _device.SetDefault(target.Id);
             _outputsFor = null; // 抜いた直後だった時も、一覧を今の物にする
         }
@@ -521,10 +542,11 @@ public sealed class MixerService : IAudioSessions
         Func<Settings, Settings>? save;
         MixerPreset? auto;
         List<string> arts;
+        bool owed;
         var mic = Mic?.Muted;
         lock (_lock)
         {
-            _snapshot = _device.Read();
+            ReadSettled();
             var s = _settings();
             auto = AutoTarget(s);
             ReadOutputs();
@@ -543,6 +565,12 @@ public sealed class MixerService : IAudioSessions
             _current = next;
             _currentJson = json;
             save = Track(_snapshot, s);
+            owed = OwedChanged(s);
+        }
+
+        if (owed)
+        {
+            WriteOwed();
         }
 
         if (save is not null)
@@ -644,7 +672,7 @@ public sealed class MixerService : IAudioSessions
     /// <summary>読んだ状態のデバイスと全部の行(隠した行も、64 行まで)の音量。ID と名前は空。_lock の中で呼ぶ。</summary>
     private MixerPreset LevelsOf(AudioSnapshot snap)
     {
-        Build(snap, _settings(), null, out var rows);
+        Build(Originals(snap), _settings(), null, out var rows);
         return new MixerPreset
         {
             DeviceId = snap.DeviceId,
@@ -681,7 +709,8 @@ public sealed class MixerService : IAudioSessions
                 return Reasons.NotFound; // 待つ間に別の物を当てた・もう戻した
             }
 
-            var before = _device.Read();
+            var before = ReadCentered(); // つまみで寄せていれば、先に元の音量へ戻す
+            var was = LevelsOf(before);
             var snap = before;
             var roles = undoing is null && before.DeviceId != target.Id ? _device.Roles() : null; // 当てる前の役割ごとの既定
             if (snap.DeviceId != target.Id || undoing?.Roles is not null)
@@ -690,14 +719,15 @@ public sealed class MixerService : IAudioSessions
                 if (leaving is not null)
                 {
                     SetLevels(before, leaving); // 切り替えた先の音量も、当てる前に戻してから離れる(入れられるのは既定の間だけ)
+                    ReadSettled(); // つまみの覚えが残っていれば、入った事を確かめてから離れる(離れると確かめられず、設定に残り続ける)
                 }
 
                 var switched = (undoing?.Roles is { } back && _device.SetRoles(back)) || _device.SetDefault(target.Id);
-                if (!switched || (snap = _device.Read()).DeviceId != target.Id)
+                if (!switched || (snap = ReadCentered()).DeviceId != target.Id)
                 {
                     if (leaving is not null)
                     {
-                        SetLevels(before, LevelsOf(before));
+                        SetLevels(before, was);
                     }
 
                     _log("プリセット: 既定の再生デバイスを切り替えられなかった");
@@ -710,14 +740,20 @@ public sealed class MixerService : IAudioSessions
             if (undoing is null)
             {
                 _undo = before.HasDevice
-                    ? new UndoPoint(LevelsOf(before), snap.DeviceId == before.DeviceId ? null : LevelsOf(snap), _presetId, _presetDevice, Clock.NowUs, roles)
+                    ? new UndoPoint(was, snap.DeviceId == before.DeviceId ? null : LevelsOf(snap), _presetDevice, Clock.NowUs, roles) { Preset = PresetOf(_settings()) }
                     : null;
                 Remember(preset.Id, target.Id);
             }
             else
             {
                 _undo = null;
-                Remember(undoing.PresetId, undoing.PresetDevice);
+                Remember(undoing.Preset?.Id, undoing.PresetDevice);
+                // 今の物にすると、そのデバイスの音量が中身へ書き戻される。中身と合わなくなった時は、今の物にしない: 当てた後に人が中身を替えた(上書き・その取り消し・消す・控えに戻す)、
+                // 人が先にデバイスを替えたので、そこの音量は当てた物のまま
+                if (PresetOf(_settings()) is not { } back || !SameLevels(back, undoing.Preset!) || (undoing.Target?.DeviceId == undoing.PresetDevice && before.DeviceId != undoing.PresetDevice))
+                {
+                    _presetId = null;
+                }
             }
 
             // 自分で切り替えたデバイスを、自動切り替えの「人が替えた」と取り違えない
@@ -765,7 +801,7 @@ public sealed class MixerService : IAudioSessions
 
             foreach (var id in ids)
             {
-                _device.SetSession(id, Math.Clamp(app.Volume, 0, 100) / 100f, app.Muted);
+                _device.SetSession(id, Shared(id, Math.Clamp(app.Volume, 0, 100) / 100f), app.Muted);
             }
         }
 
@@ -782,7 +818,7 @@ public sealed class MixerService : IAudioSessions
                 await Task.Delay(delay).ConfigureAwait(false);
                 lock (_lock)
                 {
-                    var snap = _device.Read();
+                    var snap = ReadSettled();
                     if (snap.DeviceId != deviceId || gen != _applyGen)
                     {
                         return; // 人が別のデバイスへ切り替えた・後から別の物を当てた(戻した)
@@ -810,9 +846,11 @@ public sealed class MixerService : IAudioSessions
 
     private void OnChanged() => Changed?.Invoke();
 
-    /// <summary>システム音の表示名(言語の設定に合わせる。auto は OS の UI の言語が ja なら日本語、それ以外は英語)。</summary>
-    public static string SystemName(string language) =>
-        (language == "auto" ? CultureInfo.CurrentUICulture.TwoLetterISOLanguageName : language) == "ja" ? "システム音" : "System sounds";
+    /// <summary>システム音の表示名(言語の設定に合わせる)。</summary>
+    public static string SystemName(string language) => Japanese(language) ? "システム音" : "System sounds";
+
+    /// <summary>端末に出す字を日本語にするか。auto は OS の UI の言語が ja なら日本語、それ以外は英語。</summary>
+    internal static bool Japanese(string language) => (language == "auto" ? CultureInfo.CurrentUICulture.TwoLetterISOLanguageName : language) == "ja";
 
     private static string? KeyOf(AudioSessionInfo s) => s.IsSystem ? SystemKey : s.Exe?.ToLowerInvariant();
 

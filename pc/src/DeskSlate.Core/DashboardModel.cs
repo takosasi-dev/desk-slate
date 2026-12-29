@@ -21,17 +21,22 @@ public sealed record Dashboard
 {
     public IReadOnlyList<DashPageDef> Pages { get; init; } = [];
 
-    /// <summary>手で書いた物を直す: null の一覧は空に、文字の null は空に、知らない大きさは種類に任せ、空の ID と重なる ID には新しい ID を付ける。</summary>
+    /// <summary>
+    /// 手で書いた物を直す: null の一覧は空に、文字の null は空に、知らない大きさは種類に任せ、空の ID と重なる ID には新しい ID を付ける。
+    /// ページを出すアプリは小文字にして、空は捨て、同じアプリは先のページの物だけにする。
+    /// </summary>
     public Dashboard Normalize()
     {
         var pages = (Pages ?? []).Where(p => p is not null).Select(p => p with { Name = p.Name ?? "", Tiles = (p.Tiles ?? []).Where(t => t is not null).ToList() }).ToList();
         var ids = new OwnIds(pages.SelectMany(p => p.Tiles.Select(t => t.Id).Prepend(p.Id)));
+        var exes = new HashSet<string>(StringComparer.Ordinal);
         return this with
         {
             Pages = pages.Select(p => p with
             {
                 Id = ids.Of(p.Id),
                 Tiles = p.Tiles.Select(t => t with { Id = ids.Of(t.Id), Kind = t.Kind ?? "", Title = t.Title ?? "", Size = DashPacking.Sizes.Contains(t.Size) ? t.Size : null }).ToList(),
+                Apps = (p.Apps ?? []).Where(a => a is { Exe.Length: > 0 }).Select(a => a with { Exe = a.Exe.ToLowerInvariant() }).Where(a => exes.Add(a.Exe)).ToList() is { Count: > 0 } apps ? apps : null,
             }).ToList(),
         };
     }
@@ -51,6 +56,19 @@ public sealed record DashPageDef
     public string Id { get; init; } = "";
     public string Name { get; init; } = "";
     public IReadOnlyList<DashTileDef> Tiles { get; init; } = [];
+
+    /// <summary>前に来たら、端末がこのページに替わるアプリ(1 つの exe は 1 つのページだけ)。無ければ null。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<DashApp>? Apps { get; init; }
+}
+
+/// <summary>ダッシュボードのページを出すアプリ。Exe は小文字の exe 名、Back は、離れたら替わる前の画面へ戻す(AutoScreens)。</summary>
+public sealed record DashApp
+{
+    public string Exe { get; init; } = "";
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Back { get; init; }
 }
 
 /// <summary>

@@ -113,18 +113,27 @@ public sealed class ObsClientTests : IAsyncLifetime
     private readonly CancellationTokenSource _stop = new();
     private readonly ObsClient _client;
     private ObsSettings _settings = new() { Enabled = true };
+    private ObsSettings? _once; // 次に読まれる時だけ、これを返す
+    private Action<string>? _told; // ログに書いている最中に呼ぶ
+    private int _changes;
     private Task _run = Task.CompletedTask;
 
     public ObsClientTests() =>
-        _client = new ObsClient(_obs, () => _settings, p => p.StartsWith("box:", StringComparison.Ordinal) ? p[4..] : null, _clock, l =>
+        _client = new ObsClient(_obs, () => Interlocked.Exchange(ref _once, null) ?? _settings, p => p.StartsWith("box:", StringComparison.Ordinal) ? p[4..] : null, _clock, l =>
         {
             lock (_logs)
             {
                 _logs.Add(l);
             }
+
+            _told?.Invoke(l);
         }, _delay.Delay);
 
-    public Task InitializeAsync() => Task.CompletedTask;
+    public Task InitializeAsync()
+    {
+        _client.Changed += () => Interlocked.Increment(ref _changes);
+        return Task.CompletedTask;
+    }
 
     public async Task DisposeAsync()
     {
@@ -147,10 +156,28 @@ public sealed class ObsClientTests : IAsyncLifetime
 
     private void Start() => _run = Task.Run(() => _client.RunAsync(_stop.Token));
 
+    /// <summary>何かを 1 つして、その知らせ(Changed)が来るまで待つ。つながりの様子は、ログと知らせより先に変わる。</summary>
+    private async Task Heard(Action tell)
+    {
+        var before = Volatile.Read(ref _changes);
+        tell();
+        await Until(() => Volatile.Read(ref _changes) > before, "知らせが来ない");
+    }
+
+    /// <summary>
+    /// つながらなくなる事を 1 つして、つなぎ直しの待ちに入るまで待つ。名乗りと返事の期限も同じ 5 秒なので、
+    /// 待ちの数だけを見ると、片付く前のそちらを数えてしまう(PC が混むと落ちる)。知らせの後なら、期限はもう残っていない。
+    /// </summary>
+    private async Task Lost(Action tell)
+    {
+        await Heard(tell);
+        await Until(() => _delay.Waiting(ObsClient.Retry) == 1, "つなぎ直しを待っていない");
+    }
+
     private async Task Connected()
     {
-        Start();
-        await Until(() => Link == ObsLink.Connected, "つながらない");
+        await Heard(Start);
+        Assert.True(Link == ObsLink.Connected, "つながらない");
     }
 
     private void Set(ObsSettings s)
@@ -220,8 +247,8 @@ public sealed class ObsClientTests : IAsyncLifetime
         Assert.Equal((1, 0), (_obs.Connects, _delay.Waiting(ObsClient.Retry)));
         Assert.Equal("obs_offline", await Press("stream"));
 
-        Set(_settings with { Password = "box:" + Secret });
-        await Until(() => Link == ObsLink.Connected);
+        await Heard(() => Set(_settings with { Password = "box:" + Secret }));
+        Assert.Equal(ObsLink.Connected, Link);
         Assert.Equal(["obs auth failed", "obs connected"], Logs);
         Assert.DoesNotContain(Secret, _obs.Identify!.ToJsonString(), StringComparison.Ordinal); // 平文は送らない
     }
@@ -263,22 +290,81 @@ public sealed class ObsClientTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ほかの設定が変わっただけなら_つないだまま()
+    {
+        await Connected();
+        Set(_settings with { });
+        await Task.Delay(50);
+        Assert.Equal((ObsLink.Connected, 1), (Link, _obs.Connects));
+    }
+
+    [Fact]
+    public async Task 断られた後に切ってすぐ入れ直しても_つなぎ直す()
+    {
+        _obs.KickCode = 4011;
+        Start();
+        await Until(() => Link == ObsLink.Kicked && _delay.Waiting(Timeout.InfiniteTimeSpan) == 1);
+        _obs.KickCode = null;
+        _once = _settings with { Enabled = false }; // 知らせの時は切ってあり、つなぐ側が見に来た時には、もう前と同じ設定に戻っている
+        _client.SettingsChanged();
+        await Until(() => Link == ObsLink.Connected, "断られたまま、つなぎ直さない");
+    }
+
+    /// <summary>止まる理由を書き込む直前に、設定を切って入れ直した(理由は、その後から書き込まれる)。</summary>
+    [Fact]
+    public async Task 断られた理由を書く直前に_切って入れ直しても_つなぎ直す()
+    {
+        _obs.KickCode = 4011;
+        _told = l =>
+        {
+            if (l == "obs kicked")
+            {
+                _told = null;
+                _obs.KickCode = null;
+                Set(_settings with { Enabled = false });
+                Set(_settings with { Enabled = true });
+            }
+        };
+        Start();
+        await Until(() => Link == ObsLink.Connected, "断られたまま、つなぎ直さない");
+    }
+
+    /// <summary>止まった事を知らせている最中に、設定を切って入れ直した(輪は「切」を 1 度も見ない)。</summary>
+    [Fact]
+    public async Task 断られた直後に_切って入れ直しても_つなぎ直す()
+    {
+        _obs.Password = Secret;
+        var once = true;
+        _client.Changed += () =>
+        {
+            if (once && Link == ObsLink.AuthFailed)
+            {
+                once = false;
+                _obs.Password = "";
+                Set(_settings with { Enabled = false });
+                Set(_settings with { Enabled = true });
+            }
+        };
+        Start();
+        await Until(() => Link == ObsLink.Connected);
+    }
+
+    [Fact]
     public async Task 開いていない間は_5_秒おきにつなぎ直し_ログは_1_回だけ()
     {
         _obs.Online = false;
-        Start();
+        await Lost(Start);
         for (var i = 1; i <= 4; i++)
         {
-            await Until(() => _obs.Connects == i && _delay.Waiting(ObsClient.Retry) == 1);
-            Assert.Equal(ObsLink.Waiting, Link);
-            _delay.Fire(ObsClient.Retry);
+            Assert.Equal((i, ObsLink.Waiting), (_obs.Connects, Link));
+            await Lost(() => _delay.Fire(ObsClient.Retry));
         }
 
+        Assert.Equal(5, _obs.Connects);
         Assert.Equal(["obs offline"], Logs);
-        await Until(() => _obs.Connects == 5 && _delay.Waiting(ObsClient.Retry) == 1);
         _obs.Online = true;
-        _delay.Fire(ObsClient.Retry);
-        await Until(() => Link == ObsLink.Connected);
+        await Heard(() => _delay.Fire(ObsClient.Retry));
+        Assert.Equal(ObsLink.Connected, Link);
         Assert.Equal(["obs offline", "obs connected"], Logs);
     }
 
@@ -291,8 +377,8 @@ public sealed class ObsClientTests : IAsyncLifetime
         Assert.NotEqual(ObsLink.Connected, Link); // そろうまでは、つながっていない扱い
         Assert.Equal("obs_offline", await Press("record"));
         _obs.Silent.Clear();
-        _delay.Fire(ObsClient.ReplyWait);
-        await Until(() => _delay.Waiting(ObsClient.Retry) == 1 && _obs.Connects == 1);
+        await Lost(() => _delay.Fire(ObsClient.ReplyWait));
+        Assert.Equal(1, _obs.Connects);
         _delay.Fire(ObsClient.Retry);
         await Until(() => Link == ObsLink.Connected);
         Assert.Equal(2, _obs.Connects);
@@ -358,8 +444,7 @@ public sealed class ObsClientTests : IAsyncLifetime
     public async Task つながっていない間の命令はすぐ断り_後でつながっても送らない()
     {
         _obs.Online = false;
-        Start();
-        await Until(() => _delay.Waiting(ObsClient.Retry) == 1);
+        await Lost(Start);
         Assert.All(ObsAction.Commands, c =>
         {
             var press = Press(c, "Game");
@@ -384,9 +469,8 @@ public sealed class ObsClientTests : IAsyncLifetime
         var press = Press("stream");
         await Until(() => _obs.Commands.Count == 1);
         _obs.Silent.Clear();
-        _obs.Drop();
+        await Lost(() => _obs.Drop());
         Assert.Equal("obs_offline", await press.WaitAsync(TimeSpan.FromSeconds(5)));
-        await Until(() => _delay.Waiting(ObsClient.Retry) == 1);
         _delay.Fire(ObsClient.Retry);
         await Until(() => Link == ObsLink.Connected);
         await Task.Delay(50);

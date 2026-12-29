@@ -1,4 +1,4 @@
-// パネルの編集の、画面を持たない決まり: 色のブラシ・承認の要る数・動作の中の直す所・種類の名前と短い文・誤りと結果の文・引数とキーの読み替え・ひな形・ファイルを選ぶ窓。
+// パネルの編集の、画面を持たない決まり: 色のブラシ・承認の要る数・動作の中の直す所・種類の名前と短い文・誤りと結果の文・引数とキーの読み替え・ファイルを選ぶ窓。
 // ほかの画面(ミキサーの色・安全の画面の実行の記録・上の帯)と、確かめ(Smoke)も使う。
 using System.Globalization;
 using System.IO;
@@ -99,6 +99,19 @@ public partial class PanelEditor
 
     /// <summary>音量と消音の対象の名前(全体・マイク・exe 名)。</summary>
     internal static string TargetName(string target) => target is "master" or "mic" ? Strings.Get("Audio_" + target) : target;
+
+    /// <summary>「声とゲームの音のつまみ」の声のアプリをまだ決めていなくて、Discord が音を出していれば、それにしておく。ほかの動作はそのまま。</summary>
+    private static ButtonAction WithVoice(ButtonAction action, AppHost? host)
+    {
+        const string discord = "discord.exe";
+        if (action is not AudioAction { Command: "balance", Target: "master" } a)
+        {
+            return action;
+        }
+
+        host?.RefreshMixer();
+        return host?.Mixer?.LevelOf(discord) is null ? a : a with { Target = discord };
+    }
 
     /// <summary>ステップの並びに出す、動作の中身の短い文。</summary>
     internal static string Summary(ButtonAction action, Panel panel, IReadOnlyList<MixerPreset> presets) => action switch
@@ -274,44 +287,6 @@ public partial class PanelEditor
     {
         var exe = text.Trim().ToLowerInvariant();
         return exe.Length == 0 || exe.Contains('.', StringComparison.Ordinal) ? exe : exe + ".exe";
-    }
-
-    /// <summary>ひな形の名前(Template_ の文言)。増やすときはここと TemplatePage に足す。</summary>
-    internal static readonly string[] Templates = ["discord"];
-
-    /// <summary>
-    /// ひな形のページ(ラベルは今の表示言語)と、そのページへ切り替える前面のアプリの exe 名。ID は毎回新しく作る(重ならない)。
-    /// Discord: F13〜F15 はキーボードに無いので他と重ならない。利用者が Discord のキー割り当てに同じキーを覚えさせて使う。
-    /// </summary>
-    internal static (PanelPageDef Page, string Exe) TemplatePage(string name)
-    {
-        if (name != "discord")
-        {
-            throw new ArgumentOutOfRangeException(nameof(name), name, "知らないひな形");
-        }
-
-        const string exe = "discord.exe";
-        static PanelButtonDef B(int row, int col, string label, string color, string icon, ButtonAction action, string? live = null) =>
-            new() { Id = Guid.NewGuid().ToString(), Row = row, Col = col, Label = Strings.Get(label), Color = color, Icon = icon, Action = action, Live = live };
-        static KeysAction Key(string key, bool hold = false) => new() { Hold = hold, Steps = [new KeyStep { Key = key }] };
-        var page = new PanelPageDef
-        {
-            Id = Guid.NewGuid().ToString(),
-            Name = Strings.Get("Template_discord"),
-            Rows = 3,
-            Cols = 3,
-            Buttons =
-            [
-                B(0, 0, "Tpl_PushToTalk", "green", "mic", Key("F13", hold: true)),
-                B(0, 1, "Tpl_Mute", "red", "micOff", Key("F14")),
-                B(0, 2, "Tpl_Deafen", "orange", "mute", Key("F15")),
-                B(1, 0, "Tpl_Mic", "teal", "mic", new AudioAction { Target = "mic", Command = "toggleMute" }, "mute:mic"),
-                B(1, 1, "Tpl_DiscordUp", "blue", "volumeUp", new AudioAction { Target = exe, Command = "up", Step = 5 }),
-                B(1, 2, "Tpl_DiscordDown", "blue", "volumeDown", new AudioAction { Target = exe, Command = "down", Step = 5 }),
-                B(2, 0, "Tpl_DiscordMute", "purple", "mute", new AudioAction { Target = exe, Command = "toggleMute" }, "mute:" + exe),
-            ],
-        };
-        return (page, exe);
     }
 
     private static string? DefaultPick(PickKind kind)

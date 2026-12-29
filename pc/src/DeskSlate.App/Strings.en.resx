@@ -227,7 +227,7 @@
   <data name="Panel_Overflow" xml:space="preserve"><value>{0} button(s) would fall outside. Move or delete them first.</value></data>
   <data name="Panel_Export" xml:space="preserve"><value>Export</value></data>
   <data name="Panel_Import" xml:space="preserve"><value>Import</value></data>
-  <data name="Panel_FileNote" xml:space="preserve"><value>Saves pages, buttons, your pictures, actions, and switching rules as one JSON file. Importing replaces the current panel and marks every script as unapproved.</value></data>
+  <data name="Panel_FileNote" xml:space="preserve"><value>Saves pages, buttons, your pictures, actions, and the apps that show each page as one JSON file. Importing replaces the current panel and marks every script as unapproved.</value></data>
   <data name="Field_Label" xml:space="preserve"><value>Label</value></data>
   <data name="Field_Color" xml:space="preserve"><value>Color</value></data>
   <data name="Field_Icon" xml:space="preserve"><value>Symbol</value></data>
@@ -281,6 +281,17 @@
   <data name="Act_volDial" xml:space="preserve"><value>Volume dial</value></data>
   <data name="ActLine_volDial" xml:space="preserve"><value>Slide up or down for volume, tap to mute</value></data>
   <data name="ActYomi_volDial" xml:space="preserve"><value>knob slider fader swipe</value></data>
+  <data name="Act_balance" xml:space="preserve"><value>Voice/game balance</value></data>
+  <data name="ActLabel_balance" xml:space="preserve"><value>Game ↔ Voice</value></data>
+  <data name="ActLine_balance" xml:space="preserve"><value>Slide up for voice, down for everything else</value></data>
+  <data name="ActYomi_balance" xml:space="preserve"><value>knob dial slider swipe chat mix chatmix discord vc call</value></data>
+  <data name="Field_Voice" xml:space="preserve"><value>Voice app</value></data>
+  <data name="Audio_BalanceNote" xml:space="preserve"><value>Slide up on the button to turn down everything else, or down to turn down the voice app. A quick tap goes back to the middle, with all the volumes as they were.</value></data>
+  <data name="Err_audio_voice" xml:space="preserve"><value>Choose the voice app or enter its exe name.</value></data>
+  <data name="Mixer_Leaning" xml:space="preserve"><value>The voice/game balance is turned to one side. Until it is back in the middle, volumes are not saved to the preset.</value></data>
+  <data name="Mixer_Center" xml:space="preserve"><value>Back to the middle</value></data>
+  <data name="Mixer_Centered" xml:space="preserve"><value>The volumes are back as they were</value></data>
+  <data name="Live_SampleSaved" xml:space="preserve"><value>23:41 · 3 saved</value></data>
   <data name="Act_keyDial" xml:space="preserve"><value>Key dial</value></data>
   <data name="ActLine_keyDial" xml:space="preserve"><value>Slide to zoom or to scrub a timeline</value></data>
   <data name="ActYomi_keyDial" xml:space="preserve"><value>knob dial zoom scroll scrub jog slide</value></data>
@@ -298,7 +309,7 @@
   <data name="KeyDial_NoPress" xml:space="preserve"><value>Clear</value></data>
   <data name="KeyDial_Note" xml:space="preserve"><value>Keys are sent one at a time as your finger moves. They stop when it stops.</value></data>
   <data name="Err_dial_empty" xml:space="preserve"><value>Record a key for sliding up and one for sliding down.</value></data>
-  <data name="Err_dial_nested" xml:space="preserve"><value>A key dial cannot go inside another action. Give it its own button.</value></data>
+  <data name="Err_dial_nested" xml:space="preserve"><value>A dial cannot go inside another action. Give it its own button.</value></data>
   <data name="Act_volSet" xml:space="preserve"><value>Set the volume</value></data>
   <data name="ActLine_volSet" xml:space="preserve"><value>Put everything, or one app, at a set level</value></data>
   <data name="ActYomi_volSet" xml:space="preserve"><value>fixed level percent exact</value></data>
@@ -417,7 +428,7 @@
   <data name="Obs_Note_scene" xml:space="preserve"><value>Press to show this scene in OBS.</value></data>
   <data name="Obs_Note_mute" xml:space="preserve"><value>Each press mutes or unmutes the input. Lit while muted. The volume on your PC does not change.</value></data>
   <data name="Obs_Note_replay" xml:space="preserve"><value>Lit while it runs. Turn on the replay buffer in the OBS settings first.</value></data>
-  <data name="Obs_Note_replaySave" xml:space="preserve"><value>Works only while the replay buffer is running.</value></data>
+  <data name="Obs_Note_replaySave" xml:space="preserve"><value>Works only while the replay buffer is running. When a replay is saved, the button lights up for 5 seconds and shows the time and the number saved.</value></data>
   <data name="Obs_Note_virtualCam" xml:space="preserve"><value>Each press starts or stops it. Lit while it runs.</value></data>
   <data name="Err_obs_command" xml:space="preserve"><value>This version does not know this OBS action.</value></data>
   <data name="Err_obs_name" xml:space="preserve"><value>Enter the name of the OBS scene or input (up to 200 characters).</value></data>
@@ -478,6 +489,19 @@
   <data name="Page_FolderLost" xml:space="preserve"><value>No button opens this folder. Put "Go to page" on another page and choose this folder.</value></data>
   <data name="Page_FolderLostShort" xml:space="preserve"><value>No way in</value></data>
   <data name="Page_FolderRules" xml:space="preserve"><value>A folder does not open when an app comes to the front.</value></data>
+  <data name="Pin_All" xml:space="preserve"><value>Show on every page (pinned)</value></data>
+  <data name="Pin_Note" xml:space="preserve"><value>It stays in the same row and column when the page changes.</value></data>
+  <data name="Pin_Mark" xml:space="preserve"><value>Pinned</value></data>
+  <data name="Pin_Taken" xml:space="preserve"><value>Not on "{0}": another button is in that slot.</value></data>
+  <data name="Pin_NoCell" xml:space="preserve"><value>Not on "{0}": there is no such slot.</value></data>
+  <data name="Pin_Earlier" xml:space="preserve"><value>Not on "{0}": a button pinned on an earlier page takes that slot.</value></data>
+  <data name="Pin_Moves" xml:space="preserve"><value>In a different spot on "{0}": the rows or columns differ.</value></data>
+  <data name="Pin_Join" xml:space="preserve"><value>", "</value></data>
+  <data name="Pin_Here" xml:space="preserve"><value>"{0}" (a button on "{1}") shows here.</value></data>
+  <data name="Pin_HereNote" xml:space="preserve"><value>If you put a button here, this page shows that one instead.</value></data>
+  <data name="Pin_Open" xml:space="preserve"><value>Open the original button</value></data>
+  <data name="Pin_Back" xml:space="preserve"><value>"{0}" inside the folder always goes to "{1}", whichever page you open it from.</value></data>
+  <data name="Pin_Gone" xml:space="preserve"><value>Pinned buttons are also gone from the other pages.</value></data>
   <data name="Page_Settings" xml:space="preserve"><value>Page settings</value></data>
   <data name="Field_PageName" xml:space="preserve"><value>Name</value></data>
   <data name="Undo_Short" xml:space="preserve"><value>Undo</value></data>
@@ -498,7 +522,7 @@
   <data name="Draft_NoteNew" xml:space="preserve"><value>This button is not saved yet. Fix the item shown in red to save everything. Until then, pressing it does nothing.</value></data>
   <data name="Draft_Fix" xml:space="preserve"><value>Take me there</value></data>
   <data name="Drop_Refused" xml:space="preserve"><value>Only files, folders and http or https addresses can be dropped here</value></data>
-  <data name="Rule_Moved" xml:space="preserve"><value>Moved the rule for {0} from "{1}"</value></data>
+  <data name="Rule_Moved" xml:space="preserve"><value>Moved {0} here from "{1}"</value></data>
   <data name="Rule_Orphan" xml:space="preserve"><value>Its page no longer exists</value></data>
   <data name="Approve_Args" xml:space="preserve"><value>Arguments</value></data>
   <data name="Approve_Stale" xml:space="preserve"><value>It changed while you were checking, so it was not approved. Please check it again</value></data>
@@ -615,10 +639,11 @@
   <data name="Btn_TryNote" xml:space="preserve"><value>Try runs the action once on this PC, with the same emergency stop and blocked-app checks as the device.</value></data>
   <data name="Btn_NoLabel" xml:space="preserve"><value>(no label)</value></data>
   <data name="Btn_NewLabel" xml:space="preserve"><value>New button</value></data>
-  <data name="Rules_Header" xml:space="preserve"><value>Page switching rules</value></data>
-  <data name="Rules_Note" xml:space="preserve"><value>When this app comes to the front, the device shows this page.</value></data>
+  <data name="Rules_Header" xml:space="preserve"><value>Apps that show this page</value></data>
+  <data name="Rules_Note" xml:space="preserve"><value>When one of these apps comes to the front, the device switches to this page. Nothing changes while Auto is off on the device.</value></data>
+  <data name="Rules_NotePanel" xml:space="preserve"><value>When one of these apps comes to the front, the Panel on the device switches to this page. Nothing changes while Auto is off on the device.</value></data>
   <data name="Rules_Remove" xml:space="preserve"><value>Remove</value></data>
-  <data name="Rules_None" xml:space="preserve"><value>No rules yet</value></data>
+  <data name="Rules_None" xml:space="preserve"><value>No apps yet</value></data>
   <data name="Rules_Add" xml:space="preserve"><value>Add</value></data>
   <data name="Rules_Exe" xml:space="preserve"><value>exe name (e.g. code.exe)</value></data>
   <data name="Rules_Pick" xml:space="preserve"><value>Pick from apps</value></data>
@@ -858,6 +883,7 @@ Every script action becomes unapproved.</value></data>
   <data name="DashErr_too_many_tiles" xml:space="preserve"><value>Up to {1} tiles per page.</value></data>
   <data name="DashErr_unknown_kind" xml:space="preserve"><value>Tiles of an unknown kind cannot be added.</value></data>
   <data name="Dash_DeletePageBody" xml:space="preserve"><value>Its {0} tiles are deleted too and disappear from the tablet's dashboard.</value></data>
+  <data name="Rules_Back" xml:space="preserve"><value>Go back when you leave the app</value></data>
   <data name="Dash_SensorHeader" xml:space="preserve"><value>Sensor readings</value></data>
   <data name="Dash_SensorSwitch" xml:space="preserve"><value>Read temperatures and fans</value></data>
   <data name="Dash_SensorNote" xml:space="preserve"><value>Starts a small program (SensorHost) as administrator at sign-in. Turning this on or off asks for administrator approval.</value></data>
@@ -1036,7 +1062,7 @@ Every script action becomes unapproved.</value></data>
   <data name="Err_timer_step" xml:space="preserve"><value>Enter a number from -100 to 100, but not 0.</value></data>
   <data name="Err_timer_nested" xml:space="preserve"><value>Timers and counters cannot go inside another action. Give them their own button.</value></data>
   <data name="Err_close_exe" xml:space="preserve"><value>Pick the app to close, or enter its exe name (e.g. notepad.exe).</value></data>
-  <data name="Err_close_store" xml:space="preserve"><value>Store apps all share one exe, so a single one cannot be picked and closed. Use "Press keys" with Alt+F4 instead: it closes the app in front.</value></data>
+  <data name="Err_close_store" xml:space="preserve"><value>Several Store apps share this exe, so a single one cannot be picked and closed. Use "Press keys" with Alt+F4 instead: it closes the app in front.</value></data>
   <data name="Err_app_command" xml:space="preserve"><value>Choose an operation.</value></data>
   <data name="Err_app_tab" xml:space="preserve"><value>Choose a tab to open.</value></data>
   <data name="Err_power_command" xml:space="preserve"><value>Choose Lock or Sleep.</value></data>
@@ -1056,7 +1082,7 @@ Every script action becomes unapproved.</value></data>
   <data name="Multi_Remove" xml:space="preserve"><value>Remove</value></data>
   <data name="Multi_Delay" xml:space="preserve"><value>Wait after this step (0-5000 ms)</value></data>
   <data name="Field_Page" xml:space="preserve"><value>Page to show</value></data>
-  <data name="Page_Note" xml:space="preserve"><value>Switches the device's panel to this page (even when auto-switch is off). Nothing runs on the PC.</value></data>
+  <data name="Page_Note" xml:space="preserve"><value>Switches the device's panel to this page (even when Auto is off on the device). Nothing runs on the PC.</value></data>
   <data name="Page_FolderTargetNote" xml:space="preserve"><value>Opens this folder on the tablet. Use "Open the folder" to put buttons in it. On the tablet, "Back" at the top left returns to the page you came from.</value></data>
   <data name="Page_OpenFolder" xml:space="preserve"><value>Open the folder</value></data>
   <data name="Page_Same" xml:space="preserve"><value>This is the page the button is already on, so pressing it does nothing</value></data>
@@ -1134,8 +1160,12 @@ Every script action becomes unapproved.</value></data>
   <data name="Err_long_dial" xml:space="preserve"><value>You use a dial by sliding on it, so it cannot have a long-press action.</value></data>
   <data name="Err_long_timer" xml:space="preserve"><value>Holding down a timer or a counter resets it, so it cannot have a long-press action.</value></data>
   <data name="Err_long_toggle" xml:space="preserve"><value>A toggle cannot be the long-press action.</value></data>
-  <data name="Panel_FromTemplate" xml:space="preserve"><value>Add from template</value></data>
+  <data name="Panel_FromTemplate" xml:space="preserve"><value>Add a ready-made page</value></data>
   <data name="Template_discord" xml:space="preserve"><value>Discord</value></data>
+  <data name="Template_record" xml:space="preserve"><value>Recording (OBS)</value></data>
+  <data name="Template_sound" xml:space="preserve"><value>Sound</value></data>
+  <data name="Template_kanade" xml:space="preserve"><value>KANADE DAW</value></data>
+  <data name="Template_tryout" xml:space="preserve"><value>Try it out</value></data>
   <data name="Tpl_PushToTalk" xml:space="preserve"><value>Push to talk</value></data>
   <data name="Tpl_Mute" xml:space="preserve"><value>Mute</value></data>
   <data name="Tpl_Deafen" xml:space="preserve"><value>Deafen</value></data>
@@ -1143,6 +1173,21 @@ Every script action becomes unapproved.</value></data>
   <data name="Tpl_DiscordUp" xml:space="preserve"><value>Discord vol +</value></data>
   <data name="Tpl_DiscordDown" xml:space="preserve"><value>Discord vol -</value></data>
   <data name="Tpl_DiscordMute" xml:space="preserve"><value>Discord mute</value></data>
+  <data name="Tpl_ToStart" xml:space="preserve"><value>To start</value></data>
+  <data name="Tpl_Stop" xml:space="preserve"><value>Stop</value></data>
+  <data name="Tpl_Play" xml:space="preserve"><value>Play / pause</value></data>
+  <data name="Tpl_Rec" xml:space="preserve"><value>Record</value></data>
+  <data name="Tpl_Loop" xml:space="preserve"><value>Loop</value></data>
+  <data name="Tpl_Metronome" xml:space="preserve"><value>Metronome</value></data>
+  <data name="Tpl_Save" xml:space="preserve"><value>Save</value></data>
+  <data name="Tpl_Timeline" xml:space="preserve"><value>Timeline</value></data>
+  <data name="Tpl_PianoRoll" xml:space="preserve"><value>Piano roll</value></data>
+  <data name="Tpl_Mixer" xml:space="preserve"><value>Mixer</value></data>
+  <data name="Tpl_TryUndo" xml:space="preserve"><value>Undo / redo</value></data>
+  <data name="Tpl_Timer1" xml:space="preserve"><value>1-minute timer</value></data>
+  <data name="Tpl_HoldNext" xml:space="preserve"><value>Play (hold: next)</value></data>
+  <data name="Tpl_AnyTab" xml:space="preserve"><value>Open a random tab</value></data>
+  <data name="Tpl_KeysOff" xml:space="preserve"><value>Buttons that send keys do not work yet. Turn on "Use key actions" on the Safety page.</value></data>
   <data name="Live_running" xml:space="preserve"><value>App is running</value></data>
   <data name="Live_media" xml:space="preserve"><value>Now playing</value></data>
   <data name="Live_output" xml:space="preserve"><value>Current output</value></data>

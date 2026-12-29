@@ -271,7 +271,7 @@ internal sealed class FakeObs(Action<string>? output = null) : IObsSocket
             case "ResumeRecord":
                 return Pause(false);
             case "SaveReplayBuffer":
-                return (_outputs["ReplayBuffer"] ? 100 : 501, null, null);
+                return _outputs["ReplayBuffer"] ? (100, null, () => _ = SavedAsync()) : (501, null, null);
         }
 
         foreach (var name in _outputs.Keys)
@@ -283,6 +283,16 @@ internal sealed class FakeObs(Action<string>? output = null) : IObsSocket
         }
 
         return (204, null, null);
+    }
+
+    /// <summary>リプレイを書き終えた知らせ。本物と同じく、頼まれてから少し後に、保存先のパスを付けて来る。</summary>
+    private async Task SavedAsync()
+    {
+        await Task.Delay(300).ConfigureAwait(false);
+        if (Tells)
+        {
+            Tell("ReplayBufferSaved", new JsonObject { ["savedReplayPath"] = @"C:\Videos\sample-replay.mkv" });
+        }
     }
 
     private static string Hash(string s) => Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(s)));

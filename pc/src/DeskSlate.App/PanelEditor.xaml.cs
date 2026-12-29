@@ -1,5 +1,5 @@
 // P3 パネルの編集(画面設計書 §3.3・仕様書 FR-5〜FR-12)の親: 左のページの一覧・真ん中の下絵・右の欄をつなぎ、選んでいる物と下書きを持って見せる。
-// 直す・写すは PanelEditor.Edit.cs、保存・元に戻す・書きかけは PanelEditor.Undo.cs、長く押した時の動作は PanelEditor.Long.cs、ページと切り替えの決まりと書き出し・読み込みは PanelEditor.Pages.cs、記号の絵と自分の画像は PanelEditor.Pictures.cs、承認・試す・消すは PanelEditor.Run.cs、画面を持たない決まりは PanelEditor.Statics.cs。
+// 直す・写すは PanelEditor.Edit.cs、保存・元に戻す・書きかけは PanelEditor.Undo.cs、長く押した時の動作は PanelEditor.Long.cs、固定ボタンは PanelEditor.Pin.cs、ページと切り替えの決まりと書き出し・読み込みは PanelEditor.Pages.cs、記号の絵と自分の画像は PanelEditor.Pictures.cs、承認・試す・消すは PanelEditor.Run.cs、画面を持たない決まりは PanelEditor.Statics.cs。
 // 部品はどれも使い続けて中身だけを替える(設定が変わるたびの描き直しで、フォーカスと、打ちかけの文字と、押している最中の物を失わない)。
 using System.Text.Json;
 using System.Windows;
@@ -186,6 +186,11 @@ public partial class PanelEditor : UserControl
             cells.TryAdd((b.Row, b.Col), CellOf(b, s));
         }
 
+        foreach (var pin in s.Panel.PinsOn(page).Where(x => x.State == PinState.Shown))
+        {
+            cells.TryAdd((pin.Button.Row, pin.Button.Col), FaintOf(pin));
+        }
+
         Board.Show(page, cells, _draft is { } d ? (d.Row, d.Col) : _slot);
         ShowSide(s, page);
     }
@@ -208,7 +213,7 @@ public partial class PanelEditor : UserControl
         {
             marks.Add((Glyphs.Warning, Strings.Get("Kind_unknown")));
         }
-        else if (ReferenceEquals(shown, saved) && (ProblemOf(saved, s) ?? (ActionsOf(saved).Any(a => PanelEdit.IsBlank(a, _pageId ?? "")) ? Strings.Get("Page_Same") : null)) is { } why)
+        else if (ReferenceEquals(shown, saved) && (ProblemOf(saved, s) ?? (ActionsOf(saved).Any(a => PanelEdit.IsBlank(saved, a, _pageId ?? "")) ? Strings.Get("Page_Same") : null)) is { } why)
         {
             marks.Add((Glyphs.Warning, why));
         }
@@ -232,7 +237,8 @@ public partial class PanelEditor : UserControl
             : shown.LongOnly ? Strings.Get("Long_Only")
             : shown.LongAction is { } l ? Strings.Format("Long_Mark", ActionCatalog.NameOf(l))
             : "";
-        return new(saved.Id, look, saved.Label.Length > 0 ? saved.Label : Strings.Get("Btn_NoLabel"), ActionCatalog.NameOf(shown.Action, s.Panel), how, string.Join(" / ", marks.Select(m => m.Word)));
+        string[] also = [how, saved.Pinned ? Strings.Get("Pin_Mark") : ""];
+        return new(saved.Id, look, LabelOf(saved), ActionCatalog.NameOf(shown.Action, s.Panel), string.Join(", ", also.Where(t => t.Length > 0)), string.Join(" / ", marks.Select(m => m.Word)), saved.Pinned);
     }
 
     /// <summary>右の欄: ボタン、空のマス(ここに作る)、何も選んでいない(ページの設定)。</summary>
@@ -262,6 +268,7 @@ public partial class PanelEditor : UserControl
 
         PageProps.Show(page, s.Panel);
         SlotAt.Text = _slot is { } at ? Strings.Format("Cell_At", at.Row + 1, at.Col + 1) : "";
+        ShowPinHere();
         Gallery.Show(s);
     }
 

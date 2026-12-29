@@ -196,6 +196,8 @@ internal static partial class Program
                 CheckUsbAfterResume(p);
                 CheckSoundsWired(p);
                 CheckObs(p);
+                CheckTemplates(p);
+                CheckBalance(p);
                 CheckEditor(p);
                 CheckStatus(p);
             },

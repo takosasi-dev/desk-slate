@@ -227,7 +227,7 @@
   <data name="Panel_Overflow" xml:space="preserve"><value>{0} 個のボタンがはみ出ます。先に移すか消してください</value></data>
   <data name="Panel_Export" xml:space="preserve"><value>書き出す</value></data>
   <data name="Panel_Import" xml:space="preserve"><value>読み込む</value></data>
-  <data name="Panel_FileNote" xml:space="preserve"><value>ページ・ボタン・自分の画像・動作・切り替えの決まりを 1 つの JSON にします。読み込むと今のパネルを置き換え、スクリプトはすべて未承認になります</value></data>
+  <data name="Panel_FileNote" xml:space="preserve"><value>ページ・ボタン・自分の画像・動作・ページを出すアプリを 1 つの JSON にします。読み込むと今のパネルを置き換え、スクリプトはすべて未承認になります</value></data>
   <data name="Field_Label" xml:space="preserve"><value>ラベル</value></data>
   <data name="Field_Color" xml:space="preserve"><value>色</value></data>
   <data name="Field_Icon" xml:space="preserve"><value>記号</value></data>
@@ -281,6 +281,17 @@
   <data name="Act_volDial" xml:space="preserve"><value>音量のつまみ</value></data>
   <data name="ActLine_volDial" xml:space="preserve"><value>上下になぞって音量、軽く押してミュート</value></data>
   <data name="ActYomi_volDial" xml:space="preserve"><value>おんりょう つまみ だいやる のぶ なぞる</value></data>
+  <data name="Act_balance" xml:space="preserve"><value>声とゲームの音のつまみ</value></data>
+  <data name="ActLabel_balance" xml:space="preserve"><value>ゲーム ↔ 声</value></data>
+  <data name="ActLine_balance" xml:space="preserve"><value>上へなぞると声、下へなぞるとほかの音が残る</value></data>
+  <data name="ActYomi_balance" xml:space="preserve"><value>おんりょう つまみ だいやる のぶ なぞる ばらんす みっくす ぼいす つうわ ちゃっと でぃすこーど discord vc chatmix</value></data>
+  <data name="Field_Voice" xml:space="preserve"><value>声のアプリ</value></data>
+  <data name="Audio_BalanceNote" xml:space="preserve"><value>端末でボタンを上になぞるとほかの音が、下になぞると声のアプリの音が小さくなります。軽く押すと、真ん中(元の音量)に戻ります</value></data>
+  <data name="Err_audio_voice" xml:space="preserve"><value>声のアプリを選ぶか、exe 名を入れてください</value></data>
+  <data name="Mixer_Leaning" xml:space="preserve"><value>つまみで寄せています。この間は、プリセットに保存しません</value></data>
+  <data name="Mixer_Center" xml:space="preserve"><value>真ん中に戻す</value></data>
+  <data name="Mixer_Centered" xml:space="preserve"><value>元の音量に戻しました</value></data>
+  <data name="Live_SampleSaved" xml:space="preserve"><value>23:41 保存・3 本</value></data>
   <data name="Act_keyDial" xml:space="preserve"><value>キーのつまみ</value></data>
   <data name="ActLine_keyDial" xml:space="preserve"><value>なぞって拡大・縮小やタイムライン送り</value></data>
   <data name="ActYomi_keyDial" xml:space="preserve"><value>きー つまみ だいやる のぶ なぞる かくだい しゅくしょう ずーむ すくろーる じょぐ</value></data>
@@ -298,7 +309,7 @@
   <data name="KeyDial_NoPress" xml:space="preserve"><value>消す</value></data>
   <data name="KeyDial_Note" xml:space="preserve"><value>なぞった分だけ、キーを 1 回ずつ送ります。指を止めれば、キーも止まります</value></data>
   <data name="Err_dial_empty" xml:space="preserve"><value>上へなぞるキーと、下へなぞるキーを登録してください</value></data>
-  <data name="Err_dial_nested" xml:space="preserve"><value>キーのつまみは、ほかの動作の中に入れられません。1 つのボタンにしてください</value></data>
+  <data name="Err_dial_nested" xml:space="preserve"><value>つまみは、ほかの動作の中に入れられません。1 つのボタンにしてください</value></data>
   <data name="Act_volSet" xml:space="preserve"><value>音量を決まった値に</value></data>
   <data name="ActLine_volSet" xml:space="preserve"><value>全体かアプリ 1 つを、決めた音量にする</value></data>
   <data name="ActYomi_volSet" xml:space="preserve"><value>おんりょう きまった してい ぱーせんと</value></data>
@@ -417,7 +428,7 @@
   <data name="Obs_Note_scene" xml:space="preserve"><value>押すと、OBS の画面がこの場面に替わります</value></data>
   <data name="Obs_Note_mute" xml:space="preserve"><value>押すたびに、消す・戻すを切り替えます。消えている間は点きます。PC の音量は変わりません</value></data>
   <data name="Obs_Note_replay" xml:space="preserve"><value>動いている間は点きます。OBS の設定で「リプレイバッファ」を使うようにしておいてください</value></data>
-  <data name="Obs_Note_replaySave" xml:space="preserve"><value>「リプレイの開始・終了」で動かしている間だけ残せます</value></data>
+  <data name="Obs_Note_replaySave" xml:space="preserve"><value>「リプレイの開始・終了」で動かしている間だけ残せます。残ると 5 秒点いて、時刻と数が出ます</value></data>
   <data name="Obs_Note_virtualCam" xml:space="preserve"><value>押すたびに、始める・終えるを切り替えます。動いている間は点きます</value></data>
   <data name="Err_obs_command" xml:space="preserve"><value>この OBS の操作は、この版では使えません</value></data>
   <data name="Err_obs_name" xml:space="preserve"><value>OBS の場面か入力の名前を入れてください(200 字まで)</value></data>
@@ -478,6 +489,19 @@
   <data name="Page_FolderLost" xml:space="preserve"><value>このフォルダを開くボタンがありません。ほかのページに「ページへ移る」を置いて、移る先にこのフォルダを選んでください</value></data>
   <data name="Page_FolderLostShort" xml:space="preserve"><value>開くボタンなし</value></data>
   <data name="Page_FolderRules" xml:space="preserve"><value>フォルダは、アプリが前に来ても出ません</value></data>
+  <data name="Pin_All" xml:space="preserve"><value>全部のページに出す(固定)</value></data>
+  <data name="Pin_Note" xml:space="preserve"><value>ページが替わっても、同じ行と列のマスに出ます</value></data>
+  <data name="Pin_Mark" xml:space="preserve"><value>固定</value></data>
+  <data name="Pin_Taken" xml:space="preserve"><value>「{0}」では、同じマスに別のボタンがあるので出ません</value></data>
+  <data name="Pin_NoCell" xml:space="preserve"><value>「{0}」には、同じマスが無いので出ません</value></data>
+  <data name="Pin_Earlier" xml:space="preserve"><value>「{0}」では、先のページの固定ボタンが同じマスに出るので出ません</value></data>
+  <data name="Pin_Moves" xml:space="preserve"><value>「{0}」は行と列の数が違うので、押す場所がずれます</value></data>
+  <data name="Pin_Join" xml:space="preserve"><value>」「</value></data>
+  <data name="Pin_Here" xml:space="preserve"><value>ここには「{0}」(「{1}」のボタン)が出ます</value></data>
+  <data name="Pin_HereNote" xml:space="preserve"><value>ここに置くと、このページではそちらが出ます</value></data>
+  <data name="Pin_Open" xml:space="preserve"><value>元のボタンを開く</value></data>
+  <data name="Pin_Back" xml:space="preserve"><value>フォルダの中の「{0}」は、どのページから開いても「{1}」へ移ります</value></data>
+  <data name="Pin_Gone" xml:space="preserve"><value>固定ボタンは、ほかのページからも消えました</value></data>
   <data name="Page_Settings" xml:space="preserve"><value>ページの設定</value></data>
   <data name="Field_PageName" xml:space="preserve"><value>名前</value></data>
   <data name="Undo_Short" xml:space="preserve"><value>元に戻す</value></data>
@@ -498,7 +522,7 @@
   <data name="Draft_NoteNew" xml:space="preserve"><value>まだ保存していません。赤い文の所を直すと、まとめて保存します。それまで、押しても何も起きません</value></data>
   <data name="Draft_Fix" xml:space="preserve"><value>直す所へ</value></data>
   <data name="Drop_Refused" xml:space="preserve"><value>置けるのは、ファイル・フォルダと、http か https のアドレスだけです</value></data>
-  <data name="Rule_Moved" xml:space="preserve"><value>{0} の切り替えを「{1}」から移しました</value></data>
+  <data name="Rule_Moved" xml:space="preserve"><value>{0} を「{1}」から移しました</value></data>
   <data name="Rule_Orphan" xml:space="preserve"><value>行き先のページがありません</value></data>
   <data name="Approve_Args" xml:space="preserve"><value>引数</value></data>
   <data name="Approve_Stale" xml:space="preserve"><value>中身が変わったので、承認しませんでした。もう一度確かめてください</value></data>
@@ -615,10 +639,11 @@
   <data name="Btn_TryNote" xml:space="preserve"><value>「試す」はこの PC で 1 回動かします。非常停止と入力を送らないアプリの判定は端末と同じです</value></data>
   <data name="Btn_NoLabel" xml:space="preserve"><value>(ラベルなし)</value></data>
   <data name="Btn_NewLabel" xml:space="preserve"><value>新しいボタン</value></data>
-  <data name="Rules_Header" xml:space="preserve"><value>ページの切り替えの決まり</value></data>
-  <data name="Rules_Note" xml:space="preserve"><value>このアプリが前に来たら、このページを出します</value></data>
-  <data name="Rules_Remove" xml:space="preserve"><value>消す</value></data>
-  <data name="Rules_None" xml:space="preserve"><value>決まりはまだありません</value></data>
+  <data name="Rules_Header" xml:space="preserve"><value>このページを出すアプリ</value></data>
+  <data name="Rules_Note" xml:space="preserve"><value>選んだアプリが前に出ると、端末がこのページに替わります。端末の「自動」がオフの間は替わりません</value></data>
+  <data name="Rules_NotePanel" xml:space="preserve"><value>選んだアプリが前に出ると、端末の「パネル」がこのページに替わります。端末の「自動」がオフの間は替わりません</value></data>
+  <data name="Rules_Remove" xml:space="preserve"><value>外す</value></data>
+  <data name="Rules_None" xml:space="preserve"><value>アプリはまだありません</value></data>
   <data name="Rules_Add" xml:space="preserve"><value>追加</value></data>
   <data name="Rules_Exe" xml:space="preserve"><value>exe の名前(例: code.exe)</value></data>
   <data name="Rules_Pick" xml:space="preserve"><value>アプリから選ぶ</value></data>
@@ -859,6 +884,7 @@
   <data name="DashErr_too_many_tiles" xml:space="preserve"><value>1 ページに置けるタイルは {1} 個までです</value></data>
   <data name="DashErr_unknown_kind" xml:space="preserve"><value>知らない種類のタイルは足せません</value></data>
   <data name="Dash_DeletePageBody" xml:space="preserve"><value>このページのタイル {0} 個も消えます。端末のダッシュボードからも消えます</value></data>
+  <data name="Rules_Back" xml:space="preserve"><value>離れたら、前の画面に戻す</value></data>
   <data name="Dash_SensorHeader" xml:space="preserve"><value>センサーの取得</value></data>
   <data name="Dash_SensorSwitch" xml:space="preserve"><value>温度とファンを読む</value></data>
   <data name="Dash_SensorNote" xml:space="preserve"><value>管理者で動く小さなプログラム(SensorHost)をログオン時に起動します。オンとオフの時に管理者の確認が出ます</value></data>
@@ -1037,7 +1063,7 @@
   <data name="Err_timer_step" xml:space="preserve"><value>1 回に足す数は、-100〜100 の、0 でない数を入れてください</value></data>
   <data name="Err_timer_nested" xml:space="preserve"><value>タイマーとカウンターは、ほかの動作の中に入れられません。1 つのボタンにしてください</value></data>
   <data name="Err_close_exe" xml:space="preserve"><value>閉じるアプリを選ぶか、exe 名(例: notepad.exe)を入れてください</value></data>
-  <data name="Err_close_store" xml:space="preserve"><value>ストアのアプリは、どれも同じ exe の窓に出るので、1 つだけを選んで閉じられません。代わりに「キーを押す」で Alt+F4 を登録すると、前に出ているアプリを閉じられます</value></data>
+  <data name="Err_close_store" xml:space="preserve"><value>この exe の窓には、ストアのいろいろなアプリが出るので、1 つだけを選んで閉じられません。代わりに「キーを押す」で Alt+F4 を登録すると、前に出ているアプリを閉じられます</value></data>
   <data name="Err_app_command" xml:space="preserve"><value>操作を選んでください</value></data>
   <data name="Err_app_tab" xml:space="preserve"><value>開くタブを選んでください</value></data>
   <data name="Err_power_command" xml:space="preserve"><value>ロックかスリープを選んでください</value></data>
@@ -1057,7 +1083,7 @@
   <data name="Multi_Remove" xml:space="preserve"><value>消す</value></data>
   <data name="Multi_Delay" xml:space="preserve"><value>このステップの後の待ち(0〜5000 ms)</value></data>
   <data name="Field_Page" xml:space="preserve"><value>移るページ</value></data>
-  <data name="Page_Note" xml:space="preserve"><value>端末のパネルをこのページに切り替えます(「自動で切り替える」がオフでも移ります)。PC では何も実行しません</value></data>
+  <data name="Page_Note" xml:space="preserve"><value>端末のパネルをこのページに切り替えます(端末の「自動」がオフでも移ります)。PC では何も実行しません</value></data>
   <data name="Page_FolderTargetNote" xml:space="preserve"><value>端末でこのフォルダを開きます。中のボタンは「中を開く」から置けます。端末では、左上の「戻る」で元のページへ戻ります</value></data>
   <data name="Page_OpenFolder" xml:space="preserve"><value>中を開く</value></data>
   <data name="Page_Same" xml:space="preserve"><value>行き先が、このボタンのあるページです。押しても何も起きません</value></data>
@@ -1135,8 +1161,12 @@
   <data name="Err_long_dial" xml:space="preserve"><value>つまみは、上下になぞって使います。長く押した時の動作とは一緒に使えません</value></data>
   <data name="Err_long_timer" xml:space="preserve"><value>タイマーとカウンターは、長く押すと初めに戻ります。長く押した時の動作とは一緒に使えません</value></data>
   <data name="Err_long_toggle" xml:space="preserve"><value>トグルは、長く押した時の動作にできません</value></data>
-  <data name="Panel_FromTemplate" xml:space="preserve"><value>ひな形から足す</value></data>
+  <data name="Panel_FromTemplate" xml:space="preserve"><value>できあいのページを足す</value></data>
   <data name="Template_discord" xml:space="preserve"><value>Discord</value></data>
+  <data name="Template_record" xml:space="preserve"><value>録画 (OBS)</value></data>
+  <data name="Template_sound" xml:space="preserve"><value>音</value></data>
+  <data name="Template_kanade" xml:space="preserve"><value>KANADE DAW</value></data>
+  <data name="Template_tryout" xml:space="preserve"><value>お試し</value></data>
   <data name="Tpl_PushToTalk" xml:space="preserve"><value>押して話す</value></data>
   <data name="Tpl_Mute" xml:space="preserve"><value>ミュート</value></data>
   <data name="Tpl_Deafen" xml:space="preserve"><value>スピーカーミュート</value></data>
@@ -1144,6 +1174,21 @@
   <data name="Tpl_DiscordUp" xml:space="preserve"><value>Discord 音量 +</value></data>
   <data name="Tpl_DiscordDown" xml:space="preserve"><value>Discord 音量 -</value></data>
   <data name="Tpl_DiscordMute" xml:space="preserve"><value>Discord 消音</value></data>
+  <data name="Tpl_ToStart" xml:space="preserve"><value>先頭へ</value></data>
+  <data name="Tpl_Stop" xml:space="preserve"><value>停止</value></data>
+  <data name="Tpl_Play" xml:space="preserve"><value>再生・一時停止</value></data>
+  <data name="Tpl_Rec" xml:space="preserve"><value>録音</value></data>
+  <data name="Tpl_Loop" xml:space="preserve"><value>ループ</value></data>
+  <data name="Tpl_Metronome" xml:space="preserve"><value>メトロノーム</value></data>
+  <data name="Tpl_Save" xml:space="preserve"><value>保存</value></data>
+  <data name="Tpl_Timeline" xml:space="preserve"><value>タイムライン</value></data>
+  <data name="Tpl_PianoRoll" xml:space="preserve"><value>ピアノロール</value></data>
+  <data name="Tpl_Mixer" xml:space="preserve"><value>ミキサー</value></data>
+  <data name="Tpl_TryUndo" xml:space="preserve"><value>戻す・やり直す</value></data>
+  <data name="Tpl_Timer1" xml:space="preserve"><value>タイマー 1 分</value></data>
+  <data name="Tpl_HoldNext" xml:space="preserve"><value>再生・長押しで次</value></data>
+  <data name="Tpl_AnyTab" xml:space="preserve"><value>どれか 1 つの画面</value></data>
+  <data name="Tpl_KeysOff" xml:space="preserve"><value>キーを送るボタンは、まだ動きません。「安全」の画面で「キーの動作を使う」をオンにすると動きます</value></data>
   <data name="Live_running" xml:space="preserve"><value>アプリが動いている</value></data>
   <data name="Live_media" xml:space="preserve"><value>再生中の曲</value></data>
   <data name="Live_output" xml:space="preserve"><value>今の出力先</value></data>

@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -126,9 +125,12 @@ internal class KeyActions(
 /** 出しているのは列か([folder] が null)、どのフォルダか。[depth] は開いた深さ(深い方が手前)。 */
 private data class Spot(val folder: String?, val depth: Int)
 
-/** 鍵の場所(ページの広さに対する割合)。フォルダはここから開いて、ここへ閉じる。 */
-private fun PanelLayout.spotOf(buttonId: String?): TransformOrigin {
-    for (p in pages) for (b in p.buttons) if (b.id == buttonId) return TransformOrigin((b.col + 0.5f) / p.cols, (b.row + 0.5f) / p.rows)
+/**
+ * 鍵の場所(ページの広さに対する割合)。フォルダはここから開いて、ここへ閉じる。固定のボタンは何ページにもあり、
+ * 升の数はページごとに違うので、押した時にいたページ([from])の物から探す。
+ */
+internal fun PanelLayout.spotOf(from: String?, buttonId: String?): TransformOrigin {
+    for (p in pages.sortedByDescending { it.id == from }) for (b in p.buttons) if (b.id == buttonId) return TransformOrigin((b.col + 0.5f) / p.cols, (b.row + 0.5f) / p.rows)
     return TransformOrigin.Center
 }
 
@@ -166,7 +168,7 @@ internal fun PanelPages(ui: UiState, connector: Connector, modifier: Modifier) {
                     Spot(folder, if (folder == null) 0 else maxOf(1, ui.trail.size)), Modifier.fillMaxSize(),
                     transitionSpec = {
                         val deeper = targetState.depth > initialState.depth
-                        if (deeper) opened[targetState.folder] = layout.spotOf(pressed[0])
+                        if (deeper) opened[targetState.folder] = layout.spotOf(ui.trail.lastOrNull(), pressed[0])
                         val key = opened[if (deeper) targetState.folder else initialState.folder] ?: TransformOrigin.Center
                         ContentTransform(
                             if (deeper) scaleIn(tween(220, easing = OUT), 0.92f, key) + fadeIn(tween(140)) else fadeIn(tween(140)),
@@ -180,8 +182,10 @@ internal fun PanelPages(ui: UiState, connector: Connector, modifier: Modifier) {
                     val here = spot.folder == folder
                     if (spot.folder == null) {
                         val base = Pages.base(layout, ui.pageId, ui.trail)
-                        val pager = rememberPages(row.map { it.id }, maxOf(0, row.indexOfFirst { it.id == base })) { if (here) connector.openPage(it) }
-                        HorizontalPager(pager, Modifier.fillMaxSize(), pageSpacing = GAP, beyondViewportPageCount = 1, userScrollEnabled = here) { i ->
+                        PageRow(
+                            row.map { it.id }, maxOf(0, row.indexOfFirst { it.id == base }), { if (here) connector.openPage(it) }, Modifier.fillMaxSize(),
+                            beyond = 1, enabled = here, onHand = connector::turning,
+                        ) { i ->
                             row.getOrNull(i)?.let { PageKeys(it, w, h, ui, here && ui.usable, actions) }
                         }
                     } else {
@@ -297,10 +301,10 @@ private fun PanelButtonCell(
         return
     }
     if (b.dial) {
-        // つまみの「点いている」は消音の印
+        // つまみの「点いている」は消音の印(真ん中のあるつまみに消音は無い)
         Box(cell) {
             DialKey(
-                look.label.ifBlank { stringResource(R.string.panel_button_at, b.row + 1, b.col + 1) }, look.label, color, glyph, art, level, muted = look.lit, fit, enabled,
+                look.label.ifBlank { stringResource(R.string.panel_button_at, b.row + 1, b.col + 1) }, look.label, color, glyph, art, level, muted = look.lit && !b.mid, b.mid, fit, enabled,
                 Modifier.fillMaxSize(), onPress = { on.press(b.id) }, onMove = { on.dialMove(b.id, it) }, onEnd = { on.dialEnd(b.id) },
             )
             if (waiting) SlowLamp()

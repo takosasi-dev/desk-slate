@@ -74,8 +74,9 @@ public sealed record Panel
     /// 端末へ送る見た目だけの形(D-12・AC-7)。On のトグルは B の見た目(null の項目は A の物)で出す。
     /// 状態を持つ Live の付いたトグルは On を見ず、A の見た目を Label・Color・Icon に、B の見た目を On* に入れる(端末が状態で差し替える。2026-11-29)。
     /// 押している間だけのボタン(キー・マイクを切る)には hold = 真を、音量のつまみには dial = 真を、キーのつまみには turn = 真を、長く押した時に動く物のあるボタン(タイマーの「戻す」も)には long = 真を、フォルダのページには folder = 真を付ける(中身は載せない)。記号の exe と自分の画像は送らない(絵の印 Art・OnArt は DeskHub が入れる)。
+    /// 固定ボタンは、ほかのページにも同じ ID で入る(PanelPins.Shown)。
     /// </summary>
-    public PanelLayoutMsg ToLayout() => new(Pages.Select(p => new PanelPage(p.Id, p.Name, p.Rows, p.Cols, p.Buttons.Select(LayoutOf).ToList(), p.Folder ? true : null)).ToList());
+    public PanelLayoutMsg ToLayout() => new(this.Shown().Select(p => new PanelPage(p.Id, p.Name, p.Rows, p.Cols, p.Buttons.Select(LayoutOf).ToList(), p.Folder ? true : null)).ToList());
 
     private static PanelButton LayoutOf(PanelButtonDef b)
     {
@@ -86,7 +87,7 @@ public sealed record Panel
             ToggleAction t when LiveSources.HasState(b.Live) => new PanelButton(b.Id, b.Row, b.Col, b.Label, b.Color, icon, OnLabel: t.LabelB, OnColor: t.ColorB, OnIcon: Named(on)),
             ToggleAction { On: true } t => new PanelButton(b.Id, b.Row, b.Col, t.LabelB ?? b.Label, t.ColorB ?? b.Color, icon),
             { WhileHeld: true } => new PanelButton(b.Id, b.Row, b.Col, b.Label, b.Color, icon, true),
-            AudioAction { Dial: true } => new PanelButton(b.Id, b.Row, b.Col, b.Label, b.Color, icon, Dial: true),
+            AudioAction { Dial: true } a => new PanelButton(b.Id, b.Row, b.Col, b.Label, b.Color, icon, Dial: true, Mid: a.Command == "balance" ? true : null),
             KeyDialAction => new PanelButton(b.Id, b.Row, b.Col, b.Label, b.Color, icon, Turn: true),
             _ => new PanelButton(b.Id, b.Row, b.Col, b.Label, b.Color, icon),
         };
@@ -226,6 +227,10 @@ public sealed record PanelButtonDef
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool LongOnly { get; init; }
 
+    /// <summary>固定: ほかのどのページでも、同じマスに出す(2026-12-25。出ない時の決まりは PanelPins)。偽なら書かない。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Pinned { get; init; }
+
     /// <summary>短い押下を断るボタンか(長く押すことに自分の意味がある動作には当てはまらない)。</summary>
     [JsonIgnore]
     public bool NeedsLongPress => LongOnly && !Action.OwnTouch;
@@ -250,6 +255,10 @@ public sealed record PageRule
 {
     public string Exe { get; init; } = "";
     public string PageId { get; init; } = "";
+
+    /// <summary>離れたら、替わる前の画面へ戻す(AutoScreens)。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Back { get; init; }
 }
 
 /// <summary>

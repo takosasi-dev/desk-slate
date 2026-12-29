@@ -76,6 +76,14 @@ internal static partial class Program
             Fresh(CheckActTabs);
             Fresh(CheckRefusedBack);
             Fresh(CheckPageList);
+            Fresh(CheckPinSwitch);
+            Fresh(CheckPinSlot);
+            Fresh(CheckPinMiss);
+            Fresh(CheckPinGone);
+            Fresh(CheckPinFree);
+            Fresh(CheckPinCopy);
+            Fresh(CheckPinRedraw);
+            Fresh(CheckPinLow);
             Fresh(CheckDraftUndo);
             Fresh(CheckFixDraft);
             Fresh(CheckListFocus);
@@ -420,7 +428,7 @@ internal static partial class Program
         ed.LabelBox.Text = "打ちかけ 2";
         ed.DuplicateSelected();
         Check(Saved(host, made)?.Label == "打ちかけ 2" && HandAt(host, ed, 1, 2)?.Label == "打ちかけ 2", "打ちかけの字を決めてから写す");
-        Check(ed.CellMenu().Items.Cast<MenuItem>().All(i => i.IsEnabled) && ed.CellMenu().Items.Count == 5, "右クリックでも、写す・切る・貼る・複製・消す");
+        Check(ed.CellMenu().Items.Cast<MenuItem>().All(i => i.IsEnabled) && ed.CellMenu().Items.Count == 6, "右クリックでも、写す・切る・貼る・複製・固定・消す");
         ed.PickCell(2, 2);
         Check(ed.CellMenu().Items.Cast<MenuItem>().Count(i => i.IsEnabled) == 1, "空のマスの右クリックでは、貼るだけができる");
     }
@@ -538,11 +546,11 @@ internal static partial class Program
             return Keys();
         }
 
-        Check(Keys().Count == 44 && ed.Gallery.List.Items.OfType<GalleryHead>().Count() == 11, "動作の一覧は 44 行・11 個の塊");
+        Check(Keys().Count == 45 && ed.Gallery.List.Items.OfType<GalleryHead>().Count() == 11, "動作の一覧は 45 行・11 個の塊");
         Check(ActionCatalog.All.All(i => i.Name.Length is > 0 and <= PanelLimits.MaxLabel && i.Line.Length > 0 && Strings.TryGet("ActYomi_" + i.Key) is { Length: > 0 }), "どの動作にも、ラベルに入る長さの名前・説明・よみがある");
         ed.UpdateLayout();
         var lines = FindAll<TextBlock>(ed.Gallery.List).Where(t => t.DataContext is GalleryRow r && t.Text == r.Line).ToList();
-        Check(lines.Count == 44 && lines.All(t => t.ActualHeight is > 0 and < 20), $"どの説明も、右の欄の幅で 1 行に入る: {lines.Count} 行、割れた物: {string.Join(" | ", lines.Where(t => t.ActualHeight >= 20).Select(t => t.Text))}");
+        Check(lines.Count == 45 && lines.All(t => t.ActualHeight is > 0 and < 20), $"どの説明も、右の欄の幅で 1 行に入る: {lines.Count} 行、割れた物: {string.Join(" | ", lines.Where(t => t.ActualHeight >= 20).Select(t => t.Text))}");
         foreach (var item in ActionCatalog.All)
         {
             Check(Find(item.Name).Contains(item.Key) && Strings.Get("ActYomi_" + item.Key).Split(' ').All(y => Find(y).Contains(item.Key)), $"名前でも、よみのどれでも見つかる: {item.Key}");
@@ -551,7 +559,7 @@ internal static partial class Program
         Check(Find("OBS と無関係な語").Count == 0 && ed.Gallery.None.Visibility == Visibility.Visible, "当たらなければ、無いと出す");
         Check(Find("ｃｔｒｌ").Contains("keys") && Find("CTRL").Contains("keys"), "全角・大文字でも同じ");
         ed.Gallery.FilterBox.Text = "";
-        Check(Keys().Count == 44 && ed.Gallery.None.Visibility != Visibility.Visible, "空にすると全部に戻る");
+        Check(Keys().Count == 45 && ed.Gallery.None.Visibility != Visibility.Visible, "空にすると全部に戻る");
 
         // PC でオフ: 置けるが、そう添える
         Await(host.ApplySettingsAsync(host.Settings with { AllowPowerActions = false, AllowScriptActions = false, AllowKeyActions = true }));
@@ -572,7 +580,7 @@ internal static partial class Program
         {
             ed.CreateAt(0, 0, item);
             var made = Saved(host, ed.SelectedId);
-            Check(made?.Label == item.Name && made.Color == item.Color && made.Icon == item.Icon && made.Live == (item.Key == "output" ? "output" : null) && ActionCatalog.Of(ed.Draft?.Action, host.Settings.Panel) == item, $"置いた時の名前・色・記号・値: {item.Key}");
+            Check(made?.Label == item.Label && made.Color == item.Color && made.Icon == item.Icon && made.Live == (item.Key == "output" ? "output" : null) && ActionCatalog.Of(ed.Draft?.Action, host.Settings.Panel) == item, $"置いた時の名前・色・記号・値: {item.Key}");
             ed.Undo();
             Check(HandState(host) == bare, $"元に戻す 1 回で、置く前と同じ: {item.Key}");
         }
@@ -581,7 +589,7 @@ internal static partial class Program
         ed.OpenPage("work");
         ed.SelectButton("b");
         ed.Fields.OpenGallery();
-        Check(ed.Fields.Gallery.Rows.Select(r => r.Item.Key).Order().SequenceEqual(ActionCatalog.All.Select(i => i.Key).Except(["toggle", "multi", "hold", "micHold", "random", "timer", "stopwatch", "counter", "volDial", "keyDial", "folder"]).Order()), "トグルの側の一覧には、入れられる物だけ");
+        Check(ed.Fields.Gallery.Rows.Select(r => r.Item.Key).Order().SequenceEqual(ActionCatalog.All.Select(i => i.Key).Except(["toggle", "multi", "hold", "micHold", "random", "timer", "stopwatch", "counter", "volDial", "balance", "keyDial", "folder"]).Order()), "トグルの側の一覧には、入れられる物だけ");
         ed.Fields.CloseGallery();
     }
 

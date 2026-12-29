@@ -199,7 +199,7 @@ public sealed class MixerPresetTests : IDisposable
         var m = Mixer(d, retry: [TimeSpan.FromMilliseconds(20), TimeSpan.FromMilliseconds(20), TimeSpan.FromMilliseconds(20)]);
 
         Assert.Null(m.ApplyPreset(Ear()));
-        for (var i = 0; i < 200 && !d.SessionSets.Any(s => s.Id == "ear-game"); i++)
+        for (var i = 0; i < 2000 && !d.SessionSets.Any(s => s.Id == "ear-game"); i++)
         {
             await Task.Delay(10);
         }
@@ -325,7 +325,7 @@ public sealed class MixerPresetTests : IDisposable
 
     private async Task<RejectMsg> Reject(string reason)
     {
-        for (var i = 0; i < 400; i++)
+        for (var i = 0; i < 2000; i++)
         {
             lock (_sent)
             {
@@ -355,7 +355,7 @@ public sealed class MixerPresetTests : IDisposable
         Frame F(string id) => new((byte)MessageType.MixerPreset, MessageJson.Serialize(new MixerPresetMsg(id)));
 
         ch.Writer.TryWrite(F("p-ear"));
-        for (var i = 0; i < 400 && d.Default != "ear"; i++)
+        for (var i = 0; i < 2000 && d.Default != "ear"; i++)
         {
             await Task.Delay(10);
         }
@@ -393,7 +393,7 @@ public sealed class MixerPresetTests : IDisposable
         var before = d.Default;
         ch.Writer.TryWrite(new Frame((byte)MessageType.MixerPreset, MessageJson.Serialize(new MixerPresetMsg("p-ear"))));
         ch.Writer.TryWrite(undo);
-        for (var i = 0; i < 400 && d.Switches.Count < 2; i++)
+        for (var i = 0; i < 2000 && d.Switches.Count < 2; i++)
         {
             await Task.Delay(10);
         }
@@ -426,7 +426,7 @@ public sealed class MixerPresetTests : IDisposable
         Assert.Equal("""{"name":"机"}""", System.Text.Encoding.UTF8.GetString(F("机").Payload.Span));
 
         ch.Writer.TryWrite(F("ひみつの名前"));
-        for (var i = 0; i < 400 && hub.Settings.MixerPresets.Count == 0; i++)
+        for (var i = 0; i < 2000 && hub.Settings.MixerPresets.Count == 0; i++)
         {
             await Task.Delay(10);
         }

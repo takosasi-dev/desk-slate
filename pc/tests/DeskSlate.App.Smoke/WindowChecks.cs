@@ -74,7 +74,7 @@ internal static partial class Program
         {
             Strings.UseLanguage(lang);
             File.Delete(Path.Combine(dir, "window.json"));
-            File.WriteAllText(paths.Settings, SettingsStore.Serialize(new Settings { Port = FreePort(), Panel = SamplePanel(dir), Dashboard = SampleDashboard(), Monitors = [SshMonitor, BotMonitor], AllowKeyActions = true, AllowScriptActions = true }));
+            File.WriteAllText(paths.Settings, SettingsStore.Serialize(new Settings { Port = FreePort(), Panel = SamplePanel(dir), Dashboard = WithApps(SampleDashboard()), Monitors = [SshMonitor, BotMonitor], AllowKeyActions = true, AllowScriptActions = true }));
             var host = NewHost(new Fakes(), adb: new FakeAdb { Working = true });
             try
             {

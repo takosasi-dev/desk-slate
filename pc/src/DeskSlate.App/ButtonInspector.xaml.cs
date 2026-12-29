@@ -120,6 +120,9 @@ public partial class ButtonInspector : UserControl
         FieldKit.ShowError(IconError, looks == "exe_icon" ? PanelEditor.ErrorText(looks) : PictureNote(d.Icon, sideB: false));
         Live.Show(d.Id, d.Live, s, looks == "live_source" ? PanelEditor.ErrorText(looks) : null, own: d.Action is TimerAction or AudioAction { Dial: true });
         FieldKit.Show(Live, d.Action is not KeyDialAction || looks == "live_source"); // キーのつまみの面には、値を出す所が無い
+        PinCheck.IsChecked = d.Pinned;
+        PinMiss.Text = string.Join('\n', new[] { Owner.PinMisses(d), Owner.PinBack(d) }.Where(t => t.Length > 0));
+        FieldKit.Show(PinMiss, PinMiss.Text.Length > 0);
 
         Root.Show((d.Id, 0), d.Action, s);
         FieldKit.Show(ToggleFields, d.Action is ToggleAction);
@@ -379,6 +382,8 @@ public partial class ButtonInspector : UserControl
     }
 
     private void ChangeToggle(Func<ToggleAction, ToggleAction> change) => Change(d => d.Action is ToggleAction t ? d with { Action = change(t) } : d);
+
+    private void OnPin(object sender, RoutedEventArgs e) => Owner.SetPinned(PinCheck.IsChecked == true);
 
     private void OnLabelTyping(object sender, TextChangedEventArgs e)
     {

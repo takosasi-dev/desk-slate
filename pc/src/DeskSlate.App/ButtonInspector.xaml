@@ -41,6 +41,15 @@
 
         <local:LiveFields x:Name="Live" Margin="0,12,0,0" />
 
+        <!-- 固定: 端末では、ほかのページの同じマスにも出す。下に、出ないページとその訳・押す場所がずれるページ・開くフォルダの「戻る」の行き先 -->
+        <local:ClickCheckBox x:Name="PinCheck" Margin="0,14,0,0" Click="OnPin">
+            <StackPanel>
+                <TextBlock Text="{local:Str Pin_All}" TextWrapping="Wrap" />
+                <TextBlock Text="{local:Str Pin_Note}" Style="{StaticResource NoteText}" Margin="0,2,0,0" />
+            </StackPanel>
+        </local:ClickCheckBox>
+        <TextBlock x:Name="PinMiss" Style="{StaticResource NoteText}" Margin="46,0,0,0" Visibility="Collapsed" />
+
         <Border Style="{StaticResource Rule}" />
 
         <!-- 動作 -->

@@ -72,6 +72,7 @@
     <string name="panel_auto">Auto</string>
     <string name="panel_turn_up">Turn up one step</string>
     <string name="panel_turn_down">Turn down one step</string>
+    <string name="panel_dial_center">Return to the middle</string>
     <string name="panel_button_at">Button in row %1$d, column %2$d</string>
     <string name="panel_hold_state">Keeps the key pressed while you hold it</string>
     <string name="panel_long_label">run the long-press action</string>
@@ -144,15 +145,17 @@
     <string name="settings_full_screen">Use the whole screen</string>
     <string name="settings_full_screen_note">Hides the bars of this tablet. Swipe from the edge of the screen to show them for a moment.</string>
     <string name="settings_dim">Dim the screen while it is not touched</string>
-    <string name="settings_dim_note">The first touch only brightens the screen and presses nothing. Alerts from monitors and earthquakes brighten it too.</string>
+    <string name="settings_dim_note">The first touch only brightens the screen and presses nothing. Alerts from monitors and earthquakes, the end of a timer, and a switch to match an app (for panel pages, only those with \"Go back when you leave the app\" on) brighten it too.</string>
     <string name="settings_dim_off">Never</string>
     <string name="settings_dim_min">%1$d min</string>
+    <string name="settings_clock">Show a clock while the screen is not touched</string>
+    <string name="settings_clock_note">A large clock with the song being played and the running timers. The first touch only brings the screen back and presses nothing. It does not cover the dashboard or the scanner. While this is on, the panel, mixer and pad stay lit as long as the PC is connected (except during an emergency stop or with the keyboard left open).</string>
     <string name="battery_desc">Tablet battery %1$d%%</string>
     <string name="battery_charging_desc">Tablet battery %1$d%%, charging</string>
     <string name="link_usb" translatable="false">USB</string>
     <string name="link_lan" translatable="false">LAN</string>
     <string name="settings_section_panel">Panel</string>
-    <string name="settings_auto_page">Switch panel pages to match the app in front</string>
+    <string name="settings_auto_page">Switch the screen to match the app in front</string>
     <string name="settings_vibrate">Vibrate when a button is pressed</string>
     <string name="settings_version_title">Version of this tablet</string>
     <string name="settings_version">App %1$s / Protocol %2$d</string>

@@ -55,7 +55,7 @@ Pages in the list on the left of the window:
 | Page | Content |
 |---|---|
 | Status | Connection (response time, how long it has been connected, and what to do next when it is not), emergency stop, recent actions, features shown on the device, paired devices (add and unpair) |
-| Panel | Pages, buttons and actions; script approval; page switching rules; export and import |
+| Panel | Pages, buttons and actions; script approval; apps that show a page; export and import |
 | Mixer | The same console as on the tablet (volume, mute, sound levels), sound output, microphone, volume presets, pinning and hiding apps |
 | Dashboard | Pages and tiles, external tiles (values from your own tools), temperature and fan readings, earthquake display |
 | Monitors | Monitor targets, their recent results, and why a target is down |
@@ -143,7 +143,7 @@ The first pairing must be done over USB. Pairing does not work over the LAN.
 - With "Connect automatically on start" on in the tablet's Settings (the default), the app connects by itself when opened. When it is off, tap "Connect".
 - If the connection drops, the tablet keeps the last screen, dimmed, and shows "Reconnecting to (PC name)". Buttons cannot be pressed during that time. Once connected, you continue where you left off.
 - While the app is in front, it keeps looking for the PC until it connects (every 2 seconds for the first 5 minutes, then every 10 seconds). It comes back without touching the tablet when the PC wakes from sleep or DeskSlate is restarted. If the tablet's screen may be off at that moment, also turn on "Turn this screen on when the PC wakes the tablet" below.
-- When the tablet has been waiting for the PC for 1 minute without a touch, it turns into a full-screen clock. Touch it to go back to the screen; it also goes back by itself when connected.
+- When the tablet has been waiting for the PC for 1 minute without a touch, it turns into a full-screen clock. Touch it to go back to the screen; it also goes back by itself when connected. To see a clock while connected too, choose a time for "Show a clock while the screen is not touched" below.
 - The tablet app fills the whole screen. The first time, Android shows a full-screen notice once. Press its OK button (nothing else can be pressed until then).
 
 Tablet Settings:
@@ -153,8 +153,9 @@ Tablet Settings:
 | Connect automatically on start | On by default |
 | Turn this screen on when the PC wakes the tablet | Off by default. A PC connected by USB opens this app when it wakes up or when DeskSlate starts; this turns the screen on at that moment. A PIN or other secure lock stays locked |
 | Use the whole screen | On by default. Hides the bars of the tablet. Swipe from the edge of the screen to show them for a moment |
-| Dim the screen while it is not touched | "Never" by default; 1, 5 or 15 minutes can be chosen. The first touch only brightens the screen and presses nothing. Alerts from monitors and earthquakes brighten it too |
-| Switch panel pages to match the app in front | On by default. When an app listed in the PC's page switching rules comes to the front, show that page |
+| Dim the screen while it is not touched | "Never" by default; 1, 5 or 15 minutes can be chosen. The first touch only brightens the screen and presses nothing. Alerts from monitors and earthquakes, the end of a timer, and a switch to match an app brighten it too (for panel pages, only those with "Go back when you leave the app" on) |
+| Show a clock while the screen is not touched | "Never" by default; 1, 5 or 15 minutes can be chosen. Shows a large clock with the song being played and the running timers. The first touch only brings the screen back and presses nothing. The clock also goes away by itself on alerts from monitors and earthquakes, at the end of a timer, and whenever the screen switches to match an app or goes back. The clock does not cover the dashboard or the scanner. While a time is chosen, the panel, mixer and pad stay lit as long as the PC is connected (except during an emergency stop or with the keyboard left open) |
+| Switch the screen to match the app in front | On by default. When an app chosen under "Apps that show this page" on the PC comes to the front, show that page ([Switching the screen to match an app](#switching-the-screen-to-match-an-app)). "Auto" above the panel turns it on and off too |
 | Switch to the dashboard on alerts | On by default. When a monitor changes state or an Earthquake Early Warning arrives, move to that dashboard page. When off, only mark the tab |
 | Vibrate when a button is pressed | On by default |
 | Show what is playing and the master volume below the panel | On by default ([Now playing](#now-playing)) |
@@ -189,9 +190,38 @@ The Panel page has the list of pages on the left, a board that looks like the ta
 
 ### Making pages
 
-1. Press "+ Page" and choose "Blank page" or a template ("Discord"). You can have up to 20 pages.
+1. Press "+ Page" and choose "Blank page" or one of the [ready-made pages](#ready-made-pages). While there are no pages yet, press "Add page" (a blank page) just below the page title, or one of the buttons next to "Add a ready-made page". You can have up to 20 pages.
 2. Press a page in the list to see its "Page settings" on the right. Set the name and the number of rows (2 to 6) and columns (2 to 8). You cannot reduce them while a button would fall outside.
 3. Drag pages to reorder them (or press Alt+arrows). Double-click a page or press F2 to rename it in place. To duplicate or delete it, use the page's "…" button or right-click it.
+
+### Ready-made pages
+
+Choosing one from "+ Page" adds a page with its buttons in place. After that it is an ordinary page, so change or delete it as you like. If you have [pinned buttons](#pinned-buttons), their slots are left free. Only when the buttons would not fit that way, a pinned button whose slot is taken does not appear on that page.
+
+| Name | Buttons | Needs |
+|---|---|---|
+| Discord | Push to talk, Mute, Deafen, Mic, Discord's volume | "Use key actions" and Discord's keybinds ([Using it with Discord](#using-it-with-discord)) |
+| Recording (OBS) | Record and pause, Save replay, Replay buffer, Stream (long press only, to prevent accidents), Virtual camera, Mute mic, master volume dial | "Control OBS" ([Controlling OBS](#controlling-obs)) |
+| Sound | Master volume dial, voice/game balance, Mute mic, Hold to mute mic, Previous, Play, Next, Mute all | Sound from Discord, for the voice/game balance only (you can choose another voice app) |
+| KANADE DAW | To start, Stop, Play, Record, Loop, Metronome, undo and redo dial, Save, Timeline, Piano roll, Mixer, master volume dial | "Use key actions". The keys are the default ones of [KANADE DAW](https://github.com/takosasi-dev/kanade-daw) |
+| Try it out | 10 of the newer kinds of button, numbered in the order to try them (see the table below) | "Use key actions", for number 3 only |
+
+The Discord, Recording and KANADE DAW pages appear in the Panel on the tablet when their app (`discord.exe`, `obs64.exe`, `kanade daw.exe`) comes to the front. If the app already shows another page, that stays as it is. Only the KANADE DAW page goes back to the previous page when you leave the app (you can change this for each page in "Page settings").
+
+The buttons of "Try it out":
+
+| Button | What to do | What happens |
+|---|---|---|
+| 1 Volume dial | Slide up and down, then tap | The master volume of the PC changes. A tap mutes, and another tap unmutes |
+| 2 Game ↔ Voice | During a Discord call, slide up and down, then tap | Sliding up lowers everything else, and sliding down lowers the voices. A tap returns to the middle |
+| 3 Undo / redo | Type something in Notepad, then slide up and down | Sends Ctrl+Z as you slide down and Ctrl+Y as you slide up |
+| 4 1-minute timer | Tap | The time left counts down. After 1 minute the button blinks and a band appears at the top. Tap to stop it |
+| 5 Stopwatch | Tap, tap again, then hold | It starts, stops, and returns to 0 |
+| 6 Counter | Tap, then hold | It goes up by 1 on each tap, and returns to 0 |
+| 7 Mute mic | Tap | The microphone is muted and the button lights up. Tap again to unmute |
+| 8 Hold to mute mic | Hold it, then let go | The microphone is muted only while you hold it |
+| 9 Play (hold: next) | Play some music, tap, then hold | It pauses or continues. A long press goes to the next track |
+| 10 Open a random tab | Tap, go back to the Panel, and tap again | The tablet moves to the dashboard, the mixer or the pad |
 
 ### Placing buttons
 
@@ -212,9 +242,10 @@ You can also drop files and folders from Explorer, or an address (`http://` or `
 | Hold a key | Holds the set (only one) down for as long as the tablet button is held ("Try" on the PC presses and releases it once) | **Off** |
 | Key dial | Sends keys as you slide up or down on the button (see "Key dial" below) | **Off** |
 | Type text | Types the registered text (up to 1,000 characters, with at most 20 line breaks and tabs in total) into the app in front. Line breaks are sent as Enter and tabs as Tab. The interval is "Typing interval" on the Scan and pad page | **Off** (on with "Use key actions") |
-| Close an app | Asks every window of that exe to close (the same as pressing the window's ×). If something is not saved, the app asks you. It never forces an app to end. Microsoft Store apps cannot be chosen | Available |
+| Close an app | Asks every window of that exe to close (the same as pressing the window's ×). If something is not saved, the app asks you. It never forces an app to end. Microsoft Store apps that appear in the window of `applicationframehost.exe`, such as Settings and Calculator, cannot be chosen | Available |
 | Mute, Volume up, Volume down | Toggles mute and raises or lowers (by 1 to 25) the master volume or an exe's volume | Available |
 | Volume dial | Slide up or down on the tablet button to change the master volume or an exe's volume. A tap toggles mute | Available |
+| Voice/game balance | Leans toward the voices of a calling app or toward everything else (see "Voice/game balance" below) | Available |
 | Set the volume | Sets the master volume or an exe's volume to a fixed value (0 to 100) | Available |
 | Switch output | Switches where sound comes out (the default playback device). With two devices chosen, each press switches between them | Available |
 | Mute mic | Toggles mute of the microphone (default recording device) | Available |
@@ -224,7 +255,7 @@ You can also drop files and folders from Explorer, or an address (`http://` or `
 | Timer, Stopwatch, Counter | Counts time or numbers on the button (see "Timer, stopwatch and counter" below) | Available |
 | Volume preset | Applies a saved volume preset ([§10](#10-mixer)) | Available |
 | Play/pause, Next track, Previous track | The same as the media keys of a keyboard | Available |
-| Go to page | Moves the tablet's panel to another page (even when "Switch panel pages to match the app in front" is off on the tablet) | Available |
+| Go to page | Moves the tablet's panel to another page (even while "Auto" is off on the tablet) | Available |
 | Folder | Keeps another page inside this button (see "Folders" below) | Available |
 | Open a tab | Shows the mixer, dashboard and so on on the tablet | Available |
 | Emergency stop | Stops operations from the tablet (only the PC can resume; this button works even while stopped) | Available |
@@ -281,6 +312,23 @@ Choose "Key dial" from the list of actions and set the keys for sliding up and d
 
 Keys are sent once for each step you slide. They stop when your finger stops, and nothing keeps turning after you let go. Like other key actions, the dial works only while "Use key actions" on the Safety page is on.
 
+### Voice/game balance
+
+One dial leans between the voices of a calling app (such as Discord) and everything else you hear.
+
+1. Choose "Voice/game balance" from the list of actions, then choose the app on the voice side (for example `discord.exe`).
+2. On the tablet, slide up to lower everything else and keep the voices. Slide down to lower the voices. A tap returns to the middle, where both are at their own volume.
+
+- It only lowers volumes, so nothing gets louder than it was. It does not touch the master volume, mutes or the microphone.
+- It cannot be moved until the voice app has made some sound, or while that app plays through a device other than the Windows default playback device. If you close that app while the dial is leaning (with some apps, also when a call ends), the dial returns to the middle after a few seconds.
+- Only one of these dials can lean at a time. Moving a dial with a different voice app returns the other one to the middle.
+- Returning to the middle puts the volumes back. So does exiting DeskSlate. If the PC loses power while the dial is leaning, the volumes are put back the next time DeskSlate starts (also those you turned down yourself in the meantime). An app that is closed at that time gets its volume back the next time it makes sound while DeskSlate is running.
+- The dial also returns to the middle when you switch the output device, apply a volume preset, delete the dial's button or turn off "Control panel" under "Features" on the Status page. If you switch the output device in Windows, the volumes lowered on the previous device are put back when it becomes the output again while DeskSlate is running.
+- If you change an app's volume yourself while the dial is leaning, returning to the middle keeps your change in proportion. It never goes above the larger of the original volume and the one you set last.
+- Sounds that DeskSlate plays itself (the end of a timer and "Play a sound" buttons) are not lowered.
+- While the dial is leaning, nothing is saved to volume presets automatically. The Mixer page on the PC says so, and its "Back to the middle" button also puts the volumes back.
+- Together with a feature that raises and lowers other apps by itself, such as Discord's "Attenuation", the volumes may not come back to where they were. Use only one of the two.
+
 ### Controlling OBS
 
 You need OBS Studio 28 or later.
@@ -289,7 +337,7 @@ You need OBS Studio 28 or later.
 2. On the Settings page of DeskSlate, under "OBS", turn on "Control OBS". Enter the password from OBS and the status changes to "Connected". Leave the port as it is unless you changed it in OBS.
 3. Choose from "OBS (stream and record)" in the list of actions: stream, record, pause recording, replay buffer, save replay, virtual camera, switch scene and mute an OBS input. While OBS is connected, scenes and inputs can be picked from a list.
 
-Buttons are lit while streaming or recording, while that scene is live, or while the input is muted. Stream and record also show the elapsed time. For buttons that must not be pressed by accident, such as the stream, make them work only on a long press. Pressing one while OBS is not connected shows "OBS is not connected", and it never runs later.
+Buttons are lit while streaming or recording, while that scene is live, or while the input is muted. Stream and record also show the elapsed time. When OBS has finished writing a replay, the "Save replay" button lights up for 5 seconds and shows the time and how many were saved since the replay buffer started (for example "23:41 · 3 saved"). For buttons that must not be pressed by accident, such as the stream, make them work only on a long press. Pressing one while OBS is not connected shows "OBS is not connected", and it never runs later.
 
 ### Long press
 
@@ -300,7 +348,18 @@ A button can have another action for a long press. Choose it under "When held do
 
 A long press runs once, before you lift your finger (the usual action does not run). How long to hold is the same as the long-press time in the tablet's Android settings. Buttons that can be held have a "…" mark at the top right on the tablet. On the PC, check it with "Try long press".
 
-Toggles and "Hold a key" cannot be the action for a long press, and a "Hold a key" button cannot have one. Timers, stopwatches and counters (where a long press returns to the start), volume and key dials and "Hold to mute mic" cannot have one either.
+Toggles and "Hold a key" cannot be the action for a long press, and a "Hold a key" button cannot have one. Timers, stopwatches and counters (where a long press returns to the start), volume, key and voice/game dials and "Hold to mute mic" cannot have one either.
+
+### Pinned buttons
+
+A button with "Show on every page (pinned)" on appears in the same slot on every page, and inside folders too. It suits buttons you may need at any moment, such as Mute mic.
+
+1. Select a button and turn on "Show on every page (pinned)" on the right. You can also right-click the slot. Pinned buttons have a pin mark on the board.
+2. On the board of the other pages, the slot shows the button faintly. You can still put another button there (that page then shows the one you put). Select the faint slot and press "Open the original button" to go to the original. Anything you add without choosing a slot (from the list of actions, Duplicate, paste, or several files dropped at once) skips the faint slots. A faint slot is used only when no other slot is empty.
+
+A pinned button does not appear on pages that have another button in that slot, or on pages without such a slot. On pages with other rows or columns it does appear, but in a different spot. The fields on the right tell you which pages those are. To press it without looking, give the pages the same rows and columns under "Page settings". Copies of a pinned button are not pinned, and neither is a pinned button after you cut and paste it (turn it on again if you need it).
+
+You can also pin a button that opens a folder. The "Back" button placed inside the folder always goes to the page where you made the folder. To return to the page you came from, use "Back" at the top left of the tablet.
 
 ### Moving, copying and undoing
 
@@ -358,16 +417,24 @@ With "Text" on the tablet's Pad tab, you can send text written with the tablet's
 - Approval covers only the registered file itself. If the script calls other files (other scripts, settings, DLLs and so on), changes to those are not detected. Keep those files in a place only you can write to.
 - Standard output and standard error appear only in "Run history" on the Safety page (the first 4,000 characters, last 20 runs). They are not saved to a file or sent to the tablet.
 
-### Page switching rules
+### Switching the screen to match an app
 
-Under "Page switching rules" in "Page settings", add an exe name (for example `code.exe`). When that app comes to the front, the tablet's panel moves to that page. One exe can show only one page. If you add it to another page, the rule moves there.
+Under "Apps that show this page" in "Page settings", add an exe name (for example `code.exe`). When that app comes to the front, the tablet switches to this page. The Dashboard page has the same list (at the top of the right side while no tile is selected). Add a game there, and the tablet shows your CPU and GPU when you start it.
 
-You can also fill in the exe name with "Pick from apps". It lists the games and apps that are running with a window, front window first. Press one to put its name in the box, then press "Add". Apps closed to the tray are not listed; type the name instead. Microsoft Store apps all appear as `applicationframehost.exe`, so they cannot each have their own page.
+- A dashboard page is shown whatever tab the tablet is on (while the tablet's Settings are open, you see it when you close them). A panel page is shown while the tablet is on the Panel. On any other screen nothing moves, and the page is there the next time you open the Panel.
+- With "Go back when you leave the app" on, the tablet returns to the screen from before shortly (1.5 seconds) after you leave the app. If you come back sooner, nothing changes. If you moved to another screen by hand, it stays there. It starts on for apps added on the Dashboard page, and off for apps added on the Panel page.
+- One exe can show one panel page and one dashboard page. If you add it to another page, it moves there. With both, the tablet shows the dashboard, and the panel page changes behind it.
+- Nothing switches while your finger is on the tablet's screen or while the tablet's keyboard is open. The switch happens when you lift the finger or close the keyboard. If you move to another screen by hand in the meantime, you stay there.
+- If the app is already in front when the tablet connects, a page with "Go back when you leave the app" on is shown right away. With it off, the page is shown the next time the app comes to the front.
+- Folder pages are never shown this way.
+- Nothing switches while "Auto" is off on the tablet (above the panel, or "Switch the screen to match the app in front" in the tablet's Settings).
+
+You can also fill in the exe name with "Pick from apps". It lists the games and apps that are running with a window, front window first. Press one to put its name in the box, then press "Add". Apps closed to the tray are not listed; type the name instead. Some Microsoft Store apps, such as Settings and Calculator, all appear as `applicationframehost.exe`, so they cannot each have their own page. Those listed under their own name work like any other app.
 
 ### Using it with Discord
 
 1. On the Safety page, turn on "Use key actions".
-2. On the Panel page, press "+ Page" and choose "Discord". One page named "Discord" is added, along with a rule that moves to it when `discord.exe` comes to the front (no rule is added if `discord.exe` already has one). The buttons are Push to talk (F13, hold while pressed), Mute (F14), Deafen (F15), Mic, Discord volume up and down, and Discord mute.
+2. On the Panel page, press "+ Page" and choose "Discord". One page named "Discord" is added, and the Panel on the tablet switches to it when `discord.exe` comes to the front (if `discord.exe` already shows another page, that stays as it is). The buttons are Push to talk (F13, hold while pressed), Mute (F14), Deafen (F15), Mic, Discord volume up and down, and Discord mute.
 3. In Discord, open User Settings, then Keybinds. Add Push to Talk, Toggle Mute and Toggle Deafen; for each, click the field that records the key, then press the matching button on the tablet (Push to talk, Mute, Deafen). F13 to F15 are not on ordinary keyboards, so they do not clash with other keys.
 4. In Discord's Voice & Video settings, set the input mode to Push to Talk.
 
@@ -375,7 +442,7 @@ The names of Discord's settings can change between versions.
 
 ### Export and import
 
-The "…" button at the top right of the Panel page exports the panel (pages, buttons, actions, switching rules and the pictures you chose for buttons) to one JSON file. Importing replaces the current panel and marks every script as not approved. Before it does, it shows how many actions of each kind run on a press and on a long press, and how many are removed; check them, then press "Replace". You can go back to the previous panel with "Undo" right after, or later with the backups on the Settings page.
+The "…" button at the top right of the Panel page exports the panel (pages, buttons, actions, the apps that show each page and the pictures you chose for buttons) to one JSON file. Importing replaces the current panel and marks every script as not approved. Before it does, it shows how many actions of each kind run on a press and on a long press, and how many are removed; check them, then press "Replace". You can go back to the previous panel with "Undo" right after, or later with the backups on the Settings page.
 
 The exported file contains the targets, the text to type, the script paths and the pictures as they are; check it before giving it to anyone. After importing a file from someone else, check what the buttons do before you use them. Buttons with changes that are not saved yet are exported as last saved (the number is shown).
 
@@ -395,7 +462,7 @@ A preset remembers a playback device together with the master and per-app volume
 
 - Make one: "Save current volumes..." on the PC, or "Save" at the top of the tablet's mixer.
 - Apply it: "Apply" on the PC, or "Presets" at the top of the tablet's mixer. A panel button can do it too (action "Volume and mic", "Apply a volume preset"); the button lights up while that preset is in use. The playback device is switched first, then volumes and mutes are restored.
-- The preset applied or saved last is "In use", and volume changes after that are saved to it automatically. Nothing is saved while a different playback device is the default.
+- The preset applied or saved last is "In use", and volume changes after that are saved to it automatically. Nothing is saved while a different playback device is the default, or while the [voice/game balance dial](#voicegame-balance) is leaning.
 - For 60 seconds after applying, "Undo" goes back to the playback device and volumes from before.
 - With "When the playback device changes, apply that device's preset automatically" (off by default) turned on, the preset is applied by itself, for example when you plug in headphones. It works even when no tablet is connected.
 
@@ -423,6 +490,7 @@ Set these on the "Scan and pad" page.
 
 - On the Dashboard page, create pages (up to 10) and add tiles (up to 24 per page). Tile kinds: Clock, CPU, Memory, Disk, Network, Battery, GPU, CPU temp, GPU temp, Fan, Monitor, Recent quakes, Early warning banner, Now playing, Weather and External.
 - Press a kind in the list on the right to add it, then drag tiles on the preview, which looks the same as the tablet, to reorder them (Ctrl+arrow keys with the keyboard). Select a tile to change its title, target and size (small, wide or large). Changes can be undone with "Undo" (Ctrl+Z). On the tablet, tiles fill the screen without gaps.
+- Add games or other apps under "Apps that show this page", and the tablet switches to that dashboard page when one of them comes to the front ([Switching the screen to match an app](#switching-the-screen-to-match-an-app)).
 - The kind "External" shows a value from a file written by your own tool ([how to write external tiles](ext-tiles.md), in Japanese).
 - Tap a tile on the tablet (other than the clock) to open it large. For values that change over time, such as CPU and network, it shows a chart of the last 3 or 30 minutes with the minimum, mean and maximum; put a finger on the chart to read the value at that moment. The tablet collects these values in its memory only while it is connected, so they are gone when the app is closed.
 - The kind "Weather" works after you turn on "Show weather" under "Weather" on the Dashboard page, then search for a place and pick it (off by default). The approximate latitude and longitude of that place (rounded to about 1 km) is sent to Open-Meteo every 30 minutes. The size decides how much is shown: small shows the current weather, wide adds the next hours, large adds the next 3 days. Tap the tile on the tablet to see everything. If the weather cannot be fetched, the last one stays for 3 hours, then the reason is shown.

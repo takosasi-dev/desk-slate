@@ -2,6 +2,7 @@
 // 値の書き方は端末の DashLogic.kt の DashFormat.face、升目の置き方は Core の DashPacking(端末の DashGrid と共通の例で確かめてある)と同じ決め。
 using System.ComponentModel;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Input;
 using DeskSlate.Core;
@@ -309,36 +310,25 @@ public sealed class DashKindRow(string kind, string line, bool off)
 /// <summary>ページの札 1 枚。</summary>
 public sealed class DashPageTab(string id) : INotifyPropertyChanged
 {
-    private string _name = "";
-    private bool _selected;
-
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public string Id => id;
 
-    public string Name
-    {
-        get => _name;
-        set
-        {
-            if (_name != value)
-            {
-                _name = value;
-                PropertyChanged?.Invoke(this, new(nameof(Name)));
-            }
-        }
-    }
+    public string Name { get; set => Set(ref field, value); } = "";
 
-    public bool Selected
+    public bool Selected { get; set => Set(ref field, value); }
+
+    /// <summary>前に来たらこのページを出すアプリ(無ければ空)。Tip は、札に入り切らない名前と合わせた物。</summary>
+    public string Status { get; set => Set(ref field, value); } = "";
+
+    public string Tip { get; set => Set(ref field, value); } = "";
+
+    private void Set<T>(ref T field, T value, [CallerMemberName] string? name = null)
     {
-        get => _selected;
-        set
+        if (!EqualityComparer<T>.Default.Equals(field, value))
         {
-            if (_selected != value)
-            {
-                _selected = value;
-                PropertyChanged?.Invoke(this, new(nameof(Selected)));
-            }
+            field = value;
+            PropertyChanged?.Invoke(this, new(name));
         }
     }
 }

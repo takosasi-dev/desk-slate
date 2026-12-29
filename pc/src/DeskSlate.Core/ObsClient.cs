@@ -20,6 +20,9 @@ public sealed class ObsClient : IObsControl
     /// <summary>OBS がまだ準備中(207)の時に、状態を聞き直すまで。</summary>
     public static readonly TimeSpan NotReadyWait = TimeSpan.FromSeconds(1);
 
+    /// <summary>リプレイが残ってから、ボタンを点けておく長さ。</summary>
+    public static readonly TimeSpan SavedLit = TimeSpan.FromSeconds(5);
+
     // General・Config・Scenes・Inputs・Outputs。Config は、場面の一覧ごと替わる間は何も頼まないために要る(頼むと OBS が落ちることがある、と文書にある)
     private const int Subscriptions = 1 | 2 | 4 | 8 | 64;
     private const int RpcVersion = 1;
@@ -40,9 +43,12 @@ public sealed class ObsClient : IObsControl
     private readonly Lock _lock = new();
     private ObsSettings? _seen; // 今の回が見ている設定
     private CancellationTokenSource? _turn; // 今の回(接続か待ち)。設定が変わったら取り消す
-    private ObsLink? _refused; // 設定が変わるまでつなぎ直さない理由
+    private ObsLink? _refused; // 今の回が、設定が変わるまでつなぎ直さない理由
     private Line? _line;
     private bool _down; // つながらないとログに書いて、まだつながっていない
+    private ObsReplays? _saved; // 残ったリプレイ。切れても、つなぎ直しても消さないので、線には持たせない
+    private long _savedAtUs;
+    private bool _over; // OBS が終わった。次に残った物は、別の起動の 1 本目(始まった知らせは、つながる前だと受け取れない)
 
     /// <param name="unprotect">守ったパスワードを平文にする。できなければ null。</param>
     /// <param name="delay">つなぎ直しと返事の待ち。テストは偽。</param>
@@ -103,8 +109,7 @@ public sealed class ObsClient : IObsControl
             lock (_lock)
             {
                 (_turn, s) = (turn, _settings());
-                _refused = s == _seen ? _refused : null;
-                _seen = s;
+                (_seen, _refused) = (s, null); // 断られた回が終わるのは、設定が変わった時だけ。切ってすぐ入れ直すと、前と同じ設定に見えるので、比べない
             }
 
             try
@@ -113,16 +118,13 @@ public sealed class ObsClient : IObsControl
                 {
                     _down = false;
                 }
-                else if (_refused is null)
+                else if (s.Password.Length > 0 && _unprotect(s.Password) is null)
                 {
-                    if (s.Password.Length > 0 && _unprotect(s.Password) is null)
-                    {
-                        Refuse(ObsLink.PasswordUnreadable);
-                    }
-                    else
-                    {
-                        await ConnectAsync(s, turn.Token).ConfigureAwait(false);
-                    }
+                    Refuse(ObsLink.PasswordUnreadable);
+                }
+                else
+                {
+                    await ConnectAsync(s, turn.Token).ConfigureAwait(false);
                 }
 
                 turn.Token.ThrowIfCancellationRequested();
@@ -138,11 +140,6 @@ public sealed class ObsClient : IObsControl
 
     private void Refuse(ObsLink why)
     {
-        lock (_lock)
-        {
-            _refused = why;
-        }
-
         _log(why switch
         {
             ObsLink.AuthFailed => "obs auth failed",
@@ -150,6 +147,10 @@ public sealed class ObsClient : IObsControl
             ObsLink.Kicked => "obs kicked",
             _ => "obs password unreadable",
         });
+        lock (_lock)
+        {
+            _refused = why;
+        }
     }
 
     /// <summary>1 回つなぎ、切れるまで待つ。</summary>
@@ -284,6 +285,7 @@ public sealed class ObsClient : IObsControl
             switch (type)
             {
                 case "ExitStarted":
+                    _over = true;
                     break;
                 case "StreamStateChanged":
                     line.Stream.Told(data, _clock.UtcNow);
@@ -293,6 +295,10 @@ public sealed class ObsClient : IObsControl
                     break;
                 case "ReplayBufferStateChanged":
                     line.Replay.Told(data, _clock.UtcNow);
+                    _saved = Text(data, "outputState") == "OBS_WEBSOCKET_OUTPUT_STARTED" ? null : _saved; // 新しく始まったら、0 から数え直す
+                    break;
+                case "ReplayBufferSaved": // 中身は保存先のパスだけなので、見ない
+                    (_saved, _savedAtUs, _over) = (new(_clock.UtcNow, (_over ? 0 : _saved?.Count ?? 0) + 1), _clock.NowUs, false);
                     break;
                 case "VirtualcamStateChanged":
                     line.VirtualCam.Told(data, _clock.UtcNow);
@@ -614,6 +620,12 @@ public sealed class ObsClient : IObsControl
     {
         lock (_lock)
         {
+            if (action.Command == "replaySave")
+            {
+                var left = SavedLit - TimeSpan.FromMicroseconds(_clock.NowUs - _savedAtUs);
+                return _saved is not null && _line is { Ready: true } && left > TimeSpan.Zero ? new(true, null, left, _saved) : new(false, Saved: _saved);
+            }
+
             if (_line is not { Ready: true } line)
             {
                 return ObsLook.Offline(action);

@@ -6,7 +6,9 @@ class IdleDim {
     /** 暗くしている。 */
     var on = false
         private set
-    private var touching = false
+    /** 指が触れている。 */
+    var touching = false
+        private set
     /** 暗い間に触れた指が、まだ離れていない。 */
     private var waking = false
     /** 暗い間か、時計が覆っている間に押した「戻る」が、まだ離れていない。 */
@@ -39,6 +41,11 @@ class IdleDim {
         val pass = !backWaking
         if (up) backWaking = false
         return pass
+    }
+
+    /** 裏へ回った: 離れた知らせが来ないことがあるので、触れていない事にする。明るくしただけの指の続きは、この後に届いても渡さない(waking はそのまま)。 */
+    fun left() {
+        touching = false
     }
 
     /** 知らせが来た・キーを押した・画面に戻った。 */

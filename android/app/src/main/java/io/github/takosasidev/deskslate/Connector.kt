@@ -17,6 +17,7 @@ import android.os.Vibrator
 import android.util.DisplayMetrics
 import android.view.Display
 import androidx.annotation.StringRes
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -87,8 +88,13 @@ data class UiState(
     val pageId: String? = null,
     /** フォルダを開いている間の、来た道(Pages.trail)。ふつうのページでは空。 */
     val trail: List<String> = emptyList(),
-    /** ボタンを押したままの間に届いた、自動のページの切り替え先。離したら移る。 */
-    val laterPage: String? = null,
+    /** 指が画面のどこかに触れている(最初の指が触れてから、最後の指が離れるまで)か、打っている。触れるたびには変えず、待たせる物が届いた時に写す(arrived・hands)。 */
+    val finger: Boolean = false,
+    /** 触れている間・打っている間に届いた切り替えと知らせ。手が離れたら行う(AutoLogic.kt)。 */
+    val later: List<AutoMove> = emptyList(),
+    /** その切り替えで替わる前にいた所(離れたら戻す)。パネルのページと、ダッシュボードで別々に覚える。 */
+    val pageFrom: PageFrom? = null,
+    val tabFrom: TabFrom? = null,
     /** ボタンの ID → 重ねている結果(PressTracker の写し)。 */
     val overlays: Map<String, Overlay> = emptyMap(),
     /** 結果を待っているボタンの ID(PressTracker の写し。長引く時だけ途中の灯を出す)。 */
@@ -106,7 +112,7 @@ data class UiState(
     val ringing: List<Ring> = emptyList(),
     /** 「このアプリにはキーとマウスを送りません」の帯(blocked_app を受けてから 3 秒)。 */
     val blockedBanner: Boolean = false,
-    /** A5「前面のアプリに合わせてパネルを切り替える」(保存する)。 */
+    /** A5「前面のアプリに合わせて画面を切り替える」(保存する)。 */
     val autoPage: Boolean = true,
     /** A5「ボタンを押したときに震える」(保存する)。 */
     val vibrate: Boolean = true,
@@ -149,6 +155,8 @@ data class UiState(
     val fullScreen: Boolean = true,
     /** 設定「触らない間は画面を暗くする」までの分(0 はしない。保存する。窓の明るさは MainActivity)。 */
     val dimAfterMin: Int = 0,
+    /** 設定「触らない間は時計を出す」までの分(0 は出さない。保存する。決まりは Standby)。 */
+    val clockAfterMin: Int = 0,
     /** 最後に知らせ(DashAlert)が来た時刻(uptime の ms)。暗くしていた画面を戻す合図。 */
     val alertAt: Long = 0,
     /** 再生の操作を PC が断った理由(3 秒だけ帯に出す)。 */
@@ -162,12 +170,24 @@ data class UiState(
     /** その操作を PC が断った理由(3 秒だけ出す)。 */
     val presetRefused: String? = null,
 ) {
-    /** ページを移る([id] が無ければ今のまま出す物が無い)。フォルダの来た道も合わせ、別のページへ移ったら、待たせていた切り替えは忘れる。 */
-    fun onPage(id: String?): UiState = copy(pageId = id, trail = Pages.trail(layout, pageId, id, trail), laterPage = laterPage.takeIf { id == pageId })
+    /** パネルのページを替える([id] が null なら、出す物が無い)。フォルダの来た道も合わせる。 */
+    internal fun toPage(id: String?): UiState = copy(pageId = id, trail = Pages.trail(layout, pageId, id, trail))
 
-    /** ShowPage が届いた。ボタンを押したままの間の自動の切り替えは、離すまで待たせる(今替えると、そのボタンが画面から消えて、PC のキーまで離れる)。 */
-    fun onShowPage(s: ShowPage): UiState =
-        if (touching && !s.force) copy(laterPage = s.pageId) else onPage(Pages.onShowPage(layout, pageId, s.pageId, autoPage, s.force))
+    /** 手でページを移った(ボタンの「ページへ移る」も)。 */
+    fun onPage(id: String?): UiState = toPage(id).let { if (id == pageId) it else it.handed(page = true) }
+
+    /** 手でタブを選んだ。ダッシュボードの印は、開いたら消す。知らせで移っていたページへ戻ってきたなら、そこは手で選んだ所(前面のアプリから離れても奪わない)。 */
+    fun onTab(to: Tab): UiState = if (to == tab) copy(dashMark = dashMark && to != Tab.DASHBOARD) else copy(
+        tab = to, dashMark = dashMark && to != Tab.DASHBOARD,
+        tabFrom = if (to == Tab.DASHBOARD && tabFrom?.now != tabFrom?.shown) tabFrom?.copy(now = "") else tabFrom,
+    ).handed()
+
+    /** 手でフォルダから戻る。待たせていた切り替えを先に済ませる(戻り道にある、離れたアプリのページは、その前にいた所に替わる)。 */
+    fun onFolderBack(): UiState = handed(page = true).let { st -> st.layout?.let { Pages.back(it, st.trail) }?.let(st::onPage) } ?: this
+
+    /** 手でダッシュボードのページを選んだ。知らせで離れた後でも、前面のアプリに合わせて出したページへ戻れば、離れた時に戻す覚えは続く。 */
+    fun onDashPage(id: String): UiState =
+        copy(dashPageId = id, tabFrom = if (tabFrom?.shown == id) tabFrom.copy(now = id) else tabFrom).let { if (id == dashPageId) it else it.handed(dash = true) }
 
     /** 押したままをやめた。待たせていた切り替えがあれば、ここで移る。 */
     fun released(): UiState = copy(holding = null).turnLater()
@@ -175,18 +195,31 @@ data class UiState(
     /** つまみをなぞり始めた・離した。離したら、待たせていた切り替えへ移る(なぞっている間に替えると、つまみが画面から消えて、途中の音量で止まる)。 */
     fun dialTouch(on: Boolean): UiState = if (dialing && !on) copy(dialing = false).turnLater() else copy(dialing = on)
 
-    private val touching get() = holding != null || dialing
-
-    private fun turnLater(): UiState = if (touching) this else copy(laterPage = null).onPage(laterPage?.let { Pages.onShowPage(layout, pageId, it, autoPage) } ?: pageId)
-
-    /** DashAlert(FR-21)。知らせでの切り替えは前回のタブ(lastTab)として覚えない(利用者が選んだ物ではないため)。ボタンを押したままの間は、印だけ付ける。 */
+    /** DashAlert(FR-21)。知らせでの切り替えは前回のタブ(lastTab)として覚えない(利用者が選んだ物ではないため)。触れている間は印だけ付けて、離したら開く。 */
     fun onDashAlert(a: DashAlert): UiState {
         val o = DashAlerts.decide(dashLayout, a, autoDash && !touching, Tabs.visible(features), tab, dashPageId, dashMark)
-        return copy(tab = o.tab, dashPageId = o.pageId, dashMark = o.mark)
+        // 前面のアプリに合わせて出したダッシュボードの中で移っただけなら、離れた時に戻す覚えは続ける。手で動いた後に知らせで開いた画面は、奪わない(now を空に)
+        val from = when {
+            tabFrom == null || (o.tab == tab && o.pageId == dashPageId) -> tabFrom
+            tab == Tab.DASHBOARD && tabFrom.now == dashPageId -> tabFrom.copy(now = o.pageId ?: tabFrom.now)
+            else -> tabFrom.copy(now = "")
+        }
+        // 開くなら、端末の設定の画面も閉じる(下のタブだけが替わって、閉じるまで気づけない)
+        return copy(
+            tab = o.tab, dashPageId = o.pageId, dashMark = o.mark, tabFrom = from,
+            settingsOpen = settingsOpen && (touching || !alertOpens), later = if (touching && alertOpens) later + a else later,
+        )
     }
 
     /** つまみに見せる音量: 動かしている間は手元の値、ほかは PC の値(まだ届いていなければ、動かせない物と同じ)。 */
     fun dialLevel(buttonId: String): Int = dials[buttonId] ?: levels[buttonId] ?: ButtonLive.NO_LEVEL
+
+    /** 今見えている所(タブと、そのタブのページ)。 */
+    val place: Pair<Tab?, String?> get() = tab to when (tab) {
+        Tab.PANEL -> pageId
+        Tab.DASHBOARD -> dashPageId
+        else -> null
+    }
 
     /** 今つながっている PC(操作できる間だけ)。 */
     val connectedPc: PcEntry? get() = shownPc.takeIf { link == Link.ON }
@@ -251,7 +284,7 @@ class Connector private constructor(context: Context) {
             autoPage = prefs.getBoolean(KEY_AUTO_PAGE, true), vibrate = prefs.getBoolean(KEY_VIBRATE, true),
             autoDash = prefs.getBoolean(KEY_AUTO_DASH, true), nowPlayingBand = prefs.getBoolean(KEY_NOW_PLAYING, true),
             mixerMeters = prefs.getBoolean(KEY_METERS, true), fullScreen = prefs.getBoolean(KEY_FULL_SCREEN, true),
-            dimAfterMin = prefs.getInt(KEY_DIM, 0),
+            dimAfterMin = prefs.getInt(KEY_DIM, 0), clockAfterMin = prefs.getInt(KEY_CLOCK, 0),
         ),
     )
         private set
@@ -318,7 +351,7 @@ class Connector private constructor(context: Context) {
 
     fun selectTab(tab: Tab) {
         prefs.edit().putString(KEY_LAST_TAB, tab.name).apply()
-        ui = ui.copy(tab = tab, dashMark = ui.dashMark && tab != Tab.DASHBOARD)
+        ui = ui.onTab(tab)
         checkHold()
     }
 
@@ -344,7 +377,7 @@ class Connector private constructor(context: Context) {
 
     fun setAutoPage(on: Boolean) {
         prefs.edit().putBoolean(KEY_AUTO_PAGE, on).apply()
-        ui = ui.copy(autoPage = on)
+        ui = ui.onAutoSetting(on)
     }
 
     fun setVibrate(on: Boolean) {
@@ -375,6 +408,11 @@ class Connector private constructor(context: Context) {
     fun setDimAfter(minutes: Int) {
         prefs.edit().putInt(KEY_DIM, minutes).apply()
         ui = ui.copy(dimAfterMin = minutes)
+    }
+
+    fun setClockAfter(minutes: Int) {
+        prefs.edit().putInt(KEY_CLOCK, minutes).apply()
+        ui = ui.copy(clockAfterMin = minutes)
     }
 
     // ---- 再生中の曲 ----
@@ -483,7 +521,7 @@ class Connector private constructor(context: Context) {
     // ---- ダッシュボード(T3) ----
 
     fun openDashPage(id: String) {
-        ui = ui.copy(dashPageId = id)
+        ui = ui.onDashPage(id)
     }
 
     /** 地震の帯の「閉じる」。 */
@@ -499,7 +537,76 @@ class Connector private constructor(context: Context) {
      */
     private fun onShowTab(st: UiState, t: ShowTab): UiState {
         val tab = Tabs.fromShowTab(t.tab, st.features) ?: return st
-        return st.copy(tab = tab, dashMark = st.dashMark && tab != Tab.DASHBOARD)
+        return st.onTab(tab)
+    }
+
+    /**
+     * 前面のアプリに合わせた切り替え。戻す決まりとダッシュボードで画面が替わったら、暗くしていた画面も戻す(alertAt。替わった事が見えるように)。
+     * 戻す時は明るくしない(夜中にゲームが落ちただけでも届く)。
+     */
+    internal fun onAutoMove(st: UiState, m: AutoMove): UiState {
+        val moved = st.arrived(m, held, typing)
+        val opens = (m is ShowPage && m.back) || (m is AutoScreen && m.dashPageId != null)
+        return if (opens && moved.place != st.place) moved.noticed() else moved
+    }
+
+    /** 地震と監視の知らせ。暗くしていた画面も戻す(alertAt)。 */
+    internal fun onAlert(st: UiState, a: DashAlert): UiState = st.arrived(a, held, typing).noticed()
+
+    /** alertAt を進める物が、触れている間に来た(もう明るいので、急がない)。離すまで待つ: 進めると、触れている小窓が消えて、なぞっていた所が送られない。 */
+    private var noticeLater = false
+
+    private fun UiState.noticed(): UiState {
+        noticeLater = held
+        return if (held) this else copy(alertAt = SystemClock.uptimeMillis())
+    }
+
+    /** 小窓を開いた。待たせている知らせは開く前に来た物なので、この小窓を閉じさせない(別のページへ移る知らせなら [hands] で閉じる)。 */
+    fun opened() {
+        noticeLater = false
+    }
+
+    /** 今、指が画面に触れているか・打っているか(メインスレッドだけで触る)。 */
+    private var fingerDown = false
+    private var typing = false
+
+    /** 指でめくっているページの列。離した後も、止まって行き先が決まるまでは、触れているのと同じに待つ(先に替えると、めくって選んだページを奪う)。 */
+    private var turned: PagerState? = null
+    private val held: Boolean get() = fingerDown || turned != null
+
+    /** [row] を指でめくり始めた・止まって行き先が決まった。待たせていた切り替えがあれば、決まった時に移る。 */
+    fun turning(row: PagerState, on: Boolean) {
+        if (on) {
+            turned = row
+        } else if (turned === row) {
+            turned = null
+            hands()
+        }
+    }
+
+    /** 最初の指が画面に触れた・最後の指が離れた。待たせていた切り替えがあれば、離れた時に移る。 */
+    fun finger(on: Boolean) {
+        if (on && turned?.isScrollInProgress == false) turned = null // 止まった知らせを取りこぼしていても、次に触れたら忘れる
+        fingerDown = on
+        hands()
+    }
+
+    /** 画面が裏に回った。離れた知らせも、ページが止まった知らせも、来ないことがある。 */
+    fun left() {
+        turned = null
+        finger(false)
+    }
+
+    /** キーボードが出た・閉じた(別の窓なので、打つ指は [finger] に届かない)。待たせていた切り替えがあれば、閉じた時に移る。 */
+    fun typing(on: Boolean) {
+        typing = on
+        hands()
+    }
+
+    /** ui が変わると出ている画面を組み直すので、待たせる物が無い間は ui に触れない。移ったら、上に重ねた小窓も閉じるように alertAt を進める。 */
+    private fun hands() {
+        val next = ui.hands(held, typing)
+        if (next.place != ui.place || (noticeLater && !held)) ui = next.noticed() else if (next !== ui) ui = next
     }
 
     /** ページの札と、なぞってめくった時。 */
@@ -510,14 +617,15 @@ class Connector private constructor(context: Context) {
 
     /** フォルダから、開いた時にいたページへ戻る。 */
     fun closeFolder() {
-        val st = ui
-        openPage(st.layout?.let { Pages.back(it, st.trail) } ?: return)
+        ui = ui.onFolderBack()
+        checkHold()
     }
 
-    /** 音量のつまみを動かした(間引いて送る)。送る関所はボタンと同じ。 */
+    /** 音量のつまみを動かした(間引いて送る)。送る関所はボタンと同じ。真ん中のあるつまみは、真ん中に来た時に短く震える。 */
     fun dialMove(buttonId: String, volume: Int) {
         val s = dialGate(buttonId) ?: return
         val now = SystemClock.uptimeMillis()
+        if (volume == MidDial.CENTER && ui.dialLevel(buttonId) != volume && ui.vibrate && ui.layout?.button(buttonId)?.mid == true) buzz(TURN_BUZZ_MS)
         dials.move(buttonId, volume, now)?.let { sendLater(s, DsType.DIAL_SET, DialSet(buttonId, it).toJson()) }
         refreshDials(now)
     }
@@ -594,10 +702,10 @@ class Connector private constructor(context: Context) {
     }
 
     /** TimerDone: 上の帯に出して震える。暗くしていた画面も戻す(alertAt)。 */
-    private fun onTimerDone(t: TimerDone) {
+    internal fun onTimerDone(t: TimerDone) {
         if (ui.layout?.button(t.buttonId) == null) return
         val now = SystemClock.uptimeMillis()
-        ui = ui.copy(ringing = Ringing.start(ui.ringing, t.buttonId, now), alertAt = now)
+        ui = ui.copy(ringing = Ringing.start(ui.ringing, t.buttonId, now)).noticed()
         main.postAtTime(ringTick, now + Ringing.MAX_MS)
         if (ui.vibrate) buzz(RING_BUZZ_MS)
     }
@@ -625,6 +733,11 @@ class Connector private constructor(context: Context) {
         val pressId = presses.press(buttonId, SystemClock.uptimeMillis())
         AppLog.i("button press #$pressId${if (long) " long" else ""}")
         ui = st.copy(overlays = presses.overlays, waiting = presses.waiting, ringing = Ringing.stop(st.ringing, buttonId))
+        // 押すと真ん中へ戻るつまみ: 離した後の少しの間だけ見せている手元の値(寄せた所)を忘れて、PC の値を見せる
+        if (st.layout?.button(buttonId)?.mid == true) {
+            dials.forget(buttonId)
+            refreshDials(SystemClock.uptimeMillis())
+        }
         schedule()
         sendLater(s, DsType.BUTTON_PRESS, ButtonPress(buttonId, pressId, long).toJson())
     }
@@ -1149,7 +1262,7 @@ class Connector private constructor(context: Context) {
                     DsType.PANEL_LAYOUT -> if (ok) {
                         val l = PanelLayout.parse(frame.payload)
                         AppLog.i("panel layout pages=${l.pages.size} buttons=${l.pages.sumOf { it.buttons.size }}")
-                        update(my) { it.copy(layout = l, ringing = Ringing.afterLayout(it.ringing, l)).onPage(Pages.afterLayout(l, it.pageId, it.trail)) }
+                        update(my) { it.copy(layout = l, ringing = Ringing.afterLayout(it.ringing, l)).toPage(Pages.afterLayout(l, it.pageId, it.trail)) }
                         onMain(my) { checkHold() }
                     }
                     DsType.BUTTON_RESULT -> if (ok) {
@@ -1159,7 +1272,13 @@ class Connector private constructor(context: Context) {
                     }
                     DsType.SHOW_PAGE -> if (ok) {
                         val s = ShowPage.parse(frame.payload)
-                        update(my) { it.onShowPage(s) }
+                        update(my) { onAutoMove(it, s) }
+                        onMain(my) { checkHold() }
+                    }
+                    DsType.AUTO_SCREEN -> if (ok) {
+                        val a = AutoScreen.parse(frame.payload)
+                        AppLog.i("auto screen${if (a.restore) " restore" else ""}${if (a.dashPageId != null) " dashboard" else ""}")
+                        update(my) { onAutoMove(it, a) }
                         onMain(my) { checkHold() }
                     }
                     // 毎秒届くのでログに書かない
@@ -1253,7 +1372,7 @@ class Connector private constructor(context: Context) {
                     DsType.DASH_ALERT -> if (ok) {
                         val a = DashAlert.parse(frame.payload)
                         AppLog.i("dash alert ${a.kind}")
-                        update(my) { it.onDashAlert(a).copy(alertAt = SystemClock.uptimeMillis()) }
+                        update(my) { onAlert(it, a) }
                     }
                     // 読んだ文字と写真の中身はログに書かない(INV-11)。結果の種類だけ
                     DsType.SCAN_RESULT -> if (ok) {
@@ -1467,6 +1586,7 @@ class Connector private constructor(context: Context) {
         private const val KEY_AUTO_CONNECT = "autoConnect"
         private const val KEY_WAKE_SCREEN = "wakeScreen"
         private const val KEY_DIM = "dimAfterMin"
+        private const val KEY_CLOCK = "clockAfterMin"
         private const val KEY_LAST_TAB = "lastTab"
         private const val KEY_AUTO_PAGE = "autoPage"
         private const val KEY_VIBRATE = "vibrateOnPress"

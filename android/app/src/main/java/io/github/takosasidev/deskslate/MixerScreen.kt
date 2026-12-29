@@ -88,8 +88,8 @@ private class MeterLights {
 fun MixerTab(ui: UiState, connector: Connector, modifier: Modifier = Modifier) {
     val m = ui.mixer
     val lights = remember { MeterLights() }
-    val watching = ui.mixerMeters && ui.link == Link.ON
-    // 見ている間だけ PC に高さを送ってもらう(タブを離れた・設定を開いたらやめる)
+    val watching = ui.mixerMeters && ui.link == Link.ON && !LocalCovered.current
+    // 見ている間だけ PC に高さを送ってもらう(タブを離れた・設定を開いた・時計が覆ったらやめる)
     DisposableEffect(watching) {
         if (watching) connector.watchMeters(true)
         onDispose { if (watching) connector.watchMeters(false) }

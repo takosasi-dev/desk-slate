@@ -88,6 +88,7 @@ public sealed record PageAction : ButtonAction
 /// 2026-12-24 に 3 つ足した: set は音量を Level(0〜100)にする(master と exe)。output は既定の再生デバイスを Device にする(Device2 があれば、押すたびに 2 つを行き来する)。
 /// hold は端末のボタンを押している間だけマイクを切る(mic だけ。離すと、押す前の状態に戻す)。
 /// dial は音量のつまみ(master と exe): 端末でボタンを上下になぞると音量が動き(DialSet 0x5D)、押すだけなら消音を切り替える。
+/// balance(2026-12-26)は声とゲームの音のつまみ(Target は声のアプリの exe): なぞると、声のアプリかほかの音のどちらかを下げ、押すと真ん中に戻す(MixerService.Balance.cs)。
 /// </summary>
 public sealed record AudioAction : ButtonAction
 {
@@ -117,9 +118,9 @@ public sealed record AudioAction : ButtonAction
     [JsonIgnore]
     public override bool WhileHeld => Command == "hold";
 
-    /// <summary>音量のつまみか。</summary>
+    /// <summary>音量のつまみか(声とゲームの音のつまみも)。</summary>
     [JsonIgnore]
-    public bool Dial => Command == "dial";
+    public bool Dial => Command is "dial" or "balance";
 
     [JsonIgnore]
     public override bool OwnTouch => WhileHeld || Dial;

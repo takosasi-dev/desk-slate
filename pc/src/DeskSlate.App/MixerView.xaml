@@ -24,6 +24,16 @@
                 </DockPanel>
             </Border>
 
+            <!-- 声とゲームの音のつまみで寄せている間だけ -->
+            <Border x:Name="LeanBar" Background="{DynamicResource SurfaceAltBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="8"
+                    Padding="14,8" Margin="0,0,0,12" Visibility="Collapsed">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Left" Style="{StaticResource Icon}" FontSize="14" Text="{x:Static local:Glyphs.Info}" Foreground="{DynamicResource AccentBrush}" Margin="0,0,10,0" />
+                    <Button x:Name="LeanCenter" DockPanel.Dock="Right" Style="{StaticResource CompactButton}" Content="{local:Str Mixer_Center}" VerticalAlignment="Center" Margin="14,0,0,0" Click="OnLeanCenter" />
+                    <TextBlock Text="{local:Str Mixer_Leaning}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                </DockPanel>
+            </Border>
+
             <!-- 上の棚。幅が狭ければ、プリセットの組が 2 段目へ移る(OnBodySized)。1 段目の高さは、出力先の選びが消えても同じ(デバイスが替わる間に、下の卓が跳ねない) -->
             <Border Background="{DynamicResource SurfaceAltBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="8" Padding="14,9,14,12" Margin="0,0,0,12">
                 <StackPanel>

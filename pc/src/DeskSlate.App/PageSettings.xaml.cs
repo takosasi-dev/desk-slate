@@ -7,16 +7,6 @@ using DeskSlate.Core;
 
 namespace DeskSlate.App;
 
-/// <summary>ページの切り替えの決まりの 1 行。Lost は行き先のページが無い物。</summary>
-public sealed class RuleRow(string exe, bool lost)
-{
-    public string Exe => exe;
-
-    public bool Lost => lost;
-
-    public override string ToString() => Exe;
-}
-
 public partial class PageSettings : UserControl
 {
     private PanelPageDef? _page;
@@ -27,7 +17,7 @@ public partial class PageSettings : UserControl
         InitializeComponent();
         RowsBox.ItemsSource = Enumerable.Range(PanelLimits.MinRows, PanelLimits.MaxRows - PanelLimits.MinRows + 1).ToList();
         ColsBox.ItemsSource = Enumerable.Range(PanelLimits.MinCols, PanelLimits.MaxCols - PanelLimits.MinCols + 1).ToList();
-        RuleApps.Picked += row => PickRuleApp(row.Exe);
+        Rules.Wire(text => _page is { } page && Owner.AddRule(text, page.Id), exe => Owner.RemoveRule(exe), (exe, back) => Owner.SetRuleBack(exe, back), () => Owner.Host?.WindowApps() ?? [], "Rules_NotePanel");
     }
 
     /// <summary>この欄の持ち主。</summary>
@@ -39,8 +29,6 @@ public partial class PageSettings : UserControl
         var same = page.Id == _page?.Id;
         if (!same)
         {
-            RuleApps.Close();
-            FieldKit.Put(RuleExeBox, "");
             FieldKit.ShowError(SizeError, null);
         }
 
@@ -48,12 +36,8 @@ public partial class PageSettings : UserControl
         _page = page;
         FieldKit.SetText(NameBox, page.Name, same);
         (RowsBox.SelectedItem, ColsBox.SelectedItem) = (page.Rows, page.Cols);
-        var rows = rules.Where(r => r.PageId == page.Id).Select(r => new RuleRow(r.Exe, false))
-            .Concat(rules.Where(r => pages.All(p => p.Id != r.PageId)).Select(r => new RuleRow(r.Exe, true))).ToList();
-        FieldKit.Fill(RulesList, rows, r => (r.Exe, r.Lost), RuleExeBox);
-        FieldKit.Show(RulesNone, rows.Count == 0 && !page.Folder);
-        FieldKit.Show(RuleAddPart, !page.Folder);
-        RulesNote.Text = Strings.Get(page.Folder ? "Page_FolderRules" : "Rules_Note");
+        Rules.Show(page.Id, [.. rules.Where(r => r.PageId == page.Id).Select(r => new RuleRow(r.Exe, r.Back, idle: page.Folder)),
+            .. rules.Where(r => pages.All(p => p.Id != r.PageId)).Select(r => new RuleRow(r.Exe, r.Back, lost: true, idle: true))], page.Folder);
         FolderCheck.IsChecked = page.Folder;
         FolderCheck.IsEnabled = page.Folder || pages.Any(p => !p.Folder && p.Id != page.Id);
         FolderWarn.Text = !FolderCheck.IsEnabled ? Strings.Get("Page_FolderLast") : page.Folder && !PanelEdit.Reachable(panel).Contains(page.Id) ? Strings.Get("Page_FolderLost") : "";
@@ -62,12 +46,16 @@ public partial class PageSettings : UserControl
     }
 
     /// <summary>次の Show で、打っている途中の名前も書き直す(元に戻す)。</summary>
-    internal void Reset() => _page = null;
+    internal void Reset()
+    {
+        _page = null;
+        Rules.Forget();
+    }
 
     internal void ShowSizeError(string? text) => FieldKit.ShowError(SizeError, text);
 
     /// <summary>開いている一覧を閉じる(Esc)。</summary>
-    internal bool CloseOpen() => RuleApps.Close();
+    internal bool CloseOpen() => Rules.CloseOpen();
 
     // ===== 名前・行と列 =====
 
@@ -113,52 +101,5 @@ public partial class PageSettings : UserControl
         {
             Owner.SetFolder(page.Id, FolderCheck.IsChecked == true);
         }
-    }
-
-    // ===== 決まり =====
-
-    private void OnRuleTyping(object sender, TextChangedEventArgs e) => FieldKit.Show(RuleExeHint, RuleExeBox.Text.Length == 0);
-
-    private void OnRuleKey(object sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.Enter)
-        {
-            e.Handled = true;
-            OnAddRule(sender, e);
-        }
-    }
-
-    private void OnAddRule(object sender, RoutedEventArgs e)
-    {
-        if (_page is { } page && Owner.AddRule(RuleExeBox.Text, page.Id))
-        {
-            FieldKit.Put(RuleExeBox, "");
-        }
-    }
-
-    private void OnRemoveRule(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button { Tag: string exe })
-        {
-            Owner.RemoveRule(exe);
-        }
-    }
-
-    private void OnShowRuleApps(object sender, RoutedEventArgs e) => ShowRuleApps();
-
-    /// <summary>窓を持つアプリ(ゲームやソフト)を、手前の窓から並べる。押すと exe 名が欄に入る(足すのは「追加」)。</summary>
-    internal void ShowRuleApps()
-    {
-        if (Owner.Host is { } host)
-        {
-            RuleApps.Open(host.WindowApps(), "Rules_PickNote", needPath: false);
-        }
-    }
-
-    internal void PickRuleApp(string exe)
-    {
-        RuleApps.Close();
-        FieldKit.Put(RuleExeBox, exe);
-        RuleExeBox.Focus();
     }
 }

@@ -10,17 +10,21 @@ internal static class PanelEdit
 {
     public static string NewId() => Guid.NewGuid().ToString();
 
-    /// <summary>ボタンの写し。トグルは A の側から始める(押した事が無い)。</summary>
+    /// <summary>ボタンの写し。トグルは A の側から始める(押した事が無い)。固定にはしない(元と写しが、ほかのページの空きを取り合うだけになる)。</summary>
     public static PanelButtonDef Copy(PanelButtonDef b, int row, int col) =>
-        b with { Id = NewId(), Row = row, Col = col, Action = b.Action is ToggleAction t ? t with { On = false } : b.Action };
+        b with { Id = NewId(), Row = row, Col = col, Pinned = false, Action = b.Action is ToggleAction t ? t with { On = false } : b.Action };
 
-    /// <summary>置く先: そのマスが空いていればそこ、塞がっていれば次の空のマス(右へ、次の行へ。端まで行ったら頭から)。空きが無ければ null。</summary>
-    public static (int Row, int Col)? FreeSlot(PanelPageDef page, int row, int col)
+    /// <summary>
+    /// 置く先: at(指されたマス)が空いていればそこ、塞がっていれば次の空のマス(右へ、次の行へ。端まで行ったら頭から)。指されていなければ、頭から探す。空きが無ければ null。
+    /// 探す時は、ほかのページの固定ボタンが出るマスを後回しにする(埋めると、そのページだけ、固定が黙って消える)。
+    /// </summary>
+    public static (int Row, int Col)? FreeSlot(Panel panel, PanelPageDef page, (int Row, int Col)? at = null)
     {
-        var taken = page.Buttons.Select(b => (b.Row * page.Cols) + b.Col).ToHashSet();
-        var (count, from) = (page.Rows * page.Cols, (row * page.Cols) + col);
-        var at = Enumerable.Range(0, count).Select(i => (from + i) % count).Where(i => !taken.Contains(i)).DefaultIfEmpty(-1).First();
-        return at < 0 ? null : (at / page.Cols, at % page.Cols);
+        var taken = page.Buttons.Select(b => (b.Row, b.Col)).ToHashSet();
+        var pins = panel.PinsOn(page).Where(x => x.State == PinState.Shown).Select(x => (x.Button.Row, x.Button.Col)).ToHashSet();
+        var (count, from) = (page.Rows * page.Cols, at is { } a ? (a.Row * page.Cols) + a.Col : 0);
+        return Enumerable.Range(0, count).Select(i => (from + i) % count).Select(i => (Row: i / page.Cols, Col: i % page.Cols)).Where(x => !taken.Contains(x))
+            .OrderBy(x => x != at && pins.Contains(x)).Select(x => ((int, int)?)x).FirstOrDefault();
     }
 
     public static Panel ReplacePage(Panel panel, string pageId, Func<PanelPageDef, PanelPageDef> change) =>
@@ -28,28 +32,29 @@ internal static class PanelEdit
 
     public static Panel AddPage(Panel panel, PanelPageDef? page) => page is null ? panel : panel with { Pages = [.. panel.Pages, page] };
 
-    /// <summary>from のページから開くフォルダ: 同じ行と列で、左上に「戻る」(端末の左上にも「戻る」は出るが、鍵の並びの中からも戻れるように)。同じ名前のページがあれば番号を付ける。</summary>
+    /// <summary>from のページから開くフォルダ: 同じ行と列で、左上(そこに固定ボタンが出るなら、その次)に「戻る」(端末の左上にも「戻る」は出るが、鍵の並びの中からも戻れるように)。同じ名前のページがあれば番号を付ける。</summary>
     public static PanelPageDef Folder(Panel panel, PanelPageDef from)
     {
         var (name, taken) = (Strings.Get("Act_folder"), panel.Pages.Select(p => p.Name).ToHashSet(StringComparer.CurrentCultureIgnoreCase));
-        return new()
+        var page = new PanelPageDef
         {
             Id = NewId(),
             Name = Enumerable.Range(2, PanelLimits.MaxPages).Select(n => $"{name} {n}").Prepend(name).First(n => !taken.Contains(n)),
             Rows = from.Rows,
             Cols = from.Cols,
             Folder = true,
-            Buttons = [new PanelButtonDef { Id = NewId(), Label = Strings.Get("Icon_back"), Icon = "back", Action = new PageAction { PageId = from.Id } }],
         };
+        var (row, col) = FreeSlot(panel, page)!.Value;
+        return page with { Buttons = [new PanelButtonDef { Id = NewId(), Row = row, Col = col, Label = Strings.Get("Icon_back"), Icon = "back", Action = new PageAction { PageId = from.Id } }] };
     }
 
-    /// <summary>普段のページから、ボタンだけで行けるページ(フォルダの中のフォルダも)。入っていないフォルダは、どうやっても開けない。</summary>
+    /// <summary>普段のページから、ボタンだけで行けるページ(フォルダの中のフォルダも)。固定で出るボタンも数える。入っていないフォルダは、どうやっても開けない。</summary>
     public static HashSet<string> Reachable(Panel panel)
     {
-        var seen = panel.Pages.Where(p => !p.Folder).Select(p => p.Id).ToHashSet(StringComparer.Ordinal);
+        var (seen, pages) = (panel.Pages.Where(p => !p.Folder).Select(p => p.Id).ToHashSet(StringComparer.Ordinal), panel.Shown());
         for (var next = seen.ToList(); next.Count > 0;)
         {
-            next = [.. panel.Pages.Where(p => next.Contains(p.Id)).SelectMany(p => p.Buttons).SelectMany(PanelEditor.ActionsOf).SelectMany(a => a.Parts()).OfType<PageAction>().Select(a => a.PageId).Where(seen.Add)];
+            next = [.. pages.Where(p => next.Contains(p.Id)).SelectMany(p => p.Buttons).SelectMany(PanelEditor.ActionsOf).SelectMany(a => a.Parts()).OfType<PageAction>().Select(a => a.PageId).Where(seen.Add)];
         }
 
         return seen;
@@ -62,7 +67,8 @@ internal static class PanelEdit
     /// <summary>まだ登録できない動作のボタンに、保存しておく仮の動作: 自分のページへ移る(端末で押しても何も起きない)。</summary>
     public static ButtonAction Blank(string pageId) => new PageAction { PageId = pageId };
 
-    public static bool IsBlank(ButtonAction saved, string pageId) => saved is PageAction p && p.PageId == pageId;
+    /// <summary>saved のボタンの動作 action が、押しても何も起きない物か(自分のページ pageId へ移る)。固定ボタンなら違う: ほかのページから戻る道になる(仮の動作のボタンは、登録できるまで固定にならない)。</summary>
+    public static bool IsBlank(PanelButtonDef saved, ButtonAction action, string pageId) => !saved.Pinned && action is PageAction p && p.PageId == pageId;
 
     /// <summary>ページの写し(ボタンの並びは元と同じ順)。ID は全部新しく、自分のページへ移るボタンは写しのページへ向ける。</summary>
     public static PanelPageDef CopyPage(PanelPageDef page, string name)

@@ -70,12 +70,9 @@ public sealed partial class SettingsBackup(string settingsPath, IClock clock, Ac
                 return;
             }
 
-            if ((newest is not null && Text(newest) == SettingsStore.Serialize(now)) || Take(now) is not null)
+            if (Take(now) is not null && !sameVersion)
             {
-                if (!sameVersion)
-                {
-                    Write("version.txt", version);
-                }
+                Write("version.txt", version);
             }
         }
     }
@@ -83,7 +80,7 @@ public sealed partial class SettingsBackup(string settingsPath, IClock clock, Ac
     /// <summary>今の設定を控えに取り、その名前を返す。同じ中身の控えがあれば書かずにそれを返す(戻す・元に戻すをくり返しても、古い控えを押し出さない)。書けなければ null。</summary>
     public string? Take(Settings now)
     {
-        var json = SettingsStore.Serialize(now);
+        var json = Json(now);
         lock (_lock)
         {
             var names = Names();
@@ -112,6 +109,9 @@ public sealed partial class SettingsBackup(string settingsPath, IClock clock, Ac
             return name;
         }
     }
+
+    // つまみで下げて返していない分は書かない(戻す時に使わないのに、鳴らしていたアプリの名前が残る。寄せたまま落ちた後の起動は、返すより先に控えを取る)
+    private static string Json(Settings s) => SettingsStore.Serialize(s with { MixerOwed = null });
 
     /// <summary>
     /// 控えに戻した後の設定。戻すのは作った物と、読み取り・パッドの好みだけ。ここに書いていない項目は全部、今のまま残す

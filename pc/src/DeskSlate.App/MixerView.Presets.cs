@@ -575,10 +575,7 @@ public partial class MixerView
 
             var at = _cards.TakeWhile(c => c.Id != id).Count(c => !c.Deleted);
             Apply(s => s with { MixerPresets = [.. s.MixerPresets.Take(at), kept.Old, .. s.MixerPresets.Skip(at)] });
-            if (kept.WasCurrent == id && host.Settings.MixerCurrentPreset.Length == 0)
-            {
-                mixer.SetCurrent(kept.Old);
-            }
+            mixer.Refresh(); // 使用中のまま消した物なら、Core が覚えていて、また使用中になる
         }
         else
         {

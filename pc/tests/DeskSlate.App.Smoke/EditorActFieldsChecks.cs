@@ -610,6 +610,7 @@ internal static partial class Program
             ("counter", [f.TimerStepBox]),
             ("volSet", [f.AudioTargetBox, f.AudioLevelSlider, f.AudioLevelBox]),
             ("volDial", [f.AudioTargetBox]),
+            ("balance", [f.AudioTargetBox]),
             ("output", [f.AudioDeviceBox, f.AudioDevice2Box]),
             ("close", [f.CloseFromAppButton, f.CloseExeBox]),
             ("folder", [f.PageTargetBox, f.OpenFolderButton]),

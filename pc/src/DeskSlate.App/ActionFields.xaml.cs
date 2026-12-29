@@ -271,8 +271,8 @@ public partial class ActionFields : UserControl
                 FieldKit.Show(OpenFolderButton, OpensFolder(p));
                 PageNote.Text = Strings.Get(OpensFolder(p) ? "Page_FolderTargetNote" : "Page_Note");
 
-                // 自分のページへ移るボタン(作りかけのまま DeskSlate を終えた時の残りも)。トグルの側とマルチの途中(見出しがある)では、戻るのに使う
-                ShowError(PageError, error ?? (Caption.Text.Length == 0 && s.Panel.Pages.Any(x => PanelEdit.IsBlank(p, x.Id) && x.Buttons.Any(b => b.Id == _key.Id)) ? Strings.Get("Page_Same") : null));
+                // 自分のページへ移るボタン(作りかけのまま DeskSlate を終えた時の残りも)。トグルの側とマルチの途中(見出しがある)と固定ボタンでは、戻るのに使う
+                ShowError(PageError, error ?? (Caption.Text.Length == 0 && s.Panel.Pages.Any(x => x.Buttons.Any(b => b.Id == _key.Id && PanelEdit.IsBlank(b, p, x.Id))) ? Strings.Get("Page_Same") : null));
                 break;
             case AudioAction a:
                 var own = a.Command is "set" or "output" || a.OwnTouch; // 一覧の行がそのまま操作なので、操作の選びは出さない
@@ -290,15 +290,17 @@ public partial class ActionFields : UserControl
                         FillDevices((AudioDeviceBox, a.Device, null), (AudioDevice2Box, a.Device2, "Device_None"));
                         break;
                     case not "hold":
-                        FillTargets(Host, AudioTargetBox, AudioExeBox, a.Target, _manualTarget, SetText, mic: !own); // マイクに決まった音量とつまみは無い
+                        FillTargets(Host, AudioTargetBox, AudioExeBox, a.Target, _manualTarget, SetText, mic: !own, all: a.Command != "balance"); // マイクに決まった音量とつまみは無い。声のアプリは、アプリからだけ選ぶ
                         break;
                 }
 
+                AudioTargetCaption.Text = Strings.Get(a.Command == "balance" ? "Field_Voice" : "Field_AudioTarget");
+                AutomationProperties.SetName(AudioTargetBox, AudioTargetCaption.Text);
                 Select(AudioCommandBox, a.Command);
                 FieldKit.Show(AudioStepPanel, a.Command is "up" or "down");
                 ShowNumber(AudioStepBox, a.Step);
                 ShowSlide(AudioLevelSlider, AudioLevelBox, a.Level);
-                AudioNote.Text = Strings.Get(a.Command switch { "hold" => "Audio_HoldNote", "dial" => "Audio_DialNote", "output" => "Audio_OutputNote", _ => "Audio_Note" });
+                AudioNote.Text = Strings.Get(a.Command switch { "hold" => "Audio_HoldNote", "dial" => "Audio_DialNote", "balance" => "Audio_BalanceNote", "output" => "Audio_OutputNote", _ => "Audio_Note" });
                 ShowError(AudioError, error);
                 break;
             case SoundAction so:
@@ -414,19 +416,19 @@ public partial class ActionFields : UserControl
     }
 
     /// <summary>
-    /// 対象の選び(音量と、値の「消音の状態」で同じ): 全体・マイク(mic が偽なら出さない)・音を出しているアプリ(ミキサーの行)・「exe 名を入れる」。
-    /// 今の exe が一覧に無いか「exe 名を入れる」を選んだ後なら、下の欄を出してそこに exe 名を入れる。
+    /// 対象の選び(音量と、値の「消音の状態」で同じ): 全体(all が偽なら出さない)・マイク(mic が偽なら出さない)・音を出しているアプリ(ミキサーの行)・「exe 名を入れる」。
+    /// 今の exe が一覧に無いか「exe 名を入れる」を選んだ後なら、下の欄を出してそこに exe 名を入れる。全体を出さない選びで、まだ決めていなければ(全体のまま)、何も選ばれていない形。
     /// </summary>
-    internal static void FillTargets(AppHost? host, ComboBox box, TextBox exeBox, string target, bool manual, Action<TextBox, string> setText, bool mic = true)
+    internal static void FillTargets(AppHost? host, ComboBox box, TextBox exeBox, string target, bool manual, Action<TextBox, string> setText, bool mic = true, bool all = true)
     {
         host?.RefreshMixer();
         SetItems(box,
         [
-            ("master", Strings.Get("Audio_master")), .. mic ? [("mic", Strings.Get("Audio_mic"))] : Array.Empty<(string, string)>(),
+            .. all ? [("master", Strings.Get("Audio_master"))] : Array.Empty<(string, string)>(), .. mic ? [("mic", Strings.Get("Audio_mic"))] : Array.Empty<(string, string)>(),
             .. host?.Mixer?.AllRows.Where(r => r.Key != MixerService.SystemKey).Select(r => (r.Key, r.Key)) ?? [],
             ("*", Strings.Get("Audio_Manual")),
         ]);
-        manual |= !box.Items.OfType<ComboBoxItem>().Any(i => (string)i.Tag == target);
+        manual |= (all || target != "master") && !box.Items.OfType<ComboBoxItem>().Any(i => (string)i.Tag == target);
         Select(box, manual ? "*" : target);
         FieldKit.Show(exeBox, manual);
         setText(exeBox, manual && target is not ("master" or "mic") ? target : "");
@@ -554,7 +556,7 @@ public partial class ActionFields : UserControl
             KeyDialAction when bad => KeyDial.Need(),
             ScriptAction when bad => ScriptPathBox,
             TextAction when bad => TypeBox,
-            AudioAction when bad => code switch { "audio_preset" => AudioPresetBox, "audio_step" => AudioStepBox, "audio_level" => AudioLevelBox, "audio_device" => AudioDeviceBox, _ => AudioExeBox },
+            AudioAction when bad => code switch { "audio_preset" => AudioPresetBox, "audio_step" => AudioStepBox, "audio_level" => AudioLevelBox, "audio_device" => AudioDeviceBox, "audio_voice" when AudioExeBox.Visibility != Visibility.Visible => AudioTargetBox, _ => AudioExeBox },
             AudioAction { Command: "set" } => AudioLevelBox,
             SoundAction when bad => code switch { "sound_volume" => SoundVolumeBox, "sound_mode" => SoundModeBox, _ => SoundPathBox },
             TimerAction { Kind: "countdown" } => bad && code != "timer_length" ? SoundPathBox : TimerMinBox,

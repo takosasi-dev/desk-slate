@@ -1,5 +1,5 @@
 // 確かめから見た、パネルの編集の部品の名前。画面は小さい部品に分かれているので、どこに何があるかをここ 1 か所にまとめる(確かめの本文は、入っている部品を知らなくてよい)。
-// 動作の種類は、型の名前(open・keys…)でも選べるようにする: 画面の一覧は目的ごとの 44 行なので、型ごとに 1 つの行へ写す。
+// 動作の種類は、型の名前(open・keys…)でも選べるようにする: 画面の一覧は目的ごとの 45 行なので、型ごとに 1 つの行へ写す。
 using System.Windows.Controls;
 using DeskSlate.Core;
 
@@ -66,9 +66,9 @@ internal static class EditorParts
 
         public void PickLiveApp(string exe) => ed.Inspector.Live.LiveApps.Choose(ed.LiveAppsList.Items.Cast<WindowAppRow>().Single(r => r.Exe == exe));
 
-        public void ShowRuleApps() => ed.PageProps.ShowRuleApps();
+        public void ShowRuleApps() => ed.PageProps.Rules.ShowRuleApps();
 
-        public void PickRuleApp(string exe) => ed.PageProps.RuleApps.Choose(ed.RuleAppsList.Items.Cast<WindowAppRow>().Single(r => r.Exe == exe));
+        public void PickRuleApp(string exe) => ed.PageProps.Rules.RuleApps.Choose(ed.RuleAppsList.Items.Cast<WindowAppRow>().Single(r => r.Exe == exe));
 
         // ----- 下絵 -----
 
@@ -250,14 +250,25 @@ internal static class EditorParts
 
         public TextBlock SizeError => ed.PageProps.SizeError;
 
-        public ItemsControl RulesList => ed.PageProps.RulesList;
+        public ItemsControl RulesList => ed.PageProps.Rules.RulesList;
 
-        public TextBox RuleExeBox => ed.PageProps.RuleExeBox;
+        public TextBox RuleExeBox => ed.PageProps.Rules.RuleExeBox;
 
-        public AppPicker RuleAppsPanel => ed.PageProps.RuleApps;
+        public AppPicker RuleAppsPanel => ed.PageProps.Rules.RuleApps;
 
-        public ItemsControl RuleAppsList => ed.PageProps.RuleApps.List;
+        public ItemsControl RuleAppsList => ed.PageProps.Rules.RuleApps.List;
 
-        public TextBlock RuleAppsNone => ed.PageProps.RuleApps.None;
+        public TextBlock RuleAppsNone => ed.PageProps.Rules.RuleApps.None;
+    }
+
+    extension(PageSettings props)
+    {
+        public ItemsControl RulesList => props.Rules.RulesList;
+
+        public TextBlock RulesNote => props.Rules.RulesNote;
+
+        public StackPanel RuleAddPart => props.Rules.RuleAddPart;
+
+        public Button RulePickButton => props.Rules.RulePickButton;
     }
 }

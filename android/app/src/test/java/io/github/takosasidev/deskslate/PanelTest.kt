@@ -3,6 +3,7 @@
 // 記号 57 個の名前と 8 色(PC の PanelLimits と同じ名前)。
 package io.github.takosasidev.deskslate
 
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathNode
 import androidx.compose.ui.graphics.vector.VectorPath
@@ -214,6 +215,21 @@ class PanelTest {
         assertEquals(emptyList<String>(), Pages.trail(null, "f", "g", listOf("b")))
     }
 
+    /** 固定のボタンは同じ ID で何ページにもあり、升の数はページごとに違う。フォルダは、押した時に見えていた鍵から開く。 */
+    @Test
+    fun folderOpensFromTheKeyOnThePageItWasPressedOn() {
+        fun page(id: String, rows: Int, cols: Int, vararg keys: PanelButton) = PanelPage(id, id, rows, cols, keys.toList())
+        val pin = PanelButton("pin", 1, 1, "道具", "gray", "folder")
+        val l = PanelLayout(listOf(page("a", 2, 2, pin), page("b", 4, 5, pin, PanelButton("only-b", 0, 0, "x", "gray", null))))
+        assertEquals(TransformOrigin(0.75f, 0.75f), l.spotOf("a", "pin"))
+        assertEquals(TransformOrigin(0.3f, 0.375f), l.spotOf("b", "pin"))
+        // 押したページに無い(PC から替わった、並びが替わった)なら、ほかのページの物。どこにも無ければ真ん中
+        assertEquals(TransformOrigin(0.1f, 0.125f), l.spotOf("a", "only-b"))
+        assertEquals(TransformOrigin(0.75f, 0.75f), l.spotOf(null, "pin"))
+        assertEquals(TransformOrigin.Center, l.spotOf("a", "gone"))
+        assertEquals(TransformOrigin.Center, l.spotOf("a", null))
+    }
+
     @Test
     fun backGoesToTheLastPageThatStillExists() {
         assertEquals("b", Pages.back(folders, listOf("b")))
@@ -251,6 +267,26 @@ class PanelTest {
         assertEquals(40, st.copy(dials = emptyMap()).dialLevel("d"))
         assertEquals(-1, st.dialLevel("gone"))
         assertEquals(-1, st.dialLevel("none"))
+    }
+
+    /** 真ん中のあるつまみ: 50 が 0、上が +、下が -(半角のハイフン。輪の中に入る幅)。真ん中の近くでは、真ん中に吸い付く。 */
+    @Test
+    fun aMidDialShowsTheSideAndCatchesAtTheMiddle() {
+        assertEquals(listOf("-100", "-50", "-2", "0", "+2", "+50", "+100"), listOf(0, 25, 49, 50, 51, 75, 100).map(MidDial::number))
+        assertEquals(listOf(47, 50, 50, 50, 50, 50, 53), (47..53).map(MidDial::caught))
+        assertEquals(listOf(0, 100), listOf(0, 100).map(MidDial::caught))
+    }
+
+    /** 輪の目盛り: 真ん中の 1 本はいつも点き、そこから動かした側へ点いていく。 */
+    @Test
+    fun aMidDialLightsFromTheMiddle() {
+        fun lit(value: Float) = (0 until 25).filter { MidDial.lit(value / 100f * 24, it, 12) >= 1f }
+        assertEquals(listOf(12), lit(50f))
+        assertEquals((12..24).toList(), lit(100f))
+        assertEquals((0..12).toList(), lit(0f))
+        assertEquals((12..18).toList(), lit(75f))
+        assertEquals("途中は、先の 1 本が半分だけ点く", 0.5f, MidDial.lit(13.5f, 14, 12), 0.001f)
+        assertEquals(0f, MidDial.lit(13.5f, 11, 12), 0f)
     }
 
     @Test
@@ -329,14 +365,14 @@ class PanelTest {
     @Test
     fun anAutomaticSwitchWaitsWhileAButtonIsHeld() {
         val held = UiState(layout = folders, pageId = "b", holding = "talk")
-        val later = held.onShowPage(ShowPage("a", force = false))
+        val later = held.onAuto(ShowPage("a", force = false))
         assertEquals("押している間は、そのまま", "b" to "talk", later.pageId to later.holding)
         val up = later.released()
         assertEquals("離したら移る", "a" to null, up.pageId to up.holding)
         assertEquals("覚えておくのは 1 回だけ", "b", up.onPage("b").released().pageId)
 
         // その間にもう一度替わったら、新しいほう(元のアプリへ戻ったなら、今のページのまま)
-        assertEquals("b", later.onShowPage(ShowPage("b", force = false)).released().pageId)
+        assertEquals("b", later.onAuto(ShowPage("b", force = false)).released().pageId)
         // 並びが送り直されても忘れない。行き先が消えたら、今のまま
         assertEquals("a", later.onPage(Pages.afterLayout(folders, later.pageId, later.trail)).released().pageId)
         assertEquals("b", later.copy(layout = PanelLayout(folders.pages.filter { it.id != "a" })).released().pageId)
@@ -348,7 +384,7 @@ class PanelTest {
     @Test
     fun anAutomaticSwitchWaitsWhileADialIsTurned() {
         val turning = UiState(layout = folders, pageId = "b").dialTouch(true)
-        val later = turning.onShowPage(ShowPage("a", force = false))
+        val later = turning.onAuto(ShowPage("a", force = false))
         assertEquals("b", later.pageId)
         assertEquals("まだなぞっている", "b", later.dialTouch(true).pageId)
         assertEquals("離したら移る", "a", later.dialTouch(false).pageId)
@@ -364,13 +400,13 @@ class PanelTest {
     @Test
     fun onlyAnAutomaticSwitchWaitsAndOnlyWhileHeld() {
         val free = UiState(layout = folders, pageId = "b")
-        assertEquals("a", free.onShowPage(ShowPage("a", force = false)).pageId)
+        assertEquals("a", free.onAuto(ShowPage("a", force = false)).pageId)
         val held = free.copy(holding = "talk")
         // 別の指でページのボタンを押した
-        assertEquals("a", held.onShowPage(ShowPage("a", force = true)).pageId)
+        assertEquals("a", held.onAuto(ShowPage("a", force = true)).pageId)
         // 自動の切り替えがオフ・知らないページなら、離しても移らない
-        assertEquals("b", held.copy(autoPage = false).onShowPage(ShowPage("a", force = false)).released().pageId)
-        assertEquals("b", held.onShowPage(ShowPage("gone", force = false)).released().pageId)
+        assertEquals("b", held.copy(autoPage = false).onAuto(ShowPage("a", force = false)).released().pageId)
+        assertEquals("b", held.onAuto(ShowPage("gone", force = false)).released().pageId)
     }
 
     // ---- ボタンに出す値(ButtonLive 0x55) ----

@@ -23,6 +23,7 @@ public sealed class SettingsBackupTests : IDisposable
         "Panic", "PanicHotkey", "BlockedApps", "ScriptTimeoutSec", "MixerPollMs", "MixerAutoPreset", "SensorHostEnabled", "QuakeEnabled", "QuakeBannerSec", "Weather", "PhotoDir", "StartWithWindows", "Language",
         "Obs", // つなぐ先とパスワードも、許可と同じく今のまま
         "Counters", // 数えている途中の数。並びを戻しても、今の数から続ける
+        "MixerOwed", // つまみで下げて、まだ返していない音量。控えの物を持って来ると、もう返した音量をまた入れてしまう
     ];
 
     /// <summary>戻しも残しもせず、空にする物(今の音量が書き戻されて、戻した中身が消えるため)。</summary>
@@ -169,6 +170,20 @@ public sealed class SettingsBackupTests : IDisposable
     }
 
     [Fact]
+    public void つまみで下げてまだ返していない分は_控えに書かず_違う中身とも見ない()
+    {
+        var owing = Numbered(1) with { MixerOwed = [new("dev", "game-name.exe|mark", 0.6f)] };
+        Start(owing); // 寄せたまま落ちた後の起動は、音量を返すより先に控えを取る
+        Assert.Equal(1, Count);
+        Assert.DoesNotContain(Files(), f => File.ReadAllText(Path.Combine(Folder, f)).Contains("game-name", StringComparison.Ordinal));
+
+        _clock.UtcNow += TimeSpan.FromDays(2);
+        Start(owing);
+        Assert.NotNull(New().Take(Numbered(1)));
+        Assert.Equal(1, Count);
+    }
+
+    [Fact]
     public void 同じ中身の控えがあれば書かずにそれを返す()
     {
         var backup = New();
@@ -272,6 +287,7 @@ public sealed class SettingsBackupTests : IDisposable
         IReadOnlyList<string> => (string[])[mark],
         IReadOnlyList<MixerPreset> => (MixerPreset[])[new() { Id = mark, Name = mark, DeviceId = mark }],
         IReadOnlyList<MonitorDef> => (MonitorDef[])[new() { Id = mark, Name = mark }],
+        _ when p.Name == "MixerOwed" => (OwedVolume[])[new(mark, mark, 1)], // 初めは null
         _ => throw new Xunit.Sdk.XunitException($"{p.Name}({p.PropertyType.Name}): 違う値の作り方をここに足す"),
     };
 

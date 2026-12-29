@@ -17,7 +17,7 @@ internal static partial class Program
     /// <summary>写真の窓の幅(MainWindow の Width と MinWidth)。</summary>
     private const int W = 1040, NarrowW = 720;
 
-    /// <param name="only">"mixer" なら、ミキサーの卓の写真だけ。"panel" なら、パネルの編集の写真だけ。"acts" なら、その中の、新しい動作の欄だけ(直しては見る時に、全部を待たない)。</param>
+    /// <param name="only">"mixer" なら、ミキサーの卓の写真だけ。"panel" なら、パネルの編集の写真だけ。"acts" なら、その中の、新しい動作の欄だけ、"pin" なら、固定ボタンだけ(直しては見る時に、全部を待たない)。"apps" なら、このページを出すアプリの欄だけ。</param>
     private static void RunShots(string outDir, string? only)
     {
         Directory.CreateDirectory(outDir);
@@ -25,7 +25,7 @@ internal static partial class Program
         var app = new App();
         app.InitializeComponent();
         Pump();
-        foreach (var lang in only is "panel" or "acts" or "weather" ? [] : new[] { "ja", "en" })
+        foreach (var lang in only is "panel" or "acts" or "pin" or "weather" or "apps" ? [] : new[] { "ja", "en" })
         {
             Strings.UseLanguage(lang);
             if (only is null or "mixer")
@@ -42,9 +42,19 @@ internal static partial class Program
             {
                 ObsShots(lang, outDir);
             }
+
+            if (only is null or "balance")
+            {
+                BalanceShots(lang, outDir);
+            }
+
+            if (only is null or "templates")
+            {
+                TemplateShots(lang, outDir);
+            }
         }
 
-        if (only is "mixer" or "status" or "obs") // status = 状態の画面と、窓の収まり
+        if (only is "mixer" or "status" or "obs" or "balance" or "templates") // status = 状態の画面と、窓の収まり
         {
             Strings.UseLanguage("ja");
             return;
@@ -62,13 +72,24 @@ internal static partial class Program
             }
 
             WaitFor(() => host.AdbMissing); // 帯(adb が見つからない)が出た形を写す
+            foreach (var lang in only is null or "apps" ? new[] { "ja", "en" } : [])
+            {
+                Strings.UseLanguage(lang);
+                PageAppsShots(host, lang, outDir);
+            }
+
+            if (only == "apps")
+            {
+                return;
+            }
+
             foreach (var lang in new[] { "ja", "en" })
             {
                 Strings.UseLanguage(lang);
-                EditorShots(host, lang, outDir, Path.GetDirectoryName(paths.Settings)!, only == "acts");
+                EditorShots(host, lang, outDir, Path.GetDirectoryName(paths.Settings)!, only);
             }
 
-            if (only is "panel" or "acts")
+            if (only is "panel" or "acts" or "pin")
             {
                 GlyphShot(outDir);
                 return;

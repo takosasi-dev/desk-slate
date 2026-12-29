@@ -448,15 +448,15 @@ public sealed class LinkServerTests
     [Fact]
     public async Task A_tablet_that_keeps_sending_is_alive_even_without_pong()
     {
-        // 写真を送っている間は、Pong が後回しになる
-        await using var h = Harness.Start(options: new LinkOptions { PingInterval = TimeSpan.FromMilliseconds(100), PongTimeout = TimeSpan.FromMilliseconds(800) });
+        // 写真を送っている間は、Pong が後回しになる。時間切れは、混んだ PC で 1 回の送りが遅れても届かない長さにする
+        await using var h = Harness.Start(options: new LinkOptions { PingInterval = TimeSpan.FromMilliseconds(100), PongTimeout = TimeSpan.FromMilliseconds(2500) });
         var token = h.AddDevice("dev-1");
         await using var d = await h.ConnectAsync();
         await d.SendJsonAsync(MessageType.Hello, FakeDevice.Hello("dev-1", token));
         Assert.True((await d.ReadJsonAsync<HelloAckMsg>(MessageType.HelloAck)).Ok);
         await WaitUntil(() => h.Server.Active is not null);
         var session = h.Server.Active;
-        for (var i = 0; i < 20; i++)
+        for (var i = 0; i < 32; i++)
         {
             await d.SendAsync(MessageType.PhotoChunk, new byte[64]);
             await Task.Delay(100);

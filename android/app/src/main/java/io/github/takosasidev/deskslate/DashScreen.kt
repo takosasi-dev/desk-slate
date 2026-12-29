@@ -1,11 +1,9 @@
 // T3 ダッシュボード(画面設計書 §4.4): 地震の帯(出ている間だけ高さを持つ・閉じる)、指に付いてくるページ、幅に合わせた升目(タイルの中身は DashTiles.kt)、
-// 5 秒届かないときの薄め、画面を点けたまま(FR-22)、60 秒ごとの 2dp のずらし(D-19)。
+// 5 秒届かないときの薄め、60 秒ごとの 2dp のずらし(D-19)。画面を点けたままにするのは枠(Shell.kt の KeepScreenOn)。
 // 置きっぱなしで遠くから読む画面。状態と決まりは Connector と DashLogic が持つ(ここは描くだけ)。
 package io.github.takosasidev.deskslate
 
-import android.app.Activity
 import android.os.SystemClock
-import android.view.WindowManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -23,13 +21,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.LongState
 import androidx.compose.runtime.derivedStateOf
@@ -42,7 +38,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -58,8 +53,6 @@ private val GAP = DashGrid.GAP_DP.dp
 
 @Composable
 fun DashboardTab(ui: UiState, connector: Connector, onOpen: (DashTileDef) -> Unit, modifier: Modifier = Modifier) {
-    // PC から値が来ている間だけ(切れたまま一晩点け続けない)
-    if (ui.link == Link.ON) KeepScreenOn()
     // 1 秒ごとの時計(時計のタイルと「届いていない」の判定)。読む所だけが描き直しになる
     val wall = remember { mutableLongStateOf(System.currentTimeMillis()) }
     val up = remember { mutableLongStateOf(SystemClock.uptimeMillis()) }
@@ -104,16 +97,6 @@ fun DashboardTab(ui: UiState, connector: Connector, onOpen: (DashTileDef) -> Uni
     }
 }
 
-/** タブを出している間だけ画面を点けたままにする(FR-22)。 */
-@Composable
-private fun KeepScreenOn() {
-    val window = (LocalContext.current as? Activity)?.window
-    DisposableEffect(window) {
-        window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
-    }
-}
-
 @Composable
 private fun DashPages(ui: UiState, connector: Connector, wall: LongState, w: Int, h: Int, onOpen: (DashTileDef) -> Unit, modifier: Modifier) {
     val layout = ui.dashLayout
@@ -122,9 +105,8 @@ private fun DashPages(ui: UiState, connector: Connector, wall: LongState, w: Int
         layout.pages.isEmpty() -> EmptyState(stringResource(R.string.dash_no_pages), modifier, Glyphs.Dashboard)
         else -> {
             val ids = remember(layout) { layout.pages.map { it.id } }
-            val pager = rememberPages(ids, maxOf(0, ids.indexOf(ui.dashPageId)), connector::openDashPage)
-            HorizontalPager(pager, modifier, pageSpacing = GAP) { i ->
-                val page = layout.pages.getOrNull(i) ?: return@HorizontalPager
+            PageRow(ids, maxOf(0, ids.indexOf(ui.dashPageId)), connector::openDashPage, modifier, onHand = connector::turning) { i ->
+                val page = layout.pages.getOrNull(i) ?: return@PageRow
                 val tiles = remember(page) { page.tiles.filter { it.kind != DashKind.QUAKE_BANNER } }
                 if (tiles.isEmpty()) {
                     EmptyState(stringResource(R.string.dash_no_tiles), Modifier.fillMaxSize(), Glyphs.Plus)

@@ -199,7 +199,7 @@ public static partial class PanelRules
             return "timer_nested";
         }
 
-        if (action.A is KeyDialAction || action.B is KeyDialAction)
+        if (KnobOnly(action.A) || KnobOnly(action.B))
         {
             return "dial_nested";
         }
@@ -239,7 +239,7 @@ public static partial class PanelRules
                 return "timer_nested";
             }
 
-            if (step.Action is KeyDialAction)
+            if (KnobOnly(step.Action))
             {
                 return "dial_nested";
             }
@@ -266,6 +266,9 @@ public static partial class PanelRules
         button is { LongOnly: false, LongAction: null } ? null
         : (LongClash(button.Action) ?? (button.LongAction is { } a ? LongClash(a) ?? (a is ToggleAction ? "long_toggle" : CheckAction(a, panel)) : null));
 
+    // なぞる側にしか意味の無い動作(押すだけでは、設定した向きに動かせない)
+    private static bool KnobOnly(ButtonAction a) => a is KeyDialAction or AudioAction { Command: "balance" };
+
     // 長く押すことに自分の意味がある動作(ButtonAction.OwnTouch)
     private static string? LongClash(ButtonAction a) => a switch
     {
@@ -280,7 +283,7 @@ public static partial class PanelRules
         string.IsNullOrEmpty(action.PageId) || (panel is not null && !panel.Pages.Any(p => p.Id == action.PageId)) ? "page_missing" : null;
 
     /// <summary>
-    /// 「音量とマイク」: audio_target(master・mic・exe 名)・audio_command(mic は toggleMute と hold だけ、hold は mic だけ)・audio_step(up・down の量 1〜25)・
+    /// 「音量とマイク」: audio_target(master・mic・exe 名)・audio_voice(balance の声のアプリ。exe 名だけ)・audio_command(mic は toggleMute と hold だけ、hold は mic だけ)・audio_step(up・down の量 1〜25)・
     /// audio_level(set の音量 0〜100)・audio_preset・audio_device(output の切り替える先が無い)。
     /// </summary>
     public static string? CheckAudio(AudioAction action)
@@ -296,12 +299,17 @@ public static partial class PanelRules
         }
 
         var target = action.Target ?? "";
+        if (action.Command == "balance" && !IsExeName(target))
+        {
+            return "audio_voice"; // 声のアプリが、まだ決まっていない(全体とマイクは選べない)
+        }
+
         if (target is not ("master" or "mic") && !IsExeName(target))
         {
             return "audio_target";
         }
 
-        if (target == "mic" ? action.Command is not ("toggleMute" or "hold") : action.Command is not ("toggleMute" or "up" or "down" or "set" or "dial"))
+        if (target == "mic" ? action.Command is not ("toggleMute" or "hold") : action.Command is not ("toggleMute" or "up" or "down" or "set" or "dial" or "balance"))
         {
             return "audio_command";
         }

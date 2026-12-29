@@ -169,7 +169,7 @@ public sealed class AppHost : IAsyncDisposable
         _foreground.Changed += OnForegroundChanged;
 
         // Phase 3〜5 の部品(押す口は DeskHub.Keys = 押したままを覚え、非常停止で離す口)。つないだ直後の 1 回を逃さないよう、待ち受けより先に付ける
-        Mixer = new MixerService(audio, () => _hub.Settings, Log.Write) { Save = _hub.UpdateAsync, Mic = mic, Icons = icons };
+        Mixer = new MixerService(audio, () => _hub.Settings, Log.Write) { Save = _hub.UpdateAsync, Unsaved = () => _hub.SaveFailed, Mic = mic, Icons = icons };
         Mixer.Changed += () => Changed?.Invoke();
         _mixerWatch = Task.Run(() => Loops.KeepAsync("ミキサーの見回り", WatchMixerAsync, Log.Write, _stop.Token));
         var pad = new PadTranslator(_hub.Keys, () => _hub.Settings, _clock);
@@ -413,14 +413,15 @@ public sealed class AppHost : IAsyncDisposable
 
     /// <summary>
     /// デバイスで自動切り替え(mixerAutoPreset、既定 偽)がオンの間だけ、端末も PC のミキサーの画面も無くても 1 秒ごとにミキサーを読み直す
-    /// (既定の再生デバイスが替わったのに気づくため。今のプリセットへの書き戻しもこの間は動く)。オフの間は何もしない。
+    /// (既定の再生デバイスが替わったのに気づくため。今のプリセットへの書き戻しもこの間は動く)。
+    /// 声とゲームの音のつまみで寄せている間も 1 秒ごと(後から鳴り出したアプリも下げる)、返していない音量がある間は 5 秒ごと(そのアプリやデバイスが現れたら返す)。どれでもなければ何もしない。
     /// </summary>
     private async Task WatchMixerAsync(CancellationToken ct)
     {
-        while (true)
+        for (var n = 0; ; n++)
         {
             await Task.Delay(TimeSpan.FromSeconds(1), ct).ConfigureAwait(false);
-            if (Settings is { MixerAutoPreset: true, Features.Mixer: true })
+            if (Settings is { MixerAutoPreset: true, Features.Mixer: true } || Mixer is { Restless: true } || (n % 5 == 0 && Mixer is { Owes: true }))
             {
                 Mixer?.Refresh();
             }
@@ -718,7 +719,7 @@ public sealed class AppHost : IAsyncDisposable
         Recent.Add(session.IsUsb ? RecentKinds.ConnectedUsb : RecentKinds.ConnectedLan, session.DeviceName);
         try
         {
-            await _hub.RunSessionAsync(session.SendAsync, session.Incoming, ct).ConfigureAwait(false);
+            await _hub.RunSessionAsync(session.SendAsync, session.Incoming, ct, session.Hello.DeviceId).ConfigureAwait(false);
         }
         finally
         {
@@ -812,7 +813,7 @@ public sealed class AppHost : IAsyncDisposable
         await Watcher.RunAsync(TimeSpan.FromSeconds(AdbPollSec), ct).ConfigureAwait(false);
     }
 
-    /// <summary>前面のアプリが変わった: ページの切り替え(ShowPage)を DeskHub に頼み、帯を描き直す。</summary>
+    /// <summary>前面のアプリが変わった: 端末の画面の切り替えを DeskHub に頼み、帯を描き直す。</summary>
     private void OnForegroundChanged(string? exe)
     {
         _ = _hub.ForegroundChangedAsync(exe);
@@ -860,6 +861,7 @@ public sealed class AppHost : IAsyncDisposable
         Runner.KillRunning();
         _sounds?.StopAll();
         _hub.Keys.ReleaseAll();
+        await Task.WhenAny(Task.Run(() => Mixer?.Close()), Task.Delay(TimeSpan.FromSeconds(3))).ConfigureAwait(false); // つまみで下げた音量を戻す。音の口が返らなければ待たない(元の音量は設定にあるので、次の起動で返す)
         if (_ownsForeground && _foreground is IDisposable watcher)
         {
             watcher.Dispose();

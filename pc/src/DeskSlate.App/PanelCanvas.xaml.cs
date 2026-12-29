@@ -101,7 +101,8 @@ public partial class PanelCanvas : UserControl
         foreach (var cell in _cells)
         {
             var info = buttons.GetValueOrDefault((cell.Row, cell.Col));
-            (cell.Id, cell.Look) = (info?.Id, info?.Look);
+            var own = info?.Id is not null;
+            (cell.Id, cell.Look, cell.Faint, cell.Pinned) = (info?.Id, own ? info!.Look : null, own ? null : info?.Look, info?.Pinned == true); // マスは使い回すので、無い物も毎回空に戻す
             var at = Strings.Format("Cell_At", cell.Row + 1, cell.Col + 1);
             cell.Name = $"{info?.Label ?? Strings.Get("Cell_Empty")}, {at}{(info is { How.Length: > 0 } ? ", " + info.How : "")}";
             cell.Status = info?.Status ?? "";
@@ -320,7 +321,7 @@ public partial class PanelCanvas : UserControl
         return free;
     }
 
-    private int FreeFrom(int at) => Owner.FreeSlot(_cells[at].Row, _cells[at].Col) is { } slot ? _cells.IndexOf(At(slot.Row, slot.Col)!) : -1;
+    private int FreeFrom(int at) => Owner.FreeSlot((_cells[at].Row, _cells[at].Col)) is { } slot ? _cells.IndexOf(At(slot.Row, slot.Col)!) : -1;
 
     /// <summary>落ちる所の点線の枠と、入れ替わる相手の下見(元の場所へ滑る)。</summary>
     private void ShowLanding(Grab g)

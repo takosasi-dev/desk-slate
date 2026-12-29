@@ -155,7 +155,7 @@ internal static class ServeCommand
         dashboard.Alert += a => Out($"ALERT {a.Kind}"); // 文は監視の名前を含むので出さない
         var mic = new ServeMic(Out);
         var icons = new ServeIcons(Path.Combine(paths.DataDir, "sample-art"));
-        var mixer = new MixerService(audio, () => hub.Settings, log.Write) { Save = hub.UpdateAsync, Mic = mic, Icons = icons };
+        var mixer = new MixerService(audio, () => hub.Settings, log.Write) { Save = hub.UpdateAsync, Unsaved = () => hub.SaveFailed, Mic = mic, Icons = icons };
         var sounds = new SoundBoard(new ServeSounds(Out), audio);
         var timers = new ButtonTimers(clock);
         // OBS も偽(メモリの中だけ)。使うかどうかは設定に書かず、ここだけでオンにする(App が本物につながないように)
@@ -232,7 +232,7 @@ internal static class ServeCommand
             Out($"CONNECTED {(session.IsUsb ? "usb" : "lan")}");
             try
             {
-                await hub.RunSessionAsync(session.SendAsync, session.Incoming, sessionCt).ConfigureAwait(false);
+                await hub.RunSessionAsync(session.SendAsync, session.Incoming, sessionCt, session.Hello.DeviceId).ConfigureAwait(false);
             }
             finally
             {
@@ -418,6 +418,7 @@ internal static class ServeCommand
         }
 
         pairing?.Dispose();
+        mixer.Close(); // つまみで下げた音量を戻す(本体が終わる時と同じ)
         await server.DisposeAsync().ConfigureAwait(false); // Bye(shutdown)
         await stop.CancelAsync().ConfigureAwait(false);
         await dashRun.ConfigureAwait(false);

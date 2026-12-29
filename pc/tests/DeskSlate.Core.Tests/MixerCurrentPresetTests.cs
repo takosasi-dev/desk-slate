@@ -53,7 +53,16 @@ public sealed class MixerCurrentPresetTests
             }
         }
 
-        public IReadOnlyList<AudioOutput> Outputs() => Names.Select(kv => new AudioOutput(kv.Key, kv.Value)).ToList();
+        /// <summary>出力先の一覧を聞かれた時に、先に 1 回だけ行う事(当てる・戻すの途中に、見回りが重なった時の代わり)。</summary>
+        public Action? OnOutputs { get; set; }
+
+        public IReadOnlyList<AudioOutput> Outputs()
+        {
+            var first = OnOutputs;
+            OnOutputs = null;
+            first?.Invoke();
+            return Names.Select(kv => new AudioOutput(kv.Key, kv.Value)).ToList();
+        }
 
         /// <summary>真なら、既定のデバイスを切り替えられない。</summary>
         public bool Stuck { get; set; }
@@ -427,6 +436,274 @@ public sealed class MixerCurrentPresetTests
         AssertSame(ear, Saved());
         Assert.Equal(100, VolumeOf(Saved("p-call"), "discord.exe")); // 戻した音量を、当てたプリセットに書かない
         Assert.Equal("p-ear", _settings.MixerCurrentPreset);
+    }
+
+    /// <summary>上書きは、人が選んで残した物。戻した後の音量(当てる前の物)が、そこへ書き戻されて消えてはいけない(上書きの後に音量を動かした・間に消して戻した時も)。</summary>
+    [Theory]
+    [InlineData("spk", false, false)]
+    [InlineData("ear", false, false)]
+    [InlineData("ear", true, false)]
+    [InlineData("ear", false, true)]
+    public void 前のプリセットを今の音量で上書きしてから戻しても_上書きした中身は変わらない(string device, bool move, bool delete)
+    {
+        _settings = new Settings { MixerPresets = [Ear(), Preset("p-other", "別", device, 60, ("discord.exe", 100))] };
+        var d = new Live();
+        var m = Mixer(d);
+        Assert.Null(m.ApplyPreset(Ear()));
+        Settle(m);
+        Assert.Null(m.ApplyPreset(Saved("p-other")));
+        Settle(m);
+        var over = m.Capture("イヤホン")! with { Id = "p-ear" };
+        _settings = _settings with { MixerPresets = [.. _settings.MixerPresets.Select(p => p.Id == "p-ear" ? over : p)] };
+        m.SetCurrent(over);
+        Settle(m);
+        if (move)
+        {
+            d.Turn("ear-discord", 0.4f);
+            Settle(m);
+            over = Saved();
+            Assert.Equal(40, VolumeOf(over, "discord.exe"));
+        }
+
+        if (delete)
+        {
+            _settings = _settings with { MixerPresets = [Saved("p-other")] };
+            Settle(m);
+        }
+
+        Assert.Null(m.Undo());
+        Settle(m);
+        if (delete)
+        {
+            _settings = _settings with { MixerPresets = [over, Saved("p-other")] };
+            Settle(m);
+        }
+
+        Assert.Equal(("ear", 0.8f), (d.Default, d.Sessions["ear"].Single().Volume));
+        AssertSame(over, Saved());
+        Assert.Null(m.Current.CurrentPreset);
+        Assert.Equal("", _settings.MixerCurrentPreset);
+    }
+
+    /// <summary>
+    /// 当てた先のデバイスから手で離れた後は、そこの音量を当てる前に戻せない(入れられるのは既定の間だけ)。
+    /// 前のプリセットを今の物に戻すと、次にそのデバイスへ替えた時に、当てた音量が前のプリセットへ書き戻されて、中身が消える。
+    /// </summary>
+    [Theory]
+    [InlineData(false, 1f)] // 音量は、当てた物のまま残る(人の操作なしに音は変えない)
+    [InlineData(true, 0.8f)] // 自動で当てる設定なら、前のプリセットが当たる
+    public void 当てた後に手でデバイスを替えてから戻しても_前のプリセットの中身は変わらない(bool auto, float volume)
+    {
+        _settings = new Settings { MixerAutoPreset = auto, MixerPresets = [Ear(), Preset("p-call", "通話", "ear", 60, ("discord.exe", 100))] };
+        var d = new Live();
+        var m = Mixer(d);
+        Assert.Null(m.ApplyPreset(Ear()));
+        Settle(m);
+        var ear = Saved();
+        Hand("spk");
+        Assert.Null(m.ApplyPreset(Saved("p-call"))); // ear へ替わる
+        Settle(m);
+        Hand("spk");
+
+        Assert.Null(m.Undo());
+        Assert.Equal("spk", d.Default);
+        Settle(m);
+        Hand("ear");
+        AssertSame(ear, Saved());
+        Assert.Equal(volume, d.Sessions["ear"].Single().Volume, 3);
+        Assert.Equal(auto ? "p-ear" : null, m.Current.CurrentPreset);
+
+        void Hand(string device)
+        {
+            d.Default = device;
+            Settle(m);
+            _clock.NowUs += (long)MixerService.AutoSettle.TotalMicroseconds;
+            Settle(m);
+        }
+    }
+
+    /// <summary>控えに戻した中身も、人が選んで残した物。順は AppHost.RestoreAsync と同じ(今のプリセットを無しにしてから、設定を入れ替える)。</summary>
+    [Fact]
+    public void 設定を控えに戻してから元に戻しても_控えから戻したプリセットの中身は変わらない()
+    {
+        var other = Preset("p-other", "別", "ear", 60, ("discord.exe", 100));
+        _settings = new Settings { MixerPresets = [Ear(), other] };
+        var d = new Live();
+        var m = Mixer(d);
+        Assert.Null(m.ApplyPreset(Ear()));
+        Settle(m);
+        Assert.Null(m.ApplyPreset(other));
+        Settle(m);
+        var old = Preset("p-ear", "イヤホン", "ear", 44, ("discord.exe", 5));
+        m.SetCurrent(new MixerPreset());
+        _settings = SettingsBackup.Restore(_settings, _settings with { MixerPresets = [old, other] });
+        Settle(m);
+
+        Assert.Null(m.Undo());
+        Settle(m);
+        Assert.Equal(0.8f, d.Sessions["ear"].Single().Volume, 3); // 音量は、当てる前に戻る
+        AssertSame(old, Saved());
+        Assert.Null(m.Current.CurrentPreset);
+        Assert.Equal("", _settings.MixerCurrentPreset);
+    }
+
+    /// <summary>上書きを取り消した中身も、人が選んで残した物。使用中の物ではない間に取り消すので、知らせは来ない: 戻す時に、当てた時の中身と比べる。</summary>
+    [Fact]
+    public void 上書きを取り消したプリセットは_元に戻しても_取り消した中身のまま()
+    {
+        var old = Preset("p-ear", "イヤホン", "ear", 44, ("discord.exe", 5));
+        _settings = new Settings { MixerPresets = [old, Preset("p-call", "通話", "ear", 60, ("discord.exe", 100))] };
+        var d = new Live();
+        var m = Mixer(d);
+        var over = m.Capture("イヤホン")! with { Id = "p-ear" };
+        _settings = _settings with { MixerPresets = [over, Saved("p-call")] };
+        m.SetCurrent(over);
+        Settle(m);
+        Assert.Null(m.ApplyPreset(Saved("p-call")));
+        Settle(m);
+        _settings = _settings with { MixerPresets = [old, Saved("p-call")] };
+        Settle(m);
+
+        Assert.Null(m.Undo());
+        Settle(m);
+        Assert.Equal(0.8f, d.Sessions["ear"].Single().Volume, 3); // 音量は、当てる前に戻る
+        AssertSame(old, Saved());
+        Assert.Null(m.Current.CurrentPreset);
+        Assert.Equal("", _settings.MixerCurrentPreset);
+    }
+
+    /// <summary>使用中の物をもう一度当ててから音量を動かしても、戻せば、使用中のまま音量と中身が当てる前に戻る(人が中身を替えたのではなく、自動の保存)。</summary>
+    [Fact]
+    public void 使用中の物を当て直した後に音量を動かしてから戻しても_使用中のまま()
+    {
+        _settings = new Settings { MixerPresets = [Ear()] };
+        var d = new Live();
+        var m = Mixer(d);
+        Assert.Null(m.ApplyPreset(Ear()));
+        Settle(m);
+        var ear = Saved();
+        Assert.Null(m.ApplyPreset(ear));
+        foreach (var v in new[] { 0.5f, 0.2f })
+        {
+            d.Turn("ear-discord", v);
+            Settle(m);
+        }
+
+        Assert.Equal(20, VolumeOf(Saved(), "discord.exe"));
+        Assert.Null(m.Undo());
+        Settle(m);
+        Assert.Equal(0.8f, d.Sessions["ear"].Single().Volume, 3);
+        AssertSame(ear, Saved());
+        Assert.Equal("p-ear", m.Current.CurrentPreset);
+    }
+
+    /// <summary>自分で保存し直した物は、その時の中身が前と同じでも、人が残した物。戻した音量が、そこへ書き戻されて消えてはいけない。</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void 使用中の物を自分で保存し直したら_戻しても中身は変わらない(bool moveAfter)
+    {
+        _settings = new Settings { MixerPresets = [Ear()] };
+        var d = new Live();
+        var m = Mixer(d);
+        Assert.Null(m.ApplyPreset(Ear()));
+        Settle(m);
+        Assert.Null(m.ApplyPreset(Saved()));
+        if (moveAfter)
+        {
+            m.SetCurrent(Saved());
+        }
+
+        d.Turn("ear-discord", 0.4f);
+        Settle(m);
+        if (!moveAfter)
+        {
+            m.SetCurrent(Saved());
+        }
+
+        var kept = Saved();
+        Assert.Equal(40, VolumeOf(kept, "discord.exe"));
+        Assert.Null(m.Undo());
+        Settle(m);
+        Assert.Equal(0.8f, d.Sessions["ear"].Single().Volume, 3); // 音量は、当てる前に戻る
+        AssertSame(kept, Saved());
+        Assert.Null(m.Current.CurrentPreset);
+    }
+
+    /// <summary>音量を動かしてすぐ「元に戻す」を押すと、戻す途中に、動かした音量の自動の保存が重なる事がある。</summary>
+    [Fact]
+    public void 戻す途中に自動の保存が重なっても戻せる()
+    {
+        _settings = new Settings { MixerPresets = [Ear()] };
+        var d = new Live();
+        var m = Mixer(d);
+        Assert.Null(m.ApplyPreset(Ear()));
+        Settle(m);
+        var ear = Saved();
+        Assert.Null(m.ApplyPreset(ear));
+        d.Turn("ear-discord", 0.4f);
+        m.Refresh();
+        _clock.NowUs += (long)MixerService.LevelSettle.TotalMicroseconds;
+        d.OnOutputs = () => m.Refresh();
+        Assert.Null(m.Undo());
+        Settle(m);
+        Assert.Equal(0.8f, d.Sessions["ear"].Single().Volume, 3);
+        AssertSame(ear, Saved());
+        Assert.Equal("p-ear", m.Current.CurrentPreset);
+    }
+
+    /// <summary>消した物を札の「元に戻す」で戻す。使用中のまま消したなら、また使用中になる。その間に音量を当てる前へ戻していたら、ならない(今の音量が、中身へ書き戻される)。</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void 使用中の物を消して戻すと_また使用中になる_間に元に戻していたら中身を守る(bool undo)
+    {
+        _settings = new Settings { MixerPresets = [Ear()] };
+        var d = new Live();
+        d.Turn("ear-discord", 0.6f);
+        var m = Mixer(d);
+        Assert.Null(m.ApplyPreset(Ear()));
+        Settle(m);
+        var ear = Saved();
+        _settings = (_settings with { MixerPresets = [] }).Normalize();
+        Settle(m);
+        Assert.Null(m.Current.CurrentPreset);
+        if (undo)
+        {
+            Assert.Null(m.Undo());
+            Settle(m);
+        }
+
+        _settings = _settings with { MixerPresets = [ear] };
+        Settle(m);
+        AssertSame(ear, Saved());
+        Assert.Equal(undo ? null : "p-ear", m.Current.CurrentPreset);
+        Assert.Equal(undo ? "" : "p-ear", _settings.MixerCurrentPreset);
+        Assert.Equal(undo ? 0.6f : 0.8f, d.Sessions["ear"].Single().Volume, 3);
+    }
+
+    /// <summary>戻る先のプリセットが消えていた時は、使用中の物は無しになる。覚えていると、消したのを取り消した時に使用中になり、その間に変えた音量が中身へ書き戻される。</summary>
+    [Fact]
+    public void 戻る先のプリセットが消えていたら_後で消したのを取り消しても_使用中にならない()
+    {
+        var other = Preset("p-other", "別の物", "ear", 30, ("discord.exe", 10));
+        _settings = new Settings { MixerPresets = [Ear(), other] };
+        var d = new Live();
+        var m = Mixer(d);
+        Assert.Null(m.ApplyPreset(Ear()));
+        Settle(m);
+        var ear = Saved();
+        Assert.Null(m.ApplyPreset(other));
+        _settings = (_settings with { MixerPresets = [other] }).Normalize();
+        Assert.Null(m.Undo());
+        Settle(m);
+        d.Turn("ear-discord", 0.25f);
+        Settle(m);
+        _settings = _settings with { MixerPresets = [ear, other] };
+        Settle(m);
+        AssertSame(ear, Saved());
+        Assert.Null(m.Current.CurrentPreset);
+        Assert.Equal("", _settings.MixerCurrentPreset);
     }
 
     [Fact]

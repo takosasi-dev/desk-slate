@@ -175,7 +175,7 @@
             <!-- 音量とマイク: 対象(全体・マイク・音を出しているアプリ・exe 名)・操作・量。一覧の 1 行がそのまま操作になる物(決まった値・つまみ・出力先・押す間マイク)では、操作の選びを出さない -->
             <StackPanel x:Name="AudioFields" Margin="0,12,0,0">
                 <StackPanel x:Name="AudioTargetPanel" Margin="0,0,0,10">
-                    <TextBlock Text="{local:Str Field_AudioTarget}" Style="{StaticResource FieldCaption}" />
+                    <TextBlock x:Name="AudioTargetCaption" Text="{local:Str Field_AudioTarget}" Style="{StaticResource FieldCaption}" />
                     <ComboBox x:Name="AudioTargetBox" MaxDropDownHeight="320" AutomationProperties.Name="{local:Str Field_AudioTarget}" SelectionChanged="OnAudioTargetChanged" />
                     <TextBox x:Name="AudioExeBox" FontFamily="{DynamicResource MonoFont}" FontSize="12" Margin="0,6,0,0" ToolTip="{local:Str Field_AudioExe}" AutomationProperties.Name="{local:Str Field_AudioExe}"
                              LostFocus="OnFieldCommit" KeyDown="OnFieldEnter" />

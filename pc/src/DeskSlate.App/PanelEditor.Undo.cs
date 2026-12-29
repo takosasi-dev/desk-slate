@@ -166,7 +166,7 @@ public partial class PanelEditor
     /// <summary>書きかけの案内(書きかけでなければ null)。作ったばかりで、戻る動作がまだ無いボタンは文を分ける。</summary>
     private (string Text, bool CanDiscard)? DraftNoteOf(PanelButtonDef d, PanelPageDef page) =>
         !_drafts.ContainsKey(d.Id) ? null
-        : page.Buttons.Any(b => b.Id == d.Id && PanelEdit.IsBlank(b.Action, page.Id)) && d.Action is not PageAction ? (Strings.Get("Draft_NoteNew"), false)
+        : page.Buttons.Any(b => b.Id == d.Id && PanelEdit.IsBlank(b, b.Action, page.Id)) && d.Action is not PageAction ? (Strings.Get("Draft_NoteNew"), false)
         : (Strings.Get("Draft_Note"), true);
 
     private void OnFixDraft(object sender, RoutedEventArgs e) => Inspector.FocusError();

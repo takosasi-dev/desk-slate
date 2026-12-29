@@ -49,15 +49,17 @@ DeskSlate is a pair of apps: one Android app (Kotlin, Jetpack Compose) and one W
 - Button actions: open (app, file, folder or URL), key combinations, type registered text, media keys, volume and mic, scripts approved on the PC, lock and sleep, a toggle that runs two actions in turn, a multi-action that runs up to 8 in order, pick one of several at random, close an app, go to another page, and open a tab on the tablet or turn on emergency stop.
 - Buttons can play sounds (a soundboard). Each sound has its own loudness and output.
 - Timers, stopwatches and counters show their value large on the button.
-- A volume dial changes the volume as you slide up or down on the button, and mutes when tapped. A key dial sends keys as you slide (zoom in and out, move along a timeline and so on).
-- Buttons can control OBS: stream, record, replay buffer, scenes and mute (optional).
+- A volume dial changes the volume as you slide up or down on the button, and mutes when tapped. A voice/game balance dial leans toward the voices of a call or toward everything else. A key dial sends keys as you slide (zoom in and out, move along a timeline and so on).
+- Buttons can control OBS: stream, record, replay buffer, scenes and mute (optional). When a replay is saved, the button shows the time and how many there are.
 - A folder keeps another page inside one button.
-- A button can hold a key down only while pressed (for example, Discord push to talk), and there is a page template for Discord (see "Using it with Discord" in the [setup guide](docs/setup.en.md#using-it-with-discord)).
+- Buttons you use all the time can be pinned. On pages with the same rows and columns they stay in the same place, so you can press them without looking (they do not appear on a page that has another button in that slot).
+- A button can hold a key down only while pressed (for example, Discord push to talk; see "Using it with Discord" in the [setup guide](docs/setup.en.md#using-it-with-discord)).
+- Ready-made pages put the buttons in place for you: Discord, Recording (OBS), Sound, KANADE DAW, and "Try it out", which lets you try the newer kinds of button one by one. Buttons that send keys or control OBS work once you have allowed that on the PC (see "Ready-made pages" in the [setup guide](docs/setup.en.md#ready-made-pages)).
 - A button can have a second action for a long press. It can also be made to work only on a long press, to prevent accidental taps.
 - Buttons can show the time, CPU, memory, a monitor's state, a mute state or the song now playing. They light up while muted, while a monitor fails, while music plays or while an app is running.
 - Buttons with an app's icon can be made from a running app (bringing its window to the front if it is already running). There are 57 symbols, and you can use your own pictures.
 - The edit page on the PC shows the buttons as they look on the tablet. Drag to rearrange, copy and paste, and undo.
-- Pages switch to match the app in front.
+- The tablet's screen switches to match the app in front. For example, it can show the CPU and GPU dashboard when you start a game and go back to your buttons when you leave it.
 - The strip below the panel shows the song now playing (cover, title, artist), previous, play/pause, next and the master volume. Tap the song to see it large and jump to any position. Even while an app that never receives input (such as a game) is in front, you can stop the music, without any key being sent.
 
 **Mixer**
@@ -79,7 +81,7 @@ DeskSlate is a pair of apps: one Android app (Kotlin, Jetpack Compose) and one W
 **Connection**
 
 - When the connection drops, the last screen stays, dimmed, and the tablet keeps looking for the PC. When the PC wakes from sleep, you continue without touching the tablet.
-- While waiting for the PC without a touch, the tablet turns into a full-screen clock.
+- While waiting for the PC without a touch, the tablet turns into a full-screen clock. It can also show a large clock, the song and running timers after a while without a touch when connected (off by default).
 
 **On the PC**
 
@@ -117,7 +119,7 @@ Details are in [docs/security.en.md](docs/security.en.md).
 
 ## Status
 
-There are three levels of checking. "Unit tests" are the PC and tablet unit tests. "Tablet + test PC side" means the tablet connected to a test receiver that never acts on the PC (`DeskSlate.Probe serve`; its runners are fakes that only print what they received). "Real PC" means the real PC app actually acting on the PC. "(emulator)" marks what was checked on an Android 7.0, 2560×1600 emulator instead of the real tablet. In the "Real PC" column, "earlier version" means 0.1.0, before the redesign, checked on 2026-11-27. This version (0.4.0) has not been checked on real hardware yet.
+There are three levels of checking. "Unit tests" are the PC and tablet unit tests. "Tablet + test PC side" means the tablet connected to a test receiver that never acts on the PC (`DeskSlate.Probe serve`; its runners are fakes that only print what they received). "Real PC" means the real PC app actually acting on the PC. "(emulator)" marks what was checked on an Android 7.0, 2560×1600 emulator instead of the real tablet. In the "Real PC" column, "earlier version" means 0.1.0, before the redesign, checked on 2026-11-27. This version (0.5.0) has not been checked on real hardware yet.
 
 | Feature | Unit tests | Tablet + test PC side | Real PC |
 |---|---|---|---|
@@ -133,6 +135,7 @@ There are three levels of checking. "Unit tests" are the PC and tablet unit test
 | The four headline features (lit buttons, now playing, app icon buttons, typing on the PC from the tablet) | Done (the PC edit and Safety pages only in the windowless checks) | Done (emulator) | **Not yet** (real song reading, icons, bringing windows forward, typing, clipboard; not yet checked with the real PC app running either) |
 | Sounds, timers / stopwatches / counters, dials, folders, random, closing an app | Done (sound up to a fake player and reading the files) | Done (emulator; sound up to the play command arriving) | **Not yet** |
 | OBS control, weather tile, key dial | Done (OBS and the weather service are fakes) | Done (emulator; OBS and weather are fakes) | **Not yet** |
+| Pinned buttons, ready-made pages, switching the whole screen, voice/game balance dial, saved-replay mark, clock while not touched | Done (sound and OBS are fakes) | Done (emulator; sound and OBS are fakes) | **Not yet** |
 | Temperatures and fans (SensorHost) | Done (main-app side) | Done (values from a fake SensorHost) | **Not yet** (task registration, values on a PC with PawnIO) |
 | Earthquakes | Done (with made-up reports) | Recent quakes and the Early Warning banner done (made-up reports) | **Not yet** (connecting to the live P2P Quake service) |
 
@@ -151,7 +154,7 @@ Step-by-step instructions are in [docs/setup.en.md](docs/setup.en.md). In short:
 3. Connect the tablet by USB and pair with "Add device" on the PC and "Add PC" on the tablet. If the 6-digit numbers on both match, press "Allow" on the PC.
 4. Build the panel buttons and dashboard tiles on the PC. Nothing is edited on the tablet.
 
-The zip and the APK are attached to v0.4.0 (a pre-release) in [Releases](https://github.com/takosasi-dev/desk-slate/releases). v0.0.1 only has the measurement tools used for the design.
+The zip and the APK are attached to v0.5.0 (a pre-release) in [Releases](https://github.com/takosasi-dev/desk-slate/releases). v0.0.1 only has the measurement tools used for the design.
 
 The app screens and messages are in Japanese and English on the PC. The earthquake texts on the tablet are in Japanese only.
 

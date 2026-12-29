@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Windows;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -52,6 +53,7 @@ public partial class DashboardView : UserControl
         InitializeComponent();
         Board.ItemsSource = _cells;
         PageTabs.ItemsSource = _tabs;
+        Rules.Wire(AddApp, RemoveApp, SetAppBack, () => _host?.WindowApps() ?? []);
         _poll.Tick += (_, _) => Live();
         IsVisibleChanged += (_, _) =>
         {
@@ -157,6 +159,7 @@ public partial class DashboardView : UserControl
             {
                 _undo.Clear();
                 _redo.Clear();
+                ShowPageMessage(null); // 前の並びの話
             }
 
             _known = s.Dashboard;
@@ -230,8 +233,11 @@ public partial class DashboardView : UserControl
                 _tabs.Add(new DashPageTab(pages[i].Id));
             }
 
-            _tabs[i].Name = pages[i].Name;
-            _tabs[i].Selected = pages[i].Id == _pageId;
+            var (tab, page) = (_tabs[i], pages[i]);
+            tab.Name = page.Name;
+            tab.Selected = page.Id == _pageId;
+            tab.Status = page.Apps is { } apps ? Strings.Format("Page_Auto", string.Join(", ", apps.Select(a => a.Exe))) : "";
+            tab.Tip = tab.Status.Length > 0 ? $"{page.Name}\n{tab.Status}" : page.Name;
         }
 
         while (_tabs.Count > pages.Count)
@@ -247,8 +253,8 @@ public partial class DashboardView : UserControl
             _narrow = !_narrow;
             PageArea.ColumnDefinitions[1].Width = new GridLength(_narrow ? 0 : 16);
             PageArea.ColumnDefinitions[2].Width = new GridLength(_narrow ? 0 : 280);
-            Grid.SetRow(SideBox, _narrow ? 1 : 0);
-            Grid.SetColumn(SideBox, _narrow ? 0 : 2);
+            Grid.SetRow(Side, _narrow ? 1 : 0);
+            Grid.SetColumn(Side, _narrow ? 0 : 2);
             PaletteColumns = _narrow ? 2 : 1;
             PlaceCards();
         }
@@ -292,6 +298,7 @@ public partial class DashboardView : UserControl
     /// <param name="go">行き先のボタンの字と、押した時にする事(無ければ出さない)。</param>
     private void ShowPageMessage(string? text, (string Label, Action Open)? go = null)
     {
+        AppMoved.Visibility = Visibility.Collapsed;
         PageMessage.Visibility = Show(text is not null);
         PageMessageText.Text = text ?? "";
         PageMessageGo.Visibility = Show(go is not null);
@@ -377,11 +384,12 @@ public partial class DashboardView : UserControl
         _known = host.Settings.Dashboard;
         to.Add(now);
         _fields = null; // 欄も、戻した中身にする
-        if (back.Pages.FirstOrDefault(p => Json(p) != Json(now.Pages.FirstOrDefault(x => x.Id == p.Id))) is { } page)
+        var changed = back.Pages.Where(p => Json(p) != Json(now.Pages.FirstOrDefault(x => x.Id == p.Id))).ToList();
+        if ((changed.Find(p => p.Id == _pageId) ?? changed.FirstOrDefault()) is { } page) // アプリを移すと 2 ページ変わる。開いている方のまま
         {
             _pageId = page.Id;
-            var had = now.Pages.FirstOrDefault(p => p.Id == page.Id)?.Tiles;
-            _tileId = had is null ? null : page.Tiles.FirstOrDefault(t => !had.Contains(t))?.Id ?? _tileId;
+            var was = now.Pages.FirstOrDefault(p => p.Id == page.Id);
+            _tileId = was is null || Json(was.Apps) != Json(page.Apps) ? null : page.Tiles.FirstOrDefault(t => !was.Tiles.Contains(t))?.Id ?? _tileId; // アプリが変わったら、その一覧を見せる
         }
 
         ShowPageMessage(null);
@@ -475,6 +483,58 @@ public partial class DashboardView : UserControl
         ShowPageMessage(null);
         Save(d => d with { Pages = d.Pages.Where(p => p.Id != pageId).ToList() });
     }
+
+    // ===== このページを出すアプリ =====
+
+    /// <summary>そのアプリが前に来たら、開いているページを出す(初めは、離れたら戻す)。ほかのページにあれば「戻す」の設定ごと移して、そう知らせる(1 つの exe は 1 つのページ)。</summary>
+    internal bool AddApp(string text)
+    {
+        var exe = PanelEditor.NormalizeExe(text);
+        if (exe.Length == 0 || _host is null || CurrentPage is not { } page)
+        {
+            return false;
+        }
+
+        ShowPageMessage(null);
+        var from = Dash.Pages.FirstOrDefault(p => p.Apps?.Any(a => a.Exe == exe) == true);
+        if (from?.Id == page.Id)
+        {
+            return true; // もう、このページにある
+        }
+
+        var app = from?.Apps?.First(a => a.Exe == exe) ?? new DashApp { Exe = exe, Back = true };
+        Save(d => ReplacePage(EachApp(d, a => a.Exe == exe ? null : a), page.Id, p => p with { Apps = [.. p.Apps ?? [], app] }));
+        if (from is not null)
+        {
+            AppMovedText.Text = Strings.Format("Rule_Moved", exe, from.Name);
+            AppMoved.Visibility = Visibility.Visible;
+            AppMoved.BringIntoView();
+            Motion.Appear(AppMoved);
+            UIElementAutomationPeer.CreatePeerForElement(AppMovedText)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        }
+
+        return true;
+    }
+
+    internal void RemoveApp(string exe)
+    {
+        ShowPageMessage(null);
+        Save(d => EachApp(d, a => a.Exe == exe ? null : a));
+    }
+
+    /// <summary>そのアプリから離れた時に、前の画面へ戻すか。</summary>
+    internal void SetAppBack(string exe, bool back)
+    {
+        ShowPageMessage(null);
+        Save(d => EachApp(d, a => a.Exe == exe ? a with { Back = back } : a));
+    }
+
+    /// <param name="change">null にした物は外れる。</param>
+    private static Dashboard EachApp(Dashboard d, Func<DashApp, DashApp?> change) =>
+        d with { Pages = [.. d.Pages.Select(p => p.Apps is null ? p : p with { Apps = [.. p.Apps.Select(change).OfType<DashApp>()] })] };
+
+    /// <summary>開いているアプリの一覧を閉じる(Esc)。出ていなければ偽。</summary>
+    internal bool CloseApps() => Editing && Rules.CloseOpen();
 
     // ===== タイルを足す・並べる・外す =====
 
@@ -682,7 +742,7 @@ public partial class DashboardView : UserControl
         Refresh(force: true);
         if (swap)
         {
-            Motion.Appear(_tileId is null ? Palette : EditForm);
+            Motion.Appear(_tileId is null ? Side : EditForm);
         }
     }
 
@@ -697,9 +757,15 @@ public partial class DashboardView : UserControl
         var tile = Selected;
         SideBox.Header = Strings.Get(tile is null ? "Dash_AddHeader" : "Dash_EditHeader");
         SideBox.Tag = tile is null ? Glyphs.Add : Glyphs.Rename;
-        Palette.Visibility = Show(tile is null);
+        AppsBox.Visibility = Palette.Visibility = Show(tile is null);
         EditForm.Visibility = Show(tile is not null);
         ShowPalette(s);
+        Rules.Show(page?.Id ?? "", [.. (page?.Apps ?? []).Select(a => new RuleRow(a.Exe, a.Back))]);
+        if (tile is not null)
+        {
+            Rules.CloseOpen(); // 隠れた一覧が、次の Esc を取らないように
+        }
+
         if (tile is null || page is null)
         {
             _fields = null;

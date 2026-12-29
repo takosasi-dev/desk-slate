@@ -133,6 +133,14 @@
                                                 <TextBlock x:Name="SlotAt" DockPanel.Dock="Right" FontSize="12" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
                                                 <TextBlock Text="{local:Str Slot_Title}" Style="{StaticResource SectionHeader}" />
                                             </DockPanel>
+                                            <!-- ほかのページの固定ボタンが、このマスに出る -->
+                                            <DockPanel x:Name="SlotPin" Margin="0,0,0,14" Visibility="Collapsed">
+                                                <TextBlock DockPanel.Dock="Left" Style="{StaticResource Icon}" FontSize="12" Text="{x:Static local:Glyphs.Pin}" Foreground="{DynamicResource AccentBrush}" Margin="0,2,8,0" VerticalAlignment="Top" />
+                                                <StackPanel>
+                                                    <TextBlock x:Name="SlotPinText" Style="{StaticResource NoteText}" />
+                                                    <Button x:Name="SlotPinOpen" Style="{StaticResource CompactButton}" HorizontalAlignment="Left" Content="{local:Str Pin_Open}" Margin="0,8,0,0" Click="OnOpenPin" />
+                                                </StackPanel>
+                                            </DockPanel>
                                             <Button x:Name="SlotAppButton" Style="{StaticResource CompactButton}" MinHeight="32" HorizontalAlignment="Left" Click="OnSlotApps">
                                                 <StackPanel Orientation="Horizontal">
                                                     <TextBlock Style="{StaticResource Icon}" FontSize="12" Text="{x:Static local:Glyphs.Apps}" Foreground="{DynamicResource AccentBrush}" Margin="0,1,8,0" />

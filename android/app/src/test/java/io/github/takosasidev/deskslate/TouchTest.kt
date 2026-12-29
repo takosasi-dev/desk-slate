@@ -82,14 +82,17 @@ class TouchTest {
     /** 押した・なぞった記録から、離す知らせを除いた物(離す知らせは、触っていなくても何度来てもよい。送る側が 1 回にする)。 */
     private val touched get() = calls.filter { !it.startsWith("end") }
 
-    private fun showDial(level: Int, enabled: Boolean = true) {
-        val dial = PanelButton("vol", 0, 0, "ゲーム", "teal", "game", dial = true)
-        val fit = KeyFit.of(204f, 149f)
+    /** PC から届いている音量(出した後に替えられる)。 */
+    private var dialLevel by mutableStateOf(0)
+
+    private fun showDial(level: Int, enabled: Boolean = true, mid: Boolean = false, lit: Set<String> = emptySet(), fit: KeyFit = KeyFit.of(204f, 149f)) {
+        val dial = PanelButton("vol", 0, 0, "ゲーム", "teal", "game", dial = true, mid = mid)
+        dialLevel = level
         compose.setContent {
             DeskSlateTheme {
                 androidx.compose.foundation.layout.Box(Modifier.size(420.dp, 310.dp)) {
                     ButtonGrid(
-                        PanelPage("p", "P", 2, 2, listOf(dial)), fit, emptyMap(), emptySet(), mapOf("vol" to "45%"), emptySet(), mapOf("vol" to level), emptyMap(), emptyMap(),
+                        PanelPage("p", "P", 2, 2, listOf(dial)), fit, emptyMap(), emptySet(), mapOf("vol" to "45%"), lit, mapOf("vol" to dialLevel), emptyMap(), emptyMap(),
                         holding = null, enabled = enabled, on = actions,
                     )
                 }
@@ -124,6 +127,64 @@ class TouchTest {
         // 0 から 100 が 240dp。120dp なぞったので、指が動き出すまでの遊びの分だけ 50 より少なく上がる
         assertTrue("$values", values.last() in 85..95)
         assertTrue("離した知らせ: $calls", calls.last() == "end vol")
+    }
+
+    /** 声とゲームのつまみ: 値は真ん中からの振れで見せ、軽く押すと真ん中へ戻す(消音の見た目にも、読み上げにもしない)。 */
+    @Test
+    fun 真ん中のあるつまみは_振れた側を見せ_押す案内も真ん中に戻すになる() {
+        showDial(75, mid = true, lit = setOf("vol"))
+        compose.onNodeWithText("+50", useUnmergedTree = true).assertExists()
+        val key = compose.onNode(hasContentDescription("ゲーム"))
+        assertEquals("+50", key.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.StateDescription])
+        val tap = compose.onNode(androidx.compose.ui.test.hasClickAction()).fetchSemanticsNode().config[SemanticsActions.OnClick]
+        assertEquals("真ん中に戻す", tap.label)
+        key.performTouchInput {
+            down(center)
+            repeat(4) { moveBy(Offset(0f, 10.dp.toPx())) }
+            up()
+        }
+        compose.waitForIdle()
+        assertTrue("$calls", touched.isNotEmpty() && touched.all { it.startsWith("move vol ") } && touched.last().substringAfterLast(' ').toInt() < 75)
+    }
+
+    /** 絵の中で、鍵の真ん中より左と右にある、点いた目盛りの色の点の数(真ん中の目盛りは数えない)。 */
+    private fun litSides(): Pair<Int, Int> {
+        val key = compose.onNode(hasContentDescription("ゲーム")).fetchSemanticsNode().boundsInWindow
+        val bitmap = picture()
+        val gap = with(compose.density) { 10.dp.toPx() }
+        fun count(from: Float, to: Float) = (from.toInt() until to.toInt()).sumOf { x ->
+            (key.top.toInt() until key.bottom.toInt()).count { y -> bitmap.getPixel(x, y) == Palette.Accent.toArgb() }
+        }
+        return count(key.left, key.center.x - gap) to count(key.center.x + gap, key.right)
+    }
+
+    /** ボタンに別の「点く」印が足してあっても、消音の灰色にはしない(点いた色のまま)。 */
+    private fun lightsOnlyTheSideItLeansTo(fit: KeyFit) {
+        showDial(75, mid = true, lit = setOf("vol"), fit = fit)
+        litSides().let { (left, right) -> assertTrue("右へ寄せた: 左 $left・右 $right", left == 0 && right > 0) }
+        dialLevel = 25
+        compose.waitForIdle()
+        litSides().let { (left, right) -> assertTrue("左へ寄せた: 左 $left・右 $right", left > 0 && right == 0) }
+    }
+
+    @Test
+    fun 真ん中のあるつまみは_寄せた側の目盛りだけが点く() = lightsOnlyTheSideItLeansTo(KeyFit.of(204f, 149f))
+
+    @Test
+    fun 真ん中のあるつまみは_輪の入らない低い升でも_寄せた側だけが点く() = lightsOnlyTheSideItLeansTo(KeyFit.of(120f, 60f))
+
+    /** 見ないで戻せるように、真ん中の前後 2 では真ん中に吸い付く。その外では吸い付かない。 */
+    @Test
+    fun 真ん中のあるつまみは_真ん中に吸い付いた値を送る() {
+        showDial(60, mid = true)
+        compose.onNode(hasContentDescription("ゲーム")).performTouchInput {
+            down(center)
+            repeat(40) { moveBy(Offset(0f, 1.5.dp.toPx())) }
+            up()
+        }
+        compose.waitForIdle()
+        val sent = touched.map { it.substringAfterLast(' ').toInt() }.toSet()
+        assertTrue("$sent", sent.containsAll(listOf(53, 50, 47)) && sent.none { it in listOf(48, 49, 51, 52) })
     }
 
     /** 下の端を越えてなぞっても 0 で止まる。升の外まで出てよい。 */

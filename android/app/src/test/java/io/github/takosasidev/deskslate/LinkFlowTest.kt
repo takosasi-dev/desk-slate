@@ -41,7 +41,7 @@ class LinkFlowTest {
         nowPlaying = NowPlaying("曲", "歌手", playing = true, positionMs = 10_000, durationMs = 200_000), nowPlayingAt = 1_000,
         mediaRefused = "not_found", textSend = TextSendState(2, TextSend.TYPE, ScanState.SENDING), clip = ClipState(1, ScanState.OK, "文"),
         presetPending = "x", presetRefused = "busy",
-        trail = listOf("p0"), laterPage = "p2", levels = mapOf("b5" to 45), dials = mapOf("b5" to 60), dialing = true, ringing = listOf(Ring("b6", 99)),
+        trail = listOf("p0"), later = listOf(ShowPage("p2")), levels = mapOf("b5" to 45), dials = mapOf("b5" to 60), dialing = true, ringing = listOf(Ring("b6", 99)),
     )
 
     @Test
@@ -95,7 +95,7 @@ class LinkFlowTest {
         assertTrue(st.overlays.isEmpty())
         assertTrue(st.waiting.isEmpty())
         assertNull(st.holding)
-        assertNull("離すのを待っていたページの切り替え", st.laterPage)
+        assertTrue("離すのを待っていた切り替え", st.later.isEmpty())
         assertTrue("動かしかけのつまみ", st.dials.isEmpty() && !st.dialing)
         assertTrue("鳴っているタイマーの帯", st.ringing.isEmpty())
         assertFalse(st.blockedBanner)

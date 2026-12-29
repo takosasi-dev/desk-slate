@@ -54,8 +54,13 @@
                                                            Foreground="{DynamicResource TextMutedBrush}" Opacity="0.4" />
                                             </Grid>
                                             <Rectangle x:Name="Ring" Margin="-3" RadiusX="10" RadiusY="10" Stroke="{DynamicResource AccentBrush}" StrokeThickness="2" Visibility="Hidden" IsHitTestVisible="False" />
-                                            <local:KeyFace x:Name="Key" Look="{Binding Look}" Cell="{Binding Dp}" Pressed="{Binding Pressed}" />
+                                            <local:KeyFace x:Name="Key" Look="{Binding Face}" Cell="{Binding Dp}" Pressed="{Binding Pressed}" />
                                             <Rectangle x:Name="Shine" RadiusX="7" RadiusY="7" Fill="{DynamicResource EdgeHighlightBrush}" Opacity="0" IsHitTestVisible="False" />
+                                            <!-- 固定の印(左下の角に掛ける。右上は注意の印、右下は動作の種類) -->
+                                            <Border x:Name="Pin" Width="16" Height="16" CornerRadius="4" Margin="-5,0,0,-5" HorizontalAlignment="Left" VerticalAlignment="Bottom" Background="{DynamicResource AccentSoftBrush}"
+                                                    BorderBrush="{DynamicResource AccentLineBrush}" BorderThickness="1" IsHitTestVisible="False" Visibility="Collapsed">
+                                                <TextBlock x:Name="PinGlyph" Style="{StaticResource Icon}" FontSize="9" Text="{x:Static local:Glyphs.Pin}" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" />
+                                            </Border>
                                         </Grid>
                                         <ControlTemplate.Triggers>
                                             <Trigger Property="IsMouseOver" Value="True">
@@ -77,8 +82,30 @@
                                                 <Setter TargetName="Slot" Property="Visibility" Value="Visible" />
                                                 <Setter TargetName="Shine" Property="Visibility" Value="Collapsed" />
                                             </DataTrigger>
+                                            <!-- ほかのページの固定ボタンが出るマス: その鍵を薄く見せる。マウスを乗せた時は、置ける所だと分かるように、もっと薄くして「+」を出す -->
+                                            <DataTrigger Binding="{Binding IsFaint}" Value="True">
+                                                <Setter TargetName="Key" Property="Opacity" Value="0.45" />
+                                                <Setter TargetName="Plus" Property="Opacity" Value="0" />
+                                            </DataTrigger>
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding IsFaint}" Value="True" />
+                                                    <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True" />
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter TargetName="Key" Property="Opacity" Value="0.12" />
+                                                <Setter TargetName="Plus" Property="Opacity" Value="1" />
+                                            </MultiDataTrigger>
+                                            <DataTrigger Binding="{Binding Pinned}" Value="True">
+                                                <Setter TargetName="Pin" Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding IsLow}" Value="True">
+                                                <Setter TargetName="Pin" Property="Width" Value="12" />
+                                                <Setter TargetName="Pin" Property="Height" Value="12" />
+                                                <Setter TargetName="PinGlyph" Property="FontSize" Value="7" />
+                                            </DataTrigger>
                                             <DataTrigger Binding="{Binding Dragging}" Value="True">
                                                 <Setter TargetName="Key" Property="Opacity" Value="0" />
+                                                <Setter TargetName="Pin" Property="Visibility" Value="Collapsed" />
                                                 <Setter TargetName="Shine" Property="Visibility" Value="Collapsed" />
                                                 <Setter TargetName="Ring" Property="Visibility" Value="Hidden" />
                                             </DataTrigger>

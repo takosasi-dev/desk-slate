@@ -63,6 +63,26 @@ object Live {
     }
 }
 
+/** 真ん中のあるつまみ(並びの mid): 値は 0〜100 のままで、50 を 0 として、上を +、下を - で見せる。 */
+object MidDial {
+    const val CENTER = 50
+    /** 数字の幅([Fit.units] の数え方で、いちばん長い「-100」)。 */
+    const val UNITS = 2.4f
+    private const val CATCH = 2
+
+    fun number(level: Int): String = ((level - CENTER) * 2).let { if (it > 0) "+$it" else "$it" }
+
+    /** 真ん中の近くでは、真ん中に吸い付く(見ないで戻せるように)。 */
+    fun caught(level: Int): Int = if (level in CENTER - CATCH..CENTER + CATCH) CENTER else level
+
+    /** [i] 番目の目盛りの点き具合(0〜1)。[at] は今の所(目盛りの数え方)、[center] は真ん中の目盛り(いつも点く)。 */
+    fun lit(at: Float, i: Int, center: Int): Float = when {
+        i > center -> (at - i + 1).coerceIn(0f, 1f)
+        i < center -> (i - at + 1).coerceIn(0f, 1f)
+        else -> 1f
+    }
+}
+
 /** 鳴っているタイマー 1 つ。[until] を過ぎたら、PC から何も届かなくても帯を消す。 */
 data class Ring(val buttonId: String, val until: Long)
 

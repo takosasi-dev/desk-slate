@@ -60,6 +60,7 @@ public class VectorTests
             MessageType.ShowPage => MessageJson.Serialize(MessageJson.Deserialize<ShowPageMsg>(payload)),
             MessageType.ButtonLive => MessageJson.Serialize(MessageJson.Deserialize<ButtonLiveMsg>(payload)),
             MessageType.ShowTab => MessageJson.Serialize(MessageJson.Deserialize<ShowTabMsg>(payload)),
+            MessageType.AutoScreen => MessageJson.Serialize(MessageJson.Deserialize<AutoScreenMsg>(payload)),
             MessageType.TimerDone => MessageJson.Serialize(MessageJson.Deserialize<TimerDoneMsg>(payload)),
             MessageType.DialSet => MessageJson.Serialize(MessageJson.Deserialize<DialSetMsg>(payload)),
             MessageType.DialTurn => MessageJson.Serialize(MessageJson.Deserialize<DialTurnMsg>(payload)),
@@ -117,6 +118,7 @@ public class VectorTests
         Assert.Equal(new DialSetMsg("b-dial", 45), MessageJson.Deserialize<DialSetMsg>(P("dial_set")));
         Assert.Equal(new DialTurnMsg("b-turn", -3), MessageJson.Deserialize<DialTurnMsg>(P("dial_turn")));
         Assert.Equal([true, null], MessageJson.Deserialize<PanelLayoutMsg>(P("panel_layout_turn")).Pages[0].Buttons.Select(b => b.Turn));
+        Assert.Equal([(true, true), (true, null)], MessageJson.Deserialize<PanelLayoutMsg>(P("panel_layout_mid")).Pages[0].Buttons.Select(b => (b.Dial, b.Mid)));
         var w = MessageJson.Deserialize<DashDataMsg>(P("dash_data_weather")).Tiles["t-sky"];
         Assert.Equal(("ok", 7.6, "rain", 11, 40), (w.State, w.Value, w.Weather!.Now, w.Weather.Hi, w.Weather.Pop));
         Assert.Equal([new DashWeatherHour("15:00", "rain", 8, 60), new DashWeatherHour("18:00", "cloudy", 6)], w.Weather.Hours);
@@ -151,6 +153,12 @@ public class VectorTests
         Assert.Equal(new ShowPageMsg("p2", true), MessageJson.Deserialize<ShowPageMsg>(Hex(all["show_page_force"], "payloadHex")));
         Assert.Null(MessageJson.Deserialize<ShowPageMsg>(Hex(all["show_page"], "payloadHex")).Force); // 前からの形は force を持たない
         Assert.Equal("mixer", MessageJson.Deserialize<ShowTabMsg>(Hex(all["show_tab"], "payloadHex")).Tab);
+        // 前面のアプリに合わせて替わって戻る(2026-12-25)。前からの形は back を持たない
+        Assert.Equal(new ShowPageMsg("p2", Back: true), MessageJson.Deserialize<ShowPageMsg>(Hex(all["show_page_back"], "payloadHex")));
+        Assert.Null(MessageJson.Deserialize<ShowPageMsg>(Hex(all["show_page_force"], "payloadHex")).Back);
+        Assert.Equal(new AutoScreenMsg("d2", Back: true), MessageJson.Deserialize<AutoScreenMsg>(Hex(all["auto_screen"], "payloadHex")));
+        Assert.Equal(new AutoScreenMsg(Restore: true), MessageJson.Deserialize<AutoScreenMsg>(Hex(all["auto_screen_restore"], "payloadHex")));
+        Assert.Equal((int)MessageType.AutoScreen, all["auto_screen"].GetProperty("type").GetInt32());
         var live = MessageJson.Deserialize<ButtonLiveMsg>(Hex(all["button_live"], "payloadHex")).Values;
         Assert.Equal("", live["b-old"]);
         Assert.Equal("37%", live["b-cpu"]);

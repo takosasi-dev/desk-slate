@@ -105,8 +105,8 @@ internal static partial class Program
         ed.UpdateLayout();
     }
 
-    /// <param name="actsOnly">新しい動作の欄(EditorActShots.cs)だけを写す。</param>
-    private static void EditorShots(AppHost host, string lang, string outDir, string dir, bool actsOnly = false)
+    /// <param name="only">"acts" なら新しい動作の欄(EditorActShots.cs)だけ、"pin" なら固定ボタン(PinShots.cs)だけを写す。</param>
+    private static void EditorShots(AppHost host, string lang, string outDir, string dir, string? only = null)
     {
         var keep = host.Settings;
         Await(host.ApplySettingsAsync(host.Settings with
@@ -162,8 +162,17 @@ internal static partial class Program
             main.Close();
         }
 
-        ActShots(host, view, lang, Four);
-        if (actsOnly)
+        if (only != "pin")
+        {
+            ActShots(host, view, lang, Four);
+        }
+
+        if (only != "acts")
+        {
+            PinShots(host, view, lang, outDir, Four);
+        }
+
+        if (only is "acts" or "pin")
         {
             Done();
             return;

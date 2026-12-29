@@ -147,7 +147,7 @@ public partial class PanelEditor
                 _kinds[(d.Id, isLong, before.Key)] = now!;
             }
 
-            var next = turned ?? kept ?? item.Make(folder?.Id ?? DefaultPageId());
+            var next = WithVoice(turned ?? kept ?? item.Make(folder?.Id ?? DefaultPageId()), _host);
             PartOf(isLong) = 0;
             var icon = next is OpenAction { Kind: "app", Target.Length: > 0 } ? PanelLimits.ExeIcon : null; // 前に書いたアプリに戻した時は、アイコンも戻す
             Apply(x => isLong ? With(x, isLong, next) : ActionCatalog.Dress(x with { Action = next }, before, item, folder?.Name, icon), folder);
@@ -238,13 +238,13 @@ public partial class PanelEditor
 
     // ===== 作る・動かす・写す =====
 
-    /// <summary>今のページで、そのマスか、塞がっていれば次の空のマス。</summary>
-    internal (int Row, int Col)? FreeSlot(int row, int col) => CurrentPage is { } page ? PanelEdit.FreeSlot(page, row, col) : null;
+    /// <summary>今のページで、指されたマス at か、次の空のマス(PanelEdit.FreeSlot)。</summary>
+    internal (int Row, int Col)? FreeSlot((int Row, int Col)? at = null) => _host is { } host && CurrentPage is { } page ? PanelEdit.FreeSlot(host.Settings.Panel, page, at) : null;
 
     /// <summary>一覧で動作を選んだ: 選んでいる空のマスか、最初の空のマスに置く。</summary>
     private void PlaceAction(ActionItem item)
     {
-        if ((_slot ?? FreeSlot(0, 0)) is { } at)
+        if ((_slot ?? FreeSlot()) is { } at)
         {
             CreateAt(at.Row, at.Col, item);
         }
@@ -259,7 +259,7 @@ public partial class PanelEditor
     {
         if (NewFolder(item, out var folder))
         {
-            Create([new PanelButtonDef { Label = folder?.Name ?? item.Name, Color = item.Color, Icon = item.Icon, Live = item.Live, Action = item.Make(folder?.Id ?? DefaultPageId()) }], row, col, folder);
+            Create([new PanelButtonDef { Label = folder?.Name ?? item.Label, Color = item.Color, Icon = item.Icon, Live = item.Live, Action = WithVoice(item.Make(folder?.Id ?? DefaultPageId()), _host) }], row, col, folder);
             Inspector.FocusNeed();
         }
     }
@@ -326,7 +326,7 @@ public partial class PanelEditor
         var (added, drafts, full, panel) = (new List<PanelButtonDef>(), _drafts, false, PanelEdit.AddPage(host.Settings.Panel, folder));
         foreach (var b in buttons)
         {
-            if (PanelEdit.FreeSlot(page with { Buttons = [.. page.Buttons, .. added] }, row, col) is not { } at)
+            if (PanelEdit.FreeSlot(panel, page with { Buttons = [.. page.Buttons, .. added] }, (row, col)) is not { } at)
             {
                 full = true;
                 break;
@@ -401,7 +401,7 @@ public partial class PanelEditor
         if (clip.Draft is { } draft)
         {
             drafts = drafts.SetItem(copy.Id, PanelEdit.Copy(draft, row, col) with { Id = copy.Id });
-            copy = PanelEdit.IsBlank(copy.Action, clip.From) ? copy with { Action = PanelEdit.Blank(pageId) } : copy; // 仮の動作は、置いたページで何も起きない形に
+            copy = PanelEdit.IsBlank(clip.Saved, copy.Action, clip.From) ? copy with { Action = PanelEdit.Blank(pageId) } : copy; // 仮の動作は、置いたページで何も起きない形に
         }
 
         Save(p => PanelEdit.AddButton(p, pageId, copy), drafts);
@@ -411,8 +411,7 @@ public partial class PanelEditor
     /// <summary>選んでいる空のマス、ボタンの上なら次の空のマスに置く。空きが無ければ文を出す。</summary>
     private void PlaceNear(Taken clip)
     {
-        var (row, col) = _slot ?? (_draft is { } d ? (d.Row, d.Col) : (0, 0));
-        if (FreeSlot(row, col) is { } at)
+        if (FreeSlot(_slot ?? (_draft is { } d ? (d.Row, d.Col) : null)) is { } at)
         {
             Place(clip, at.Row, at.Col);
         }
@@ -453,13 +452,22 @@ public partial class PanelEditor
 
     private void OnDuplicate(object sender, RoutedEventArgs e) => DuplicateSelected();
 
-    /// <summary>消して、空いたマスを選ぶ(そこから続けてキーで動ける)。</summary>
+    /// <summary>消して、空いたマスを選ぶ(そこから続けてキーで動ける)。固定ボタンで、ほかのページからも消えたなら、そう知らせる。</summary>
     private void RemoveButton(PanelButtonDef b)
     {
         if (_pageId is { } pageId)
         {
-            Save(p => PanelEdit.RemoveButton(p, pageId, b.Id));
+            var gone = ShownElsewhere(x => x.Button.Id == b.Id);
+            if (!Save(p => PanelEdit.RemoveButton(p, pageId, b.Id)))
+            {
+                return; // 外で並びが変わっていて、消さなかった
+            }
+
             Select(null, (b.Row, b.Col));
+            if (gone)
+            {
+                SayDeleted(LabelOf(b), gone);
+            }
         }
     }
 
@@ -499,12 +507,13 @@ public partial class PanelEditor
     /// <summary>マスの右クリック(とメニューのキー)の中身。</summary>
     internal ContextMenu CellMenu()
     {
-        var any = _draft is not null;
+        var (any, pinned) = (_draft is not null, _draft is { Pinned: true });
         return MixerDesk.Menu(
             (Glyphs.Copy, Strings.Get("Tip_Copy"), any, CopySelected),
             (Glyphs.Cut, Strings.Get("Tip_Cut"), any, CutSelected),
             (Glyphs.Paste, Strings.Get("Tip_Paste"), _clip is not null, Paste),
             (Glyphs.Layers, Strings.Get("Btn_Copy"), any, DuplicateSelected),
+            (pinned ? Glyphs.Unpin : Glyphs.Pin, Strings.Get(pinned ? "Mixer_Unpin" : "Pin_All"), any, () => SetPinned(!pinned)),
             (Glyphs.Delete, Strings.Get("Confirm_DeleteOk"), any, AskDeleteButton));
     }
 }

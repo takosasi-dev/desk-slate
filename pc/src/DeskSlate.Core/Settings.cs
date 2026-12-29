@@ -1,6 +1,7 @@
 // PC 側の設定(仕様書 §9.2)。既定値と、範囲の外の値を既定に直す決まりを持つ。
 // panel は PanelModel.cs、dashboard と monitors は DashboardModel.cs の型。
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace DeskSlate.Core;
 
@@ -87,6 +88,10 @@ public sealed record Settings
 
     /// <summary>既定の再生デバイスが替わったら、そのデバイスのプリセットを自動で当てる(2026-12-07、依頼者の判断。既定 偽)。MixerService。</summary>
     public bool MixerAutoPreset { get; init; }
+
+    /// <summary>声とゲームの音のつまみで下げて、まだ返していない音量(2026-12-26。無ければ書かない)。落ちた後の起動で返すために残す。MixerService.Balance.cs。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<OwedVolume>? MixerOwed { get; init; }
     public Dashboard Dashboard { get; init; } = new();
     public IReadOnlyList<MonitorDef> Monitors { get; init; } = [];
     public bool SensorHostEnabled { get; init; }
@@ -133,6 +138,7 @@ public sealed record Settings
             MixerHidden = Texts(MixerHidden),
             MixerPresets = presets,
             MixerCurrentPreset = presets.Any(p => p.Id == MixerCurrentPreset) ? MixerCurrentPreset! : "", // 消したプリセットは指さない
+            MixerOwed = OwedVolume.Clean(MixerOwed),
             Panel = (Panel ?? d.Panel).Normalize(),
             Counters = TimerAction.Normal(Counters),
             Dashboard = (Dashboard ?? d.Dashboard).Normalize(),

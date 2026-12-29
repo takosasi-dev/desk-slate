@@ -3,7 +3,9 @@
 // 状態は Connector が持つ。ここが覚えるのは、開いている小窓と、パッドと読み取りの見方だけ。時計と電池は DeviceClock.kt。
 package io.github.takosasidev.deskslate
 
+import android.app.Activity
 import android.content.res.Configuration
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -64,6 +66,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -100,6 +103,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -159,6 +163,7 @@ fun TabsScreen(ui: UiState, connector: Connector) = CompositionLocalProvider(Loc
 /** 中身はいつも同じ場所に置く(回転しても、撮った写真や打ちかけの欄を作り直さない)。 */
 @Composable
 private fun TabsFrame(ui: UiState, connector: Connector) {
+    if (Standby.staysLit(ui, typing = rememberTyping())) KeepScreenOn()
     val visible = remember(ui.features) { Tabs.visible(ui.features) }
     // 向きは端末(画面を分けている時は窓)の向きで決める。キーボードが出て高さが縮んでも、置き方を変えない
     val portrait = LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT
@@ -167,6 +172,7 @@ private fun TabsFrame(ui: UiState, connector: Connector) {
     var sheet by rememberSaveable { mutableStateOf<Sheet?>(null) }
     var seen by rememberSaveable { mutableLongStateOf(0L) }
     val open = { s: Sheet ->
+        connector.opened()
         seen = ui.alertAt
         sheet = s
     }
@@ -250,6 +256,16 @@ private fun TabsFrame(ui: UiState, connector: Connector) {
                 }
             }
         }
+    }
+}
+
+/** 置いてある間だけ、画面を点けたままにする(FR-22)。 */
+@Composable
+private fun KeepScreenOn() {
+    val window = (LocalContext.current as? Activity)?.window
+    DisposableEffect(window) {
+        window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
 }
 

@@ -861,6 +861,18 @@ internal static partial class Program
             Read();
             Check(Card("a").Current, "札の印も戻る");
 
+            // 使用中の物が無い所から当てて消し、音量を当てる前へ戻してから、消した物も戻す: 使用中にはしない(今の音量が、戻した中身へ書き戻される)
+            host.Mixer!.SetCurrent(new MixerPreset());
+            audio.Change(x => x with { MasterVolume = 0.11f });
+            var gone = Saved("a");
+            Check(host.Mixer.ApplyPreset(gone) is null && WaitFor(() => host.Settings.MixerCurrentPreset == "a"), "当てる");
+            mv.DeletePreset("a");
+            Read();
+            Check(host.Mixer.Undo() is null && mv.RestorePreset("a"), "音量を戻し、消した物も戻す");
+            Linger(300);
+            Read(2);
+            Check(Same(Saved("a"), gone) && host.Settings.MixerCurrentPreset.Length == 0 && !Card("a").Current, $"戻した中身は変わらず、使用中にもならない: {Saved("a").MasterVolume}/{host.Settings.MixerCurrentPreset}");
+
             // 8 個: 消した所に新しく保存したら、もう戻せない(理由を出す)。1 つ空ければ戻せる
             Await(host.ApplySettingsAsync(s => s with { MixerPresets = [a, b, c, .. Enumerable.Range(4, 5).Select(i => FakePreset($"p{i}", $"p{i}", "dev-b", "Headphones (USB DAC)", 1))] }));
             Read();

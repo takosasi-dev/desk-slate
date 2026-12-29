@@ -71,11 +71,17 @@ public enum ObsLink
 /// <param name="Inputs">消音のある入力の名前(つながっていない間は空)。</param>
 public sealed record ObsStatus(ObsLink Link, IReadOnlyList<string> Scenes, IReadOnlyList<string> Inputs);
 
+/// <summary>残ったリプレイ。保存先のパスは持たない。</summary>
+/// <param name="At">最後に残った時刻。</param>
+/// <param name="Count">リプレイが始まってから残った数。</param>
+public sealed record ObsReplays(DateTimeOffset At, int Count);
+
 /// <summary>ボタンに出す物。</summary>
 /// <param name="Lit">点ける。</param>
 /// <param name="Text">出す字。無ければ null。</param>
-/// <param name="Next">次に Text が変わるまで。変わらないなら null。</param>
-public readonly record struct ObsLook(bool Lit, string? Text = null, TimeSpan? Next = null)
+/// <param name="Next">次に Text か Lit が変わるまで。変わらないなら null。</param>
+/// <param name="Saved">replaySave だけ: 残ったリプレイ(まだ 1 本も無ければ null)。字にするのは、言葉を知っている LiveValues。</param>
+public readonly record struct ObsLook(bool Lit, string? Text = null, TimeSpan? Next = null, ObsReplays? Saved = null)
 {
     /// <summary>つながっていない間: 点けず、時間を出す動作だけ「—」。</summary>
     public static ObsLook Offline(ObsAction a) => new(false, a.Timed ? LiveValues.Missing : null);

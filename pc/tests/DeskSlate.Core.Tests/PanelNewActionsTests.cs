@@ -774,6 +774,17 @@ public sealed class NewLiveValuesTests : IDisposable
         Assert.Equal(1, _audio.Reads);
     }
 
+    [Theory]
+    [InlineData("preset")]
+    [InlineData("output")]
+    [InlineData("dial")]
+    [InlineData("balance")]
+    public void ミキサーの状態で点くボタンは_1_つだけでも_今の状態を読んでから点ける(string command)
+    {
+        Snap(Button("b", new AudioAction { Command = command, Preset = "p1", Target = "chrome.exe", Device = new DeviceRef { Id = "dev-1" } }));
+        Assert.Equal(1, _audio.Reads);
+    }
+
     [Fact]
     public void トグルの次の側は_今の消音を読み直して決める()
     {

@@ -212,8 +212,11 @@ internal static partial class Program
         }
 
         ActNew(view, ed, "obsReplaySave", row: 2);
+        Check(HandCell(ed, 2, 0).Look is { Lit: false, Value: null }, "リプレイの保存: まだ 1 本も無い間は、値が無い");
         ed.Board.LitView.IsChecked = true;
-        Check(!HandCell(ed, 2, 0).Look!.Lit && HandCell(ed, 0, 0).Look!.Lit, "下絵の「点いた時」: リプレイの保存は点かない");
+        Check(HandCell(ed, 2, 0).Look is { Lit: true, Value: { Length: > 0 } saved } && saved == Strings.Get("Live_SampleSaved") && HandCell(ed, 0, 0).Look!.Lit, "下絵の「点いた時」: リプレイの保存も点き、時刻と数の見本が出る");
+        ed.Apply(d => d with { Live = "clock" });
+        Check(HandCell(ed, 2, 0).Look is { Lit: true, Value: "12:34" }, "値を選んであれば、そちらを出す(端末と同じ)");
         ed.Board.OffView.IsChecked = true;
 
         // 最近の操作の文

@@ -99,6 +99,10 @@ class ShotsTest {
             "home-empty" to { HomeScreen(Samples.home(), it) },
             "pairing" to { PairingScreen(UiState(screen = Screen.PAIRING, busy = true, pairCode = "482913"), it) },
             "standby" to { StandbyClock(panel.copy(link = Link.LOST)) {} },
+            "standby-on" to { StandbyClock(panel.copy(lit = panel.lit + "bath" + "noodle", levels = panel.levels + ("noodle" to 100))) {} },
+            "standby-song" to { StandbyClock(panel.copy(lit = emptySet())) {} },
+            "standby-timer" to { StandbyClock(panel.copy(nowPlaying = null)) {} },
+            "standby-plain" to { StandbyClock(panel.copy(nowPlaying = null, lit = emptySet())) {} },
         )
     }
 

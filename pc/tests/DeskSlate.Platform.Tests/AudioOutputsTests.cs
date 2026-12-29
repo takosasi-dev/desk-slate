@@ -71,5 +71,13 @@ public class AudioOutputsTests
         Assert.All(new CoreAudioDevice().Read().Sessions, s => Assert.Equal(s.Exe, s.ExePath is null ? null : Path.GetFileName(s.ExePath).ToLowerInvariant()));
     }
 
+    /// <summary>Windows が音量を覚える単位が取れる(つまみが、下げた音量を本人へ返すのに使う)。同じ単位の物は、番号だけが違う。</summary>
+    [Fact]
+    public void 音量を覚える単位は_システムの音のほかの全部のセッションで取れる()
+    {
+        Assert.All(new CoreAudioDevice().Read().Sessions, s => Assert.Equal(s.IsSystem, s.Unit is null));
+        Assert.All(new CoreAudioDevice().Read().Sessions.Where(s => s.Unit is not null), s => Assert.StartsWith(s.Unit!, s.Id, StringComparison.Ordinal));
+    }
+
     // SetDefault の本物は、無い ID でもテストでは呼ばない(非公開の口なので、どう振る舞うかを依頼者の機械で試さない)
 }

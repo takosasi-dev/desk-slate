@@ -50,6 +50,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,11 +68,11 @@ private const val TICKS = 25
 
 /**
  * [name] は読み上げの名前、[level] は 0〜100(負なら、今は動かせない)。[muted] の間は灰色にし、記号を消音の物に替える(色だけに頼らない)。
- * なぞっている間は鍵が沈んだまま。押した事にはしない。
+ * なぞっている間は鍵が沈んだまま。押した事にはしない。[mid] は真ん中のあるつまみ([MidDial]): 真ん中から動かした側へ点き、軽く押すと真ん中へ戻る。
  */
 @Composable
 internal fun DialKey(
-    name: String, label: String, color: Color, glyph: ImageVector?, art: ImageBitmap?, level: Int, muted: Boolean, fit: KeyFit, enabled: Boolean, modifier: Modifier,
+    name: String, label: String, color: Color, glyph: ImageVector?, art: ImageBitmap?, level: Int, muted: Boolean, mid: Boolean, fit: KeyFit, enabled: Boolean, modifier: Modifier,
     onPress: () -> Unit, onMove: (Int) -> Unit, onEnd: () -> Unit,
 ) {
     val alive = level >= 0
@@ -80,34 +81,34 @@ internal fun DialKey(
     val colors = remember(color) { tinted(color) }
     val dial = remember(fit, label.isBlank()) { DialFit.of(fit, label.isNotBlank()) }
     val ink = animateColorAsState(if (muted) Palette.TextMuted else color, tween(180), label = "dialInk")
-    val tap = stringResource(if (muted) R.string.mixer_unmute_desc else R.string.mixer_mute_desc, name)
+    val tap = if (mid) stringResource(R.string.panel_dial_center) else stringResource(if (muted) R.string.mixer_unmute_desc else R.string.mixer_mute_desc, name)
     KeyBody(
         { colors }, press, modifier,
         Modifier.press(press, enabled) { pos.dragging }.clickable(null, indication = null, enabled = enabled, onClickLabel = tap, role = Role.Button, onClick = onPress), padding = 0.dp,
     ) {
         FaderArea(
-            stringResource(R.string.mixer_volume_desc, name), maxOf(0, level), pos, enabled && alive, vertical = true, knob = 0.dp,
-            onMove = onMove,
+            if (mid) name else stringResource(R.string.mixer_volume_desc, name), maxOf(0, level), pos, enabled && alive, vertical = true, knob = 0.dp,
+            onMove = { onMove(if (mid) MidDial.caught(it) else it) },
             onRelease = {
                 press.up() // 組み直しを待たない(すばやくはじくと、始まりと終わりが同じコマに収まって、なぞった事に気づけない)
                 onEnd()
             },
-            modifier = Modifier.fillMaxSize(), travel = TRAVEL,
+            modifier = if (mid && alive) Modifier.fillMaxSize().semantics { stateDescription = MidDial.number(level) } else Modifier.fillMaxSize(), travel = TRAVEL,
         ) {}
         Box(Modifier.fillMaxSize().clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
             val soft = Modifier.alpha(if (alive) 1f else 0.55f)
             if (dial == null) {
                 Box(soft.padding(horizontal = KeyFit.PAD.dp)) {
-                    ValueFace(label, fit, 1.8f, if (muted) Palette.TextMuted else Palette.Text.copy(alpha = 0.82f), if (muted || art != null || glyph != null) { side -> DialMark(glyph, art, muted, side) } else null) {
-                        DialNumber(pos, alive, it, muted)
+                    ValueFace(label, fit, if (mid) MidDial.UNITS else 1.8f, if (muted) Palette.TextMuted else Palette.Text.copy(alpha = 0.82f), if (muted || art != null || glyph != null) { side -> DialMark(glyph, art, muted, side) } else null) {
+                        DialNumber(pos, alive, it, muted, mid)
                     }
                 }
-                if (alive) LevelLine({ pos.shown.value / 100f }, { ink.value }, Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp))
+                if (alive) LevelLine({ pos.shown.value / 100f }, { ink.value }, Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp), from = if (mid) 0.5f else 0f)
             } else Column(soft, horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.size((dial.radius * 2).dp, (dial.radius * (1 + DialFit.FOOT)).dp), contentAlignment = Alignment.TopCenter) {
-                    Canvas(Modifier.fillMaxSize()) { drawDial(if (alive) pos.shown.value else null, dial.radius.dp.toPx(), ink.value) }
+                    Canvas(Modifier.fillMaxSize()) { drawDial(if (alive) pos.shown.value else null, dial.radius.dp.toPx(), ink.value, mid) }
                     Column(Modifier.padding(top = (dial.radius - dial.middle / 2).dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        DialNumber(pos, alive, dial.number, muted)
+                        DialNumber(pos, alive, if (mid) dial.number * DialFit.MID else dial.number, muted, mid)
                         DialMark(glyph, art, muted, dial.glyph.dp)
                     }
                 }
@@ -129,9 +130,9 @@ private fun DialLabel(label: String, fit: KeyFit, color: Color) {
 
 /** 数字だけを組み直すために分ける(なめらかに動く間、毎回変わる)。 */
 @Composable
-private fun DialNumber(pos: FaderPos, alive: Boolean, size: Float, muted: Boolean) {
+private fun DialNumber(pos: FaderPos, alive: Boolean, size: Float, muted: Boolean, mid: Boolean) {
     Text(
-        if (alive) pos.number.toString() else DashFormat.NONE, fontSize = dpSp(size), lineHeight = dpSp(size * ValueFit.LINE), fontFamily = FontFamily.Monospace,
+        if (!alive) DashFormat.NONE else if (mid) MidDial.number(pos.number) else pos.number.toString(), fontSize = dpSp(size), lineHeight = dpSp(size * ValueFit.LINE), fontFamily = FontFamily.Monospace,
         fontWeight = FontWeight.SemiBold, color = if (muted) Palette.TextMuted else Palette.Text, maxLines = 1, softWrap = false,
     )
 }
@@ -253,13 +254,13 @@ internal fun TurnKey(
     }
 }
 
-/** 目盛りの輪と、今の所を指す線の付いたつまみ。[value] は 0〜100、動かせない時は null(輪もつまみの線も点けない)。 */
-private fun DrawScope.drawDial(value: Float?, r: Float, ink: Color) {
+/** 目盛りの輪と、今の所を指す線の付いたつまみ。[value] は 0〜100、動かせない時は null(輪もつまみの線も点けない)。[mid] なら真ん中から点く。 */
+private fun DrawScope.drawDial(value: Float?, r: Float, ink: Color, mid: Boolean) {
     val c = Offset(size.width / 2, r)
     val w = maxOf(2.dp.toPx(), r * 0.055f)
     val off = Palette.Text.copy(alpha = 0.14f)
     for (i in 0 until TICKS) {
-        val lit = if (value == null) 0f else (value / 100f * TICKS - i).coerceIn(0f, 1f)
+        val lit = if (value == null) 0f else if (mid) MidDial.lit(value / 100f * (TICKS - 1), i, TICKS / 2) else (value / 100f * TICKS - i).coerceIn(0f, 1f)
         val d = towards(i / (TICKS - 1f))
         drawLine(lerp(off, ink, lit), c + d * (r * 0.81f), c + d * (r - w / 2), w, StrokeCap.Round)
     }
@@ -305,6 +306,6 @@ private fun towards(f: Float): Offset = Math.toRadians(135.0 + 270.0 * f).let { 
 
 /** 鍵の下の縁の細い線。[fraction](0〜1)と [color] は描く時に読む。 */
 @Composable
-internal fun LevelLine(fraction: () -> Float, color: () -> Color, modifier: Modifier) {
-    Canvas(modifier.fillMaxWidth().padding(bottom = 5.dp).height(3.dp)) { levelLine(Offset.Zero, size.width, fraction(), color()) }
+internal fun LevelLine(fraction: () -> Float, color: () -> Color, modifier: Modifier, from: Float = 0f) {
+    Canvas(modifier.fillMaxWidth().padding(bottom = 5.dp).height(3.dp)) { levelLine(Offset.Zero, size.width, fraction(), color(), from) }
 }

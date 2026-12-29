@@ -36,6 +36,8 @@ object DsType {
     const val DIAL_SET = 0x5D
     /** 端末 → PC。キーのつまみのボタンをなぞった段の数。断られたら Reject(forType 0x5E)。 */
     const val DIAL_TURN = 0x5E
+    /** PC → 端末。前面のアプリに合わせて、ダッシュボードのページへ替わる・前の画面へ戻す。 */
+    const val AUTO_SCREEN = 0x5F
     const val MIXER_STATE = 0x60
     const val MIXER_SET = 0x61
     /** 端末 → PC。保存したミキサーのプリセットを選ぶ。断られたら Reject(forType 0x62)。 */
@@ -286,7 +288,7 @@ data class DashData(val at: String?, val tiles: Map<String, DashTileValue>) {
 }
 
 /** 知らせ(0x72)。[kind] は monitor か quake(知らない物もそのまま)。 */
-data class DashAlert(val tileId: String, val kind: String, val text: String) {
+data class DashAlert(val tileId: String, val kind: String, val text: String) : AutoMove {
     companion object {
         fun parse(p: ByteArray): DashAlert = Messages.json(p) { DashAlert(it.getString("tileId"), it.getString("kind"), it.optString("text", "")) }
     }
@@ -388,11 +390,12 @@ data class PadResult(val ok: Boolean, val reason: String?) {
  * (無ければ普段のまま)。[art] はボタンの絵(ButtonArt)の印で、16 進の小文字 16 桁(形の違う物は null)。[long] は長く押した時に動く物があるボタン。
  * [onArt] は状態が真の間の絵の印。[dial] は音量のつまみ(上下になぞると DialSet、軽く押すと ButtonPress = 消音)。
  * [turn] はキーのつまみ(上下になぞると DialTurn、軽く押すと ButtonPress。どのキーかは届かない)。
+ * [mid] は真ん中(50)から上下へ振れる音量のつまみ(いつも [dial] と一緒。軽く押すと真ん中へ戻る)。
  */
 data class PanelButton(
     val id: String, val row: Int, val col: Int, val label: String, val color: String, val icon: String?, val hold: Boolean = false,
     val onLabel: String? = null, val onColor: String? = null, val onIcon: String? = null, val art: String? = null, val long: Boolean = false,
-    val onArt: String? = null, val dial: Boolean = false, val turn: Boolean = false,
+    val onArt: String? = null, val dial: Boolean = false, val turn: Boolean = false, val mid: Boolean = false,
 )
 
 /** [folder] はフォルダのページ: ページの並びには出さず、ボタン(ShowPage の force)で開いた時だけ出す。 */
@@ -413,7 +416,7 @@ data class PanelLayout(val pages: List<PanelPage>) {
 
         /**
          * 必須の項目(ページの id・name・rows・cols・buttons、ボタンの id・row・col・label・color)が無ければ ProtocolException。知らない項目は無視。
-         * hold・long・dial・turn とページの folder は真の時だけ真(無い・null・真偽でない値は偽。PC は偽なら書かない)。onLabel・onColor・onIcon・art・onArt は無くてよい
+         * hold・long・dial・turn・mid とページの folder は真の時だけ真(無い・null・真偽でない値は偽。PC は偽なら書かない)。onLabel・onColor・onIcon・art・onArt は無くてよい
          * (文字でない値は無いものとする。古い PC は書かない)。
          */
         fun parse(p: ByteArray): PanelLayout = Messages.json(p) { o ->
@@ -429,7 +432,7 @@ data class PanelLayout(val pages: List<PanelPage>) {
                         PanelButton(
                             b.getString("id"), b.getInt("row"), b.getInt("col"), b.getString("label"), b.getString("color"), b.optText("icon"), b.opt("hold") == true,
                             b.opt("onLabel") as? String, b.opt("onColor") as? String, b.opt("onIcon") as? String,
-                            artMark(b.opt("art")), b.opt("long") == true, artMark(b.opt("onArt")), b.opt("dial") == true, b.opt("turn") == true,
+                            artMark(b.opt("art")), b.opt("long") == true, artMark(b.opt("onArt")), b.opt("dial") == true, b.opt("turn") == true, b.opt("mid") == true,
                         )
                     }.filter { it.row in 0 until rows && it.col in 0 until cols }
                     PanelPage(pg.getString("id"), pg.getString("name"), rows, cols, buttons, pg.opt("folder") == true)
@@ -468,11 +471,22 @@ data class ButtonResult(val pressId: Long, val ok: Boolean, val reason: String?,
     }
 }
 
-/** ページの切り替え(0x54)。前面のアプリに合わせた物と、[force] が真のボタン(ページへ移る)からの物。 */
-data class ShowPage(val pageId: String, val force: Boolean = false) {
+/** 利用者が触らなくても画面が替わる知らせ(前面のアプリに合わせた切り替えと、DashAlert。受けた後の決まりは AutoLogic.kt)。 */
+sealed interface AutoMove
+
+/** ページの切り替え(0x54)。前面のアプリに合わせた物([back] が真なら、離れた時に戻す)と、[force] が真のボタン(ページへ移る)からの物。 */
+data class ShowPage(val pageId: String, val force: Boolean = false, val back: Boolean = false) : AutoMove {
     companion object {
-        /** force は無い・null・真偽でない値ならどれも偽(PC は null を書かない)。 */
-        fun parse(p: ByteArray): ShowPage = Messages.json(p) { ShowPage(it.getString("pageId"), it.opt("force") == true) }
+        /** force と back は無い・null・真偽でない値ならどれも偽(PC は null を書かない)。 */
+        fun parse(p: ByteArray): ShowPage = Messages.json(p) { ShowPage(it.getString("pageId"), it.opt("force") == true, it.opt("back") == true) }
+    }
+}
+
+/** ダッシュボードの [dashPageId] へ替わる([back] が真なら、離れた時に戻す)・覚えた画面へ戻す([restore])(0x5F)。両方あれば、戻してから替わる。 */
+data class AutoScreen(val dashPageId: String? = null, val back: Boolean = false, val restore: Boolean = false) : AutoMove {
+    companion object {
+        /** どれも無くてよい。形の違う値は無い物とする。 */
+        fun parse(p: ByteArray): AutoScreen = Messages.json(p) { AutoScreen(it.opt("dashPageId") as? String, it.opt("back") == true, it.opt("restore") == true) }
     }
 }
 

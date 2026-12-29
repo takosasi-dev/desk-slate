@@ -1,4 +1,4 @@
-// 端末側の入口: 窓(端末の帯を隠す・PC に起こされたら画面を点ける・触らない間は暗くする・PC を待つ間は時計を重ねる)、ホーム(状態の灯のカード・PC の一覧・空の絵)、ペアリング(6 桁の升)。
+// 端末側の入口: 窓(端末の帯を隠す・PC に起こされたら画面を点ける・触らない間は暗くする・時計を重ねる)、ホーム(状態の灯のカード・PC の一覧・空の絵)、ペアリング(6 桁の升)。
 // つながった後の画面は Shell.kt、設定(SettingsScreen.kt)は上に重ねる。状態は Connector が持つ。
 // 起動画面は起動用のテーマの窓の地で出し、onCreate で普段のテーマに戻す(Android 7 には SplashScreen の API が無い)。
 package io.github.takosasidev.deskslate
@@ -46,6 +46,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -68,14 +69,18 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import io.github.takosasidev.deskslate.link.PcEntry
+import kotlinx.coroutines.delay
 import java.text.DateFormat
 import java.util.Date
+
+/** キーボードが消えてから、閉じたと見るまで。別のキーボードに持ち替える間は、高さが一瞬だけ 0 になる(その隙に画面を替えると、打ちかけの物が消える)。 */
+private const val KEYS_GONE_MS = 500L
 
 class MainActivity : ComponentActivity() {
     private lateinit var connector: Connector
     /** 前に出てから、つなぎ始めの合図を出したか。 */
     private var fronted = false
-    /** 最後に触った・画面に戻った時刻(PC を待つ間の時計を出すまでを数える)。 */
+    /** 最後に触った・画面に戻った時刻(画面いっぱいの時計を出すまでを数える)。指が触れている間は Standby.FINGER。 */
     private var touchedAt by mutableLongStateOf(0L)
     /** 画面いっぱいの時計が出ている。 */
     private var covered = false
@@ -102,6 +107,11 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(ui.wakeScreen) { applyWakeScreen(ui.wakeScreen) }
                 LaunchedEffect(ui.fullScreen) { applyBars(ui.fullScreen) }
                 LaunchedEffect(ui.dimAfterMin, ui.alertAt) { stayBright() }
+                val typing = rememberTyping()
+                LaunchedEffect(typing) {
+                    if (!typing) delay(KEYS_GONE_MS)
+                    connector.typing(typing)
+                }
                 // 設定を開いて戻る・タブを替える間も、打ちかけの物や選んだ見方(rememberSaveable)を残す
                 val saved = rememberSaveableStateHolder()
                 // タブの画面での戻る操作は既定のまま(アプリを閉じる → onStop で Bye を送って切る)
@@ -110,13 +120,15 @@ class MainActivity : ComponentActivity() {
                 }
                 val standby = rememberStandby(ui) { touchedAt }
                 SideEffect { covered = standby }
-                Box(if (standby) Modifier.clearAndSetSemantics {} else Modifier) {
-                    when {
-                        ui.settingsOpen -> SettingsScreen(ui, connector)
-                        ui.screen == Screen.PAIRING -> PairingScreen(ui, connector)
-                        ui.screen == Screen.TABS -> saved.SaveableStateProvider(Screen.TABS) { TabsScreen(ui, connector) }
-                        // 覚えておく物が無いので、時計の下では消す(灯の明滅を続けない)
-                        !standby -> HomeScreen(ui, connector)
+                CompositionLocalProvider(LocalCovered provides standby) {
+                    Box(if (standby) Modifier.clearAndSetSemantics {} else Modifier) {
+                        when {
+                            ui.settingsOpen -> SettingsScreen(ui, connector)
+                            ui.screen == Screen.PAIRING -> PairingScreen(ui, connector)
+                            ui.screen == Screen.TABS -> saved.SaveableStateProvider(Screen.TABS) { TabsScreen(ui, connector) }
+                            // 覚えておく物が無いので、時計の下では消す(灯の明滅を続けない)
+                            !standby -> HomeScreen(ui, connector)
+                        }
                     }
                 }
                 // 時計の間の「戻る」は、時計を消すだけ。時計が出てから加えて、下に残した小窓より先に受ける
@@ -145,12 +157,20 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         clock.removeCallbacks(idle)
+        // 触れたまま別の窓が前に来ると、離れた知らせが来ないことがある
+        dim.left()
+        connector.left()
     }
 
     override fun dispatchTouchEvent(e: MotionEvent): Boolean {
         val pass = dim.touch(down = e.actionMasked == MotionEvent.ACTION_DOWN, up = e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL)
         if (e.actionMasked != MotionEvent.ACTION_MOVE) stayBright()
-        return !pass || super.dispatchTouchEvent(e)
+        if (dim.touching) connector.finger(true)
+        val used = !pass || super.dispatchTouchEvent(e)
+        // 離れた事は、画面に渡した後の、次の番で知らせる(押した事と、つまみの最後の値を送ってから、待たせていた切り替えを行う)。
+        // その場で知らせると、動きが重くて「なぞる」と「離す」がまとめて届いた時に、めくり始めた知らせ(Connector.turning)より先になり、めくって選んだページを奪う
+        if (!dim.touching) window.decorView.post { if (!dim.touching) connector.finger(false) }
+        return used
     }
 
     /** 暗い画面と時計の間の「戻る」は、元の画面を出すだけ。押した時点で出るので、離した分も渡さない(渡すとアプリが閉じる)。 */
@@ -171,7 +191,7 @@ class MainActivity : ComponentActivity() {
 
     /** 触った・画面に戻った: 明るさを普段に戻し、暗くするまでと時計にするまでの時間を数え直す。 */
     private fun stayBright() {
-        touchedAt = SystemClock.uptimeMillis()
+        touchedAt = if (dim.touching) Standby.FINGER else SystemClock.uptimeMillis()
         clock.removeCallbacks(idle)
         dim.wake()
         applyDim()

@@ -3,6 +3,7 @@
 // 見た目は節ごとの入れ物(Panel)に行を並べる形。行は 64dp 以上で、行のどこを押しても動く。PC の行は開閉を 180ms で動かす。
 package io.github.takosasidev.deskslate
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -113,7 +114,9 @@ fun SettingsScreen(ui: UiState, connector: Connector) {
                 Section(stringResource(R.string.settings_section_screen)) {
                     SettingSwitch(R.string.settings_full_screen, ui.fullScreen, supporting = stringResource(R.string.settings_full_screen_note)) { connector.setFullScreen(it) }
                     HorizontalDivider(color = Palette.Border)
-                    DimChoice(ui.dimAfterMin) { connector.setDimAfter(it) }
+                    MinutesChoice(R.string.settings_dim, R.string.settings_dim_note, ui.dimAfterMin) { connector.setDimAfter(it) }
+                    HorizontalDivider(color = Palette.Border)
+                    MinutesChoice(R.string.settings_clock, R.string.settings_clock_note, ui.clockAfterMin) { connector.setClockAfter(it) }
                 }
                 Section(stringResource(R.string.settings_section_panel)) {
                     SettingSwitch(R.string.settings_auto_page, ui.autoPage) { connector.setAutoPage(it) }
@@ -164,14 +167,14 @@ fun SettingsScreen(ui: UiState, connector: Connector) {
     }
 }
 
-/** 触らない間は暗くするまでの時間。 */
+/** 触らないまま何分で行うか(暗くする・時計を出す)。 */
 @Composable
-private fun DimChoice(minutes: Int, onChange: (Int) -> Unit) {
+private fun MinutesChoice(@StringRes title: Int, @StringRes note: Int, minutes: Int, onChange: (Int) -> Unit) {
     val steps = listOf(0, 1, 5, 15)
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Column {
-            Text(stringResource(R.string.settings_dim), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-            Text(stringResource(R.string.settings_dim_note), style = MaterialTheme.typography.bodyMedium, color = Palette.TextMuted)
+            Text(stringResource(title), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+            Text(stringResource(note), style = MaterialTheme.typography.bodyMedium, color = Palette.TextMuted)
         }
         Row {
             Segments(steps.map { null to if (it == 0) stringResource(R.string.settings_dim_off) else stringResource(R.string.settings_dim_min, it) }, steps.indexOf(minutes)) { onChange(steps[it]) }

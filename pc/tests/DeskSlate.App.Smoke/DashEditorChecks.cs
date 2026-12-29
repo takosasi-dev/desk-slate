@@ -28,6 +28,7 @@ internal static partial class Program
         CheckExtTile(host, view, dv);
         CheckPalette(host, view, dv);
         CheckDashA11y(host, view, dv);
+        CheckPageApps(host, view, dv);
         Await(host.ApplySettingsAsync(host.Settings with { Dashboard = new Dashboard(), Monitors = [] }));
     }
 
@@ -507,10 +508,10 @@ internal static partial class Program
         view.Measure(new Size(NarrowW, 900));
         view.Arrange(new Rect(0, 0, NarrowW, 900));
         view.UpdateLayout();
-        Check(Grid.GetRow(dv.SideBox) == 1 && Grid.GetColumn(dv.SideBox) == 0 && dv.PaletteColumns == 2 && ReferenceEquals(dv.Cards.Parent, dv.CardsBelow) && dv.BoardHost.ActualWidth > 400,
+        Check(Grid.GetRow(dv.Side) == 1 && Grid.GetColumn(dv.Side) == 0 && dv.PaletteColumns == 2 && ReferenceEquals(dv.Cards.Parent, dv.CardsBelow) && dv.BoardHost.ActualWidth > 400,
             $"狭い窓では、横の欄が下絵の下へ(下絵の幅 {dv.BoardHost.ActualWidth})");
         Layout(view);
-        Check(Grid.GetRow(dv.SideBox) == 0 && Grid.GetColumn(dv.SideBox) == 2 && dv.PaletteColumns == 1 && ReferenceEquals(dv.Cards.Parent, dv.CardsBeside), "広げると右に戻る");
+        Check(Grid.GetRow(dv.Side) == 0 && Grid.GetColumn(dv.Side) == 2 && dv.PaletteColumns == 1 && ReferenceEquals(dv.Cards.Parent, dv.CardsBeside), "広げると右に戻る");
     }
 
     /// <summary>読み上げソフトから見た下絵: 名前(題と種類)・状態・何番目・選ぶ。種類の一覧とページの札の名前。</summary>

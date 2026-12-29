@@ -24,7 +24,7 @@ internal static partial class Program
         var dir = Path.GetDirectoryName(paths.Settings)!;
         File.WriteAllText(paths.Settings, SettingsStore.Serialize(new Settings
         {
-            Port = FreePort(), Panel = EditorSamplePanel(dir), Dashboard = SampleDashboard(), Monitors = [SshMonitor, BotMonitor], BlockedApps = ["game.exe", "other.exe"],
+            Port = FreePort(), Panel = EditorSamplePanel(dir), Dashboard = WithApps(SampleDashboard()), Monitors = [SshMonitor, BotMonitor], BlockedApps = ["game.exe", "other.exe"],
             AllowKeyActions = true, AllowScriptActions = true,
         }));
         var host = NewHost(new Fakes(), adb: new FakeAdb { Working = true });
@@ -349,7 +349,12 @@ internal static partial class Program
 
                     Press(main, Key.Space);
                     WaitFor(() => view.OverlayOk.IsEnabled);
+                    view.BackupResult.Visibility = Visibility.Collapsed; // 前に戻した時の文
                     view.ConfirmOverlay();
+                    if (FieldKit.Up(b).Contains(view.BackupList))
+                    {
+                        WaitFor(() => view.BackupResult.IsVisible); // 控えに戻すのは、ファイルを読み書きした後。待たないと、次の場面の途中で設定が入れ替わる
+                    }
                 }
 
                 Pump();
@@ -393,8 +398,19 @@ internal static partial class Program
         Round("パネル 空のマス", () => ed.Side, () =>
         {
             ed.OpenPage(first.Id);
-            var (row, col) = ed.FreeSlot(0, 0)!.Value;
+            var (row, col) = ed.FreeSlot()!.Value;
             ed.PickCell(row, col);
+        });
+
+        // ほかのページの固定ボタンが出る空きのマス: 「元のボタンを開く」は、押すと自分が消える
+        var (pin, to) = first.Buttons.SelectMany(_ => start.Panel.Pages.Skip(1), (b, p) => (b, p)).First(x => x.b.Row < x.p.Rows && x.b.Col < x.p.Cols && x.p.Buttons.All(o => (o.Row, o.Col) != (x.b.Row, x.b.Col)));
+        Round("パネル 固定ボタンの出る空きのマス", () => ed.SlotPin, () =>
+        {
+            ed.OpenPage(first.Id);
+            ed.SelectButton(pin.Id);
+            ed.SetPinned(true);
+            ed.OpenPage(to.Id);
+            ed.PickCell(pin.Row, pin.Col);
         });
         Reset();
         pressed = count;

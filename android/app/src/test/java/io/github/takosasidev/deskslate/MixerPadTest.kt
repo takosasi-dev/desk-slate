@@ -120,6 +120,13 @@ class MixerPadTest {
         b.move("a", 1, 4_000)
         b.clear()
         assertEquals(emptyMap<String, Int>(), b.held(4_000))
+        // 1 本だけ捨てる(真ん中へ戻すために押したつまみ)。ほかの物は残る
+        b.move("a", 1, 5_000)
+        b.release("a", 5_000)
+        b.move("b", 2, 5_000)
+        b.forget("a")
+        b.forget("none")
+        assertEquals(mapOf("b" to 2), b.held(5_010))
     }
 
     @Test

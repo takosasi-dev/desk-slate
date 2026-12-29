@@ -113,6 +113,9 @@ class SizesTest {
             assertTrue(where, d.radius * (1 + DialFit.FOOT) + (if (label) k.label * KeyFit.LINE else 0f) <= k.room + 0.01f)
             // 数字と記号は、つまみの円の中
             assertTrue(where, d.middle <= 2 * d.radius * DialFit.KNOB && d.number * 1.8f <= 2 * d.radius * DialFit.KNOB)
+            // 真ん中のあるつまみの「-100」も、数字の上の端の高さで、つまみの丸の中に収まる
+            val half = kotlin.math.sqrt((d.radius * DialFit.KNOB).let { it * it } - (d.middle / 2).let { it * it })
+            assertTrue(where, d.number * DialFit.MID * MidDial.UNITS <= 2 * half)
             assertTrue(where, d.number >= 16f)
         }
         assertTrue(DialFit.of(KeyFit.of((916f - 48) / 5, (472f - 24) / 3), true)!!.radius > 50f)

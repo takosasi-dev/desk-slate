@@ -109,6 +109,16 @@ class HeadlineVectorsTest {
         assertEquals(RejectMsg(DsType.DIAL_TURN, "blocked_app"), RejectMsg.parse(frame("reject_dial_turn_blocked", DsType.REJECT)))
     }
 
+    /** 前面のアプリに合わせて替わって戻る知らせと、真ん中のあるつまみの印。 */
+    @Test
+    fun autoScreenAndMidDial() {
+        assertEquals(ShowPage("p2", back = true), ShowPage.parse(frame("show_page_back", DsType.SHOW_PAGE)))
+        assertEquals(AutoScreen("d2", back = true), AutoScreen.parse(frame("auto_screen", DsType.AUTO_SCREEN)))
+        assertEquals(AutoScreen(restore = true), AutoScreen.parse(frame("auto_screen_restore", DsType.AUTO_SCREEN)))
+        val l = PanelLayout.parse(frame("panel_layout_mid", DsType.PANEL_LAYOUT))
+        assertEquals(listOf(true to true, true to false), listOf("b-mid", "b-vol").map { l.button(it)!!.let { b -> b.dial to b.mid } })
+    }
+
     @Test
     fun weatherAndObs() {
         val v = DashData.parse(frame("dash_data_weather", DsType.DASH_DATA)).tiles.getValue("t-sky")

@@ -167,7 +167,8 @@ public sealed class CoreAudioDevice : IAudioDevice
             var system = session.IsSystemSoundsSession;
             var path = system ? null : Native.ExePathOf(session.GetProcessID);
             var simple = session.SimpleAudioVolume;
-            return new AudioSessionInfo(id, path is null ? null : Path.GetFileName(path).ToLowerInvariant(), system, simple.Volume, simple.Mute, state == AudioSessionState.AudioSessionStateActive, path);
+            return new AudioSessionInfo(id, path is null ? null : Path.GetFileName(path).ToLowerInvariant(), system, simple.Volume, simple.Mute, state == AudioSessionState.AudioSessionStateActive, path,
+                system || session.GetSessionIdentifier is not { Length: > 0 } unit ? null : unit);
         }
         catch (Exception e) when (IsCoreAudioFailure(e))
         {

@@ -98,6 +98,11 @@ class FaderBoard(private val graceMs: Long = FaderThrottle.GRACE_MS) {
     /** 次に [flush] と [held] を呼ぶ時刻(無ければ null)。 */
     fun nextDue(): Long? = all.values.mapNotNull { f -> listOfNotNull(f.flushAt(), f.holdEndsAt()).minOrNull() }.minOrNull()
 
+    /** 1 本だけ忘れる(もう手元の値ではなくなった)。 */
+    fun forget(key: String) {
+        all.remove(key)
+    }
+
     fun clear() = all.clear()
 }
 

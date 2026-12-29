@@ -576,7 +576,7 @@ public sealed class PanelRunner : IActionRunner
         return Done("page", new(id, true));
     }
 
-    /// <summary>音量とマイク: master と exe はミキサーを読み直して今の値から変える(上げ下げは 0〜100 に丸める。set は決めた値)。mic は消音の切り替えだけ。output は出力先。無い対象は not_found。</summary>
+    /// <summary>音量とマイク: master と exe はミキサーを読み直して今の値から変える(上げ下げは 0〜100 に丸める。set は決めた値)。mic は消音の切り替えだけ。output は出力先。balance は真ん中に戻す。無い対象は not_found。</summary>
     private ButtonResultMsg Audio(long id, AudioAction a)
     {
         if (PanelRules.CheckAudio(a) is not null)
@@ -619,6 +619,12 @@ public sealed class PanelRunner : IActionRunner
         }
 
         mixer.Refresh();
+        if (a.Command == "balance")
+        {
+            var why = mixer.Balance(a.Target, 50);
+            return new(id, why is null, why);
+        }
+
         if (mixer.LevelOf(a.Target) is not var (volume, isMuted))
         {
             return new(id, false, Reasons.NotFound);

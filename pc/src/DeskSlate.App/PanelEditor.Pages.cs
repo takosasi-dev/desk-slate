@@ -34,16 +34,6 @@ public partial class PanelEditor
 
     private void OnAddPage(object sender, RoutedEventArgs e) => AddPage();
 
-    /// <summary>ひな形のページを末尾に足して選ぶ(今あるページは変えない)。その exe の切り替えの決まりが無ければ足す。</summary>
-    internal void AddTemplatePage(string name)
-    {
-        if (_host is { } host && HasRoomForPage(host))
-        {
-            var (page, exe) = TemplatePage(name);
-            Put(page, p => p.PageRules.Any(r => r.Exe == exe) ? p : PanelEdit.PutRule(p, exe, page.Id));
-        }
-    }
-
     private void Put(PanelPageDef page, Func<Panel, Panel>? more = null)
     {
         CommitTyping();
@@ -123,9 +113,14 @@ public partial class PanelEditor
             return;
         }
 
-        Save(p => PanelEdit.RemovePage(p, id));
+        var gone = ShownElsewhere(x => x.From.Id == id);
+        if (!Save(p => PanelEdit.RemovePage(p, id)))
+        {
+            return; // 外で並びが変わっていて、消さなかった
+        }
+
         Select(null, null);
-        Say(Strings.Format("Page_Deleted", page.Name), undo: true, glyph: Glyphs.Delete);
+        SayDeleted(page.Name, gone);
         if (_pageId is null)
         {
             FirstPageButton.Focus(); // 一覧が消えたので、足すボタンへ
@@ -148,7 +143,7 @@ public partial class PanelEditor
 
     // ===== ページの切り替えの決まり =====
 
-    /// <summary>exe が前面に来たらこのページを出す決まりを足す。ほかのページに向いていた決まりは移して、そう知らせる(1 つの exe は 1 つのページ)。</summary>
+    /// <summary>exe が前面に来たらこのページを出す決まりを足す。ほかのページに向いていた決まりは「戻す」の設定ごと移して、そう知らせる(1 つの exe は 1 つのページ)。</summary>
     internal bool AddRule(string text, string pageId)
     {
         var exe = NormalizeExe(text);
@@ -157,15 +152,20 @@ public partial class PanelEditor
             return false;
         }
 
-        var was = host.Settings.Panel.PageRules.FirstOrDefault(r => r.Exe == exe && r.PageId != pageId);
-        Save(p => PanelEdit.PutRule(p, exe, pageId));
-        if (host.Settings.Panel.Pages.FirstOrDefault(p => p.Id == was?.PageId) is { } from)
+        var was = host.Settings.Panel.PageRules.FirstOrDefault(r => r.Exe == exe);
+        Save(p => WithBack(PanelEdit.PutRule(p, exe, pageId), exe, was?.Back == true));
+        if (was?.PageId != pageId && host.Settings.Panel.Pages.FirstOrDefault(p => p.Id == was?.PageId) is { } from)
         {
             Say(Strings.Format("Rule_Moved", exe, from.Name));
         }
 
         return true;
     }
+
+    /// <summary>そのアプリから離れた時に、前の画面へ戻すか。</summary>
+    internal void SetRuleBack(string exe, bool back) => Save(p => WithBack(p, exe, back));
+
+    private static Panel WithBack(Panel p, string exe, bool back) => p with { PageRules = [.. p.PageRules.Select(r => r.Exe == exe ? r with { Back = back } : r)] };
 
     internal void RemoveRule(string exe) => Save(p => p with { PageRules = [.. p.PageRules.Where(r => r.Exe != exe)] });
 

@@ -9,9 +9,11 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -45,6 +47,8 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -66,6 +70,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -84,6 +89,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -108,8 +116,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** 端末の単調な時計(uptime の ms)。[running] の間だけ [periodMs] ごとに読み直し、[keys] が変わった時はすぐ読み直す。 */
 @Composable
@@ -372,29 +382,87 @@ fun EmptyState(text: String, modifier: Modifier = Modifier, glyph: ImageVector? 
     }
 }
 
+/** 勝手にめくり始めてから着くまでの間に、指が動かした長さ([by]。画素。途中で指が止めても、ページが付いてこない端でも数える)。めくっていない時は null。[hand] は、指が横に動かすたびに呼ぶ。 */
+private class Turn(private val hand: () -> Unit) : NestedScrollConnection {
+    var by: Float? = null
+
+    /** 指で選んで知らせたページ。行き先がほかへ替わるか、断られたら -1。 */
+    var told = -1
+
+    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+        if (source == NestedScrollSource.UserInput && available.x != 0f) {
+            hand()
+            by = by?.plus(available.x)
+        }
+        return Offset.Zero
+    }
+}
+
+/** ページの止まり方(約 0.25 秒)。指でめくった時も、勝手に替わる時も同じ。動いている間に触れた指は列を止めるだけで、鍵を押せないので、長引かせない。 */
+private val TURN = spring(stiffness = Spring.StiffnessMedium, visibilityThreshold = 1f)
+
 /**
- * 指に付いて動くページの位置。[index] は出すべきページ(PC からの切り替えと札で変わる)、[ids] はページの ID の並び。
+ * 指に付いて動くページの列。[index] は出すべきページ(PC からの切り替えと札で変わる)、[ids] はページの ID の並び。
  * 指で動かして止まった所が [index] と違えば [onSettled] に知らせる(指の途中で PC が替えても、止まった所にそろう)。
+ * めくれている途中に触れて止めただけなら、選んだ事にせず、離した後に続きをめくる。
+ * [onHand] は、指でめくり始めた時と、止まって行き先が決まった時に呼ぶ(その間に行き先を替えると、めくって選んだページを奪う)。
  */
 @Composable
-fun rememberPages(ids: List<String>, index: Int, onSettled: (String) -> Unit): PagerState {
+fun PageRow(
+    ids: List<String>, index: Int, onSettled: (String) -> Unit, modifier: Modifier, beyond: Int = 0, enabled: Boolean = true,
+    onHand: (PagerState, Boolean) -> Unit = { _, _ -> }, page: @Composable (Int) -> Unit,
+) {
     val latest by rememberUpdatedState(ids)
     val want by rememberUpdatedState(index)
     val settled by rememberUpdatedState(onSettled)
+    val hand by rememberUpdatedState(onHand)
     // 覚えておかない(rememberPagerState は前の位置に戻る): いつも今のページから始める
     val pager = remember { PagerState(index) { latest.size } }
+    val slop = LocalViewConfiguration.current.touchSlop
+    val turn = remember { Turn { hand(pager, true) } }
+    suspend fun turnTo(i: Int) {
+        turn.by = 0f
+        pager.animateScrollToPage(i, animationSpec = TURN)
+    }
     LaunchedEffect(pager) {
         snapshotFlow { pager.isScrollInProgress }.collect { moving ->
-            if (!moving && pager.currentPage != want) latest.getOrNull(pager.currentPage)?.let(settled)
+            if (moving) return@collect
+            val away = pager.currentPage != want
+            val by = turn.by
+            if (away && by != null && abs(by) <= slop) {
+                launch { turnTo(want) }
+            } else {
+                turn.by = null
+                if (away) latest.getOrNull(pager.currentPage)?.let {
+                    turn.told = pager.currentPage
+                    settled(it)
+                }
+            }
+            // 知らせた所が [index] に入る次のコマで、止まったままずれていたら、そろえる(途中で幅が替わった・最後のページの先の間まで引いた・同じコマで元のページへ戻された)
+            withFrameNanos {}
+            if (want != turn.told) turn.told = -1
+            if (pager.isScrollInProgress) return@collect
+            if (pager.currentPage != want || pager.currentPageOffsetFraction != 0f) launch { turnTo(want) }
+            hand(pager, false)
         }
     }
-    LaunchedEffect(index, ids.size) { if (pager.currentPage != index) pager.animateScrollToPage(index) }
+    // めくれ始めてすぐ前のページに戻った時は、いちばん近いページが同じでも、間で止まらないように動かす。
+    // 指で選んだページが戻って来ただけの時は動かさない(そのコマまでの間に、もう次へはじいていることがある。ずれは上でそろえる)
+    LaunchedEffect(index, ids.size) {
+        if (turn.told != index && (pager.currentPage != index || pager.currentPageOffsetFraction != 0f)) turnTo(index)
+    }
     val deck = LocalDeck.current
     DisposableEffect(pager, deck) {
         deck?.pager = pager
-        onDispose { if (deck?.pager === pager) deck.pager = null }
+        onDispose {
+            if (deck?.pager === pager) deck.pager = null
+            hand(pager, false)
+        }
     }
-    return pager
+    HorizontalPager(
+        pager, modifier.nestedScroll(turn), pageSpacing = DashGrid.GAP_DP.dp, beyondViewportPageCount = beyond, userScrollEnabled = enabled,
+        flingBehavior = PagerDefaults.flingBehavior(pager, snapAnimationSpec = TURN),
+    ) { page(it) }
 }
 
 /** PC から値が変わった時に、フェーダーの塗りとつまみが滑る時間(ミリ秒)。 */
@@ -606,12 +674,12 @@ internal fun KeyBody(colors: () -> KeyColors, press: Press, modifier: Modifier, 
     }
 }
 
-/** 鍵の下の縁の細い線(高さ 3dp)。[fraction] は 0〜1。 */
-internal fun DrawScope.levelLine(at: Offset, width: Float, fraction: Float, color: Color) {
+/** 鍵の下の縁の細い線(高さ 3dp)。[fraction] は 0〜1。[from] は塗り始める所(真ん中からなら 0.5。その時は、動かしていなくても点を残す)。 */
+internal fun DrawScope.levelLine(at: Offset, width: Float, fraction: Float, color: Color, from: Float = 0f) {
     val h = 3.dp.toPx()
     val r = CornerRadius(h / 2)
     drawRoundRect(Palette.KeyShade, at, Size(width, h), r)
-    if (fraction > 0f) drawRoundRect(color, at, Size(maxOf(width * fraction, h), h), r)
+    if (fraction > 0f || from > 0f) drawRoundRect(color, at + Offset(width * minOf(from, fraction), 0f), Size(maxOf(width * abs(fraction - from), h), h), r)
 }
 
 /** 記号だけの四角い鍵(再生の操作・閉じる・消音)。[color] があれば色つき。押せないときは薄くする。 */

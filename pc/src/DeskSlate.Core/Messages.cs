@@ -47,6 +47,9 @@ public enum MessageType : byte
 
     // キーのつまみを回した(2026-12-25)。端末 → PC。断った時は Reject(forType 0x5E)
     DialTurn = 0x5E,
+
+    // 前面のアプリに合わせて、ダッシュボードへ替わる・元の画面へ戻る(2026-12-25)。PC → 端末。古い端末は読み飛ばす(ShowTab に混ぜると、古い端末は自動がオフでも替わって戻らない)
+    AutoScreen = 0x5F,
     MixerState = 0x60,
     MixerSet = 0x61,
 
@@ -125,8 +128,9 @@ public sealed record FeaturesMsg(bool Panel, bool Mixer, bool Dashboard, bool Sc
 /// <param name="OnArt">状態が真の間の絵の印。無ければ、OnIcon があればその記号、無ければ Art のまま。</param>
 /// <param name="Dial">音量のつまみ(2026-12-24)。上下になぞると DialSet、押すだけなら ButtonPress(消音の切り替え)。今の音量は ButtonLive の levels、消音中は states。真の時だけ書く(古い端末は、押すだけのボタンとして出す)。</param>
 /// <param name="Turn">キーのつまみ(2026-12-25)。上下になぞると DialTurn、押すだけなら ButtonPress。真の時だけ書く(古い端末は、押すだけのボタンとして出す)。</param>
+/// <param name="Mid">真ん中から上下へ振れるつまみ(2026-12-25。声とゲームの音)。いつも Dial と一緒に付き、levels と DialSet は 0〜100 のまま、50 が真ん中。真の時だけ書く(古い端末は、ふつうのつまみとして出す)。</param>
 public sealed record PanelButton(string Id, int Row, int Col, string Label, string Color, string? Icon = null, bool? Hold = null,
-    string? OnLabel = null, string? OnColor = null, string? OnIcon = null, string? Art = null, bool? Long = null, string? OnArt = null, bool? Dial = null, bool? Turn = null);
+    string? OnLabel = null, string? OnColor = null, string? OnIcon = null, string? Art = null, bool? Long = null, string? OnArt = null, bool? Dial = null, bool? Turn = null, bool? Mid = null);
 
 /// <param name="Folder">フォルダのページ(2026-12-24)。端末は普段の並びに出さず、ShowPage(force)で開いた時だけ出す。真の時だけ書く(古い端末は、ほかのページと同じに並べる)。</param>
 public sealed record PanelPage(string Id, string Name, int Rows, int Cols, IReadOnlyList<PanelButton> Buttons, bool? Folder = null);
@@ -142,7 +146,8 @@ public sealed record ButtonResultMsg(long PressId, bool Ok, string? Reason = nul
 public sealed record ButtonHoldMsg(string ButtonId, long PressId, bool Down);
 
 /// <param name="Force">真ならボタン(ページへ移る)からの物で、端末の「自動で切り替える」がオフでも移る。</param>
-public sealed record ShowPageMsg(string PageId, bool? Force = null);
+/// <param name="Back">真なら、離れた時に戻すページ(2026-12-25)。端末は替わる前のページを覚え、AutoScreen(Restore)で戻す。真の時だけ書く(古い端末は、今までどおり替わったまま)。</param>
+public sealed record ShowPageMsg(string PageId, bool? Force = null, bool? Back = null);
 
 /// <summary>ボタンの上に出す値(0x55。ボタンの ID → 短い文字)。値のあるボタンだけ載せる。</summary>
 /// <param name="States">ボタンの ID → 状態(真 = 点いている: ミュート中・監視が異常・アプリが動いている・再生中)。変わったボタンだけ。状態を出すのをやめたボタンには偽。無ければ書かない。</param>
@@ -182,6 +187,13 @@ public sealed record ClipboardTextMsg(long RequestId, bool Ok, string? Text = nu
 
 /// <summary>端末にタブを開かせる(0x56。Tab は panel・mixer・dashboard・scan・pad)。</summary>
 public sealed record ShowTabMsg(string Tab);
+
+/// <summary>
+/// 前面のアプリに合わせた画面の切り替え(0x5F、PC → 端末、2026-12-25)。端末の「自動」がオフなら何も起きない。
+/// DashPageId があれば、ダッシュボードのそのページへ替わる。Restore が真なら、Back の付いた切り替え(これと ShowPage)で替わった画面を、まだその画面のままの時だけ、替わる前へ戻す。
+/// </summary>
+/// <param name="Back">真なら、替わる前の画面を覚える(離れた時に Restore を送る)。真の時だけ書く。</param>
+public sealed record AutoScreenMsg(string? DashPageId = null, bool? Back = null, bool? Restore = null);
 
 public sealed record MixerMaster(int Volume, bool Muted);
 

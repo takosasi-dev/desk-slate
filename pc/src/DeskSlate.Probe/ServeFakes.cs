@@ -1,6 +1,6 @@
 // serve の偽の実行器: 何も開かず、注入せず、起動しない。呼ばれたら RUN で始まる 1 行を出すだけ(中身の文字は出さない。INV-11)。
-// --sample-panel の見本のパネル(5 ページとフォルダ 2 つ。開く・キー・メディア・スクリプト、3 ページ目に 2026-11-26 の 7 種とボタンに出す値、
-// 4 ページ目に 2026-11-29 の状態で点くボタン・再生中の曲・アプリのアイコン、5 ページ目に 2026-12-24 のつまみ・タイマー・音・ランダム・閉じる、pageRules に code.exe)と、
+// --sample-panel の見本のパネル(8 ページとフォルダ 2 つ。開く・キー・メディア・スクリプト、3 ページ目に 2026-11-26 の 7 種とボタンに出す値、
+// 4 ページ目に 2026-11-29 の状態で点くボタン・再生中の曲・アプリのアイコン、5 ページ目に 2026-12-24 のつまみ・タイマー・音・ランダム・閉じる、6〜8 ページ目にキーのつまみ・OBS・声とゲームの音のつまみ、pageRules に code.exe)と、
 // Phase 3〜5 の偽の音・クリップボード、偽の音の部品(RUN sound start。鳴らさない)、偽の電源(RUN power lock)・マイク(RUN mic muted=true)、偽の再生中の曲(Sample Song)・アイコン・窓を前へ出す口もここに置く。
 // ロック・スリープ・ミュート・前面の切り替えは本物を呼ばない。
 using System.Globalization;
@@ -454,7 +454,7 @@ internal static class SamplePanel
                             Steps = [new MultiStep { Action = new KeysAction { Steps = [new KeyStep { Mods = ["ctrl"], Key = "S" }] }, DelayMs = 500 }, new MultiStep { Action = new MediaAction { Command = "playPause" } }],
                         }),
                         B("s-page", 0, 3, "作業へ", "teal", "pages", new PageAction { PageId = "sample-p1" }) with { Live = "clock" },
-                        B("s-mic", 1, 0, "マイク", "orange", "micOff", new AudioAction { Target = "mic", Command = "toggleMute" }) with { Live = "mute:mic" },
+                        B("s-mic", 1, 0, "マイク", "orange", "micOff", new AudioAction { Target = "mic", Command = "toggleMute" }) with { Live = "mute:mic", Pinned = true }, // 固定: 2 行 1 列目の空いているページにも出る
                         B("s-volume", 1, 1, "音量を上げる", "yellow", "volumeUp", new AudioAction { Target = "master", Command = "up", Step = 5 }) with { Live = "cpu" },
                         B("s-tab", 1, 2, "ミキサー", "gray", "home", new AppAction { Command = "openTab", Tab = "mixer" }) with { Live = "memory" },
                         B("s-lock", 2, 0, "ロック", "gray", "lock", new PowerAction { Command = "lock" }) with { LongOnly = true },
@@ -547,6 +547,19 @@ internal static class SamplePanel
                 },
                 new PanelPageDef
                 {
+                    // 声とゲームの音のつまみ(寄せられるのは 1 つずつ。3 つ目は、いつも居ないアプリ)。下の段は、寄せた時にどう動くかを見るための、ふつうの音量のつまみ
+                    Id = "sample-p8", Name = "声とゲーム", Rows = 2, Cols = 3,
+                    Buttons =
+                    [
+                        B("s-balance", 0, 0, "ゲーム ↔ 声", "teal", "headphones", new AudioAction { Command = "balance", Target = "voice-chat.exe" }),
+                        B("s-balance-web", 0, 1, "ほか ↔ ブラウザ", "blue", "web", new AudioAction { Command = "balance", Target = "browser.exe" }),
+                        B("s-balance-gone", 0, 2, "居ないアプリ", "purple", "game", new AudioAction { Command = "balance", Target = "no-such-app.exe" }),
+                        B("s-voice", 1, 0, "声", "green", "chat", new AudioAction { Command = "dial", Target = "voice-chat.exe" }),
+                        B("s-web", 1, 1, "ブラウザ", "blue", "web", new AudioAction { Command = "dial", Target = "browser.exe" }),
+                    ],
+                },
+                new PanelPageDef
+                {
                     Id = "sample-f1", Name = "効果音", Rows = 2, Cols = 3, Folder = true,
                     Buttons =
                     [
@@ -563,7 +576,7 @@ internal static class SamplePanel
                     Buttons = [B("s-fx4", 0, 0, "雷", "blue", "sound", sound), B("s-home", 0, 1, "作業へ", "teal", "home", new PageAction { PageId = "sample-p1" })],
                 },
             ],
-            PageRules = [new PageRule { Exe = "code.exe", PageId = "sample-p2" }],
+            PageRules = [new PageRule { Exe = "code.exe", PageId = "sample-p2" }, new PageRule { Exe = "editor.exe", PageId = "sample-p6", Back = true }], // editor.exe は、離れると前の画面へ戻る
         };
     }
 }

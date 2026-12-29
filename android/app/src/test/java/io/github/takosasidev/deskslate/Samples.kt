@@ -1,22 +1,33 @@
 // 画面の絵(ShotsTest)と画面の試験で使う見本の状態。名前と値はどれも作り物。
 package io.github.takosasidev.deskslate
 
+import android.app.Activity
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import io.github.takosasidev.deskslate.link.PcEntry
 import kotlin.math.sin
+
+/** 高さ [px] のキーボードが出た事にする(0 は閉じた)。画面のスレッドで呼ぶ。 */
+internal fun keyboard(activity: Activity, px: Int) {
+    val ime = WindowInsetsCompat.Type.ime()
+    val insets = WindowInsetsCompat.Builder().setInsets(ime, Insets.of(0, 0, 0, px)).setVisible(ime, px > 0).build()
+    ViewCompat.dispatchApplyWindowInsets(activity.window.decorView, insets)
+}
 
 internal object Samples {
     val PC = PcEntry("pc-0001", "作業机の PC", "00", "AA==", pairedAt = 1_766_500_000_000, lastHost = "192.0.2.10")
 
     private fun key(
         id: String, row: Int, col: Int, label: String, color: String, icon: String?, hold: Boolean = false, long: Boolean = false,
-        onLabel: String? = null, onColor: String? = null, onIcon: String? = null, dial: Boolean = false, turn: Boolean = false,
-    ) = PanelButton(id, row, col, label, color, icon, hold, onLabel, onColor, onIcon, long = long, dial = dial, turn = turn)
+        onLabel: String? = null, onColor: String? = null, onIcon: String? = null, dial: Boolean = false, turn: Boolean = false, mid: Boolean = false,
+    ) = PanelButton(id, row, col, label, color, icon, hold, onLabel, onColor, onIcon, long = long, dial = dial, turn = turn, mid = mid)
 
     val WORK = PanelPage(
         "p1", "作業", 3, 5,
@@ -72,18 +83,22 @@ internal object Samples {
                 0 -> key("d$i", i / 8, i % 8, "音量 ${i + 1}", "teal", "sound", dial = true)
                 2 -> key("j$i", i / 8, i % 8, "つまみ ${i + 1}", "orange", "search", turn = true)
                 1 -> key("t$i", i / 8, i % 8, "タイマー", "green", "timer", long = true)
+                3 -> key("m$i", i / 8, i % 8, "声とゲーム", "purple", "headphones", dial = true, mid = true)
                 else -> key("k$i", i / 8, i % 8, "キー ${i + 1}", "gray", if (i % 2 == 0) "star" else null)
             }
         },
     )
 
-    /** キーのつまみ。 */
+    /** キーのつまみと、真ん中のあるつまみ。 */
     private val EDIT = PanelPage(
         "p6", "編集", 3, 5,
         listOf(
             key("zoom", 0, 0, "拡大・縮小", "orange", "search", turn = true), key("jog", 0, 1, "タイムライン", "purple", "next", turn = true),
             key("back", 0, 2, "戻す・やり直す", "yellow", "undo", turn = true), key("noicon", 1, 0, "送り", "teal", null, turn = true),
             key("nolabel", 1, 1, "", "blue", "pages", turn = true), key("vol2", 1, 2, "全体", "gray", "sound", dial = true),
+            key("lean", 1, 3, "声とゲーム", "green", "headphones", dial = true, mid = true), key("leanMid", 1, 4, "声とゲーム", "green", "headphones", dial = true, mid = true),
+            key("leanLow", 2, 0, "声とゲーム", "blue", "game", dial = true, mid = true), key("leanHigh", 2, 1, "", "blue", null, dial = true, mid = true),
+            key("leanGone", 2, 2, "声とゲーム", "blue", "game", dial = true, mid = true),
         ),
     )
 
@@ -177,7 +192,8 @@ internal object Samples {
     ) + (0 until 48).filter { it % 6 == 1 }.associate { "t$it" to "${it % 5}:0${it % 9}" }
 
     private val LEVELS = mapOf("vol" to 45, "volMuted" to 80, "volGone" to ButtonLive.NO_LEVEL, "volAll" to 62, "tea" to 84, "bath" to 60) +
-        (0 until 48).filter { it % 6 == 0 }.associate { "d$it" to it * 2 } + (0 until 48).filter { it % 6 == 1 }.associate { "t$it" to 90 - it }
+        (0 until 48).filter { it % 6 == 0 }.associate { "d$it" to it * 2 } + (0 until 48).filter { it % 6 == 1 }.associate { "t$it" to 90 - it } +
+        (0 until 48).filter { it % 6 == 3 }.associate { "m$it" to listOf(50, 80, 0, 100)[it / 6 % 4] } + mapOf("lean" to 72, "leanMid" to 50, "leanLow" to 0, "leanHigh" to 100)
 
     fun home(vararg pcs: PcEntry) = UiState(pcs = pcs.toList())
 }
